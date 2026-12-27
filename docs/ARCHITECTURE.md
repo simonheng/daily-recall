@@ -132,6 +132,10 @@ Every model has one method, `complete_json(system, user, schema)`: two texts and
 comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py) and the [mock](../quiz/llm/mock.py) for the demo all
 have it, and `.env` says which one is used. The code that asks something does not know which model answers.
 
+Ollama's answer is read while the model writes it ([ollama_stream.py](../quiz/llm/ollama_stream.py)). Some models write a
+complete answer and then only blank characters without end. The app stops reading there, which stops the model too, and
+adds the closing brackets that are missing. An answer also ends after a fixed number of tokens at the latest.
+
 The model is never simply believed. Its cards are checked, and its grades are suggestions.
 
 ### Database
@@ -236,6 +240,7 @@ From notes to saved cards, in `quiz/generation/`:
 |---|---|
 | [base.py](../quiz/llm/base.py) | The one method every model has, and the choice between them |
 | [ollama.py](../quiz/llm/ollama.py), [anthropic.py](../quiz/llm/anthropic.py) | The two real ones |
+| [ollama_stream.py](../quiz/llm/ollama_stream.py) | Reads Ollama's answer while it is written, and ends one that only goes on with blanks |
 | [mock.py](../quiz/llm/mock.py), [mock_cards.py](../quiz/llm/mock_cards.py) | No model, only rules. For the demo |
 | [fake.py](../quiz/llm/fake.py) | Prepared answers, for the tests |
 | [card_prompts.py](../quiz/llm/card_prompts.py) | What all card prompts share, and the prompt for multiple choice and free text. The others are with their type |

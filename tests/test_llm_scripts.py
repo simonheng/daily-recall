@@ -29,7 +29,7 @@ def ollama_with_models(model_names: list[str], graded: str = GOOD_GRADE, model: 
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/api/tags":
             return httpx.Response(200, json={"models": [{"name": name} for name in model_names]})
-        return httpx.Response(200, json={"message": {"content": graded}})
+        return httpx.Response(200, json={"message": {"content": graded}, "done": True})
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
     return OllamaProvider(base_url="http://192.168.1.20:11434", model=model, http_client=client)

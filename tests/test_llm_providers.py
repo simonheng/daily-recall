@@ -1,4 +1,5 @@
 import json
+from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
 import anthropic
@@ -23,7 +24,46 @@ def ollama_with(handler) -> OllamaProvider:
 
 
 def chat_reply(content: str) -> httpx.Response:
-    return httpx.Response(200, json={"message": {"role": "assistant", "content": content}})
+    """A whole answer in one line, as short answers can come."""
+    return httpx.Response(200, json=piece(content) | {"done": True, "done_reason": "stop"})
+
+
+def piece(content: str) -> dict:
+    """One line of a streamed answer, while the model is still writing."""
+    return {"message": {"role": "assistant", "content": content}, "done": False}
+
+
+def last_line(done_reason: str = "stop") -> dict:
+    return piece("") | {"done": True, "done_reason": done_reason}
+
+
+class StreamedReply(httpx.SyncByteStream):
+    """The lines Ollama sends one by one. An exception among them happens at that point."""
+
+    def __init__(self, lines: Iterable[dict | str | Exception]):
+        self.lines = lines
+        self.lines_read = 0
+        self.is_closed = False
+
+    def __iter__(self) -> Iterator[bytes]:
+        for line in self.lines:
+            if isinstance(line, Exception):
+                raise line
+            self.lines_read += 1
+            text = line if isinstance(line, str) else json.dumps(line)
+            yield f"{text}\n".encode()
+
+    def close(self) -> None:
+        self.is_closed = True
+
+
+def answer_from(reply: StreamedReply, status: int = 200) -> dict:
+    provider = ollama_with(lambda request: httpx.Response(status, stream=reply))
+    return provider.complete_json("s", "u", SCHEMA)
+
+
+def streamed(*contents: str, done_reason: str = "stop") -> StreamedReply:
+    return StreamedReply([*map(piece, contents), last_line(done_reason)])
 
 
 def test_ollama_sends_chat_request_and_parses_json():
@@ -40,7 +80,8 @@ def test_ollama_sends_chat_request_and_parses_json():
     assert str(request.url) == "http://ollama.test/api/chat"
     body = json.loads(request.content)
     assert body["model"] == "qwen3:8b"
-    assert body["stream"] is False
+    assert body["stream"] is True
+    assert body["options"]["num_predict"] == 4096
     assert body["think"] is False
     assert body["format"] == SCHEMA
     assert body["messages"] == [
@@ -112,6 +153,96 @@ def test_ollama_bad_model_output_becomes_llm_error(content):
 def test_ollama_reply_without_text_becomes_llm_error(body):
     with pytest.raises(LLMError):
         ollama_with(lambda request: httpx.Response(200, json=body)).complete_json("s", "u", SCHEMA)
+
+
+def test_ollama_puts_a_streamed_answer_together():
+    assert answer_from(streamed('{"verd', 'ict": "cor', 'rect"}')) == {"verdict": "correct"}
+
+
+# A complete card, then blank characters without end, so the JSON is never closed.
+UNCLOSED_CARD = '{"cards": [{"content": {"groups": ["a", "b"]}}'
+
+
+def test_ollama_stops_an_answer_that_ends_in_endless_blanks():
+    blanks = [piece("\n"), piece("  ")] * 1000
+    reply = StreamedReply([piece(UNCLOSED_CARD), *blanks, last_line()])
+
+    assert answer_from(reply) == {"cards": [{"content": {"groups": ["a", "b"]}}]}
+    # 200 blank characters after the card are enough to know, and Ollama is told to stop.
+    assert reply.lines_read < 200
+    assert reply.is_closed
+
+
+def test_ollama_reads_neatly_indented_json_to_the_end():
+    card = {"cards": [{"content": {"events": [{"text": f"event {n}", "quote": "q"} for n in range(40)]}}]}
+    indented = json.dumps(card, indent=12)
+
+    assert answer_from(streamed(*indented)) == card
+
+
+@pytest.mark.parametrize(
+    "written, answer",
+    [
+        ('{"a": "]} and {[", "b": [1', {"a": "]} and {[", "b": [1]}),
+        (r'''{"a": "a \"quoted [word", "b": {"c": "\\"''', {"a": 'a "quoted [word', "b": {"c": "\\"}}),
+        ('{"cards": []}', {"cards": []}),
+    ],
+)
+def test_ollama_closes_only_the_brackets_that_are_open(written, answer):
+    assert answer_from(streamed(written, " " * 200)) == answer
+
+
+@pytest.mark.parametrize(
+    "written",
+    ['{"a": "cut off in a str', '{"a": 1,', '{"a":', "[1, 2", ""],
+)
+def test_ollama_endless_blanks_after_half_an_answer_become_llm_error(written):
+    with pytest.raises(LLMError, match="not (valid JSON|a JSON object)"):
+        answer_from(streamed(written, "\n" * 200))
+
+
+def test_ollama_says_when_an_answer_was_too_long():
+    # Closing the brackets would make this JSON, but the rest of the answer is missing.
+    with pytest.raises(LLMError, match="answer was too long"):
+        answer_from(streamed('{"cards": [{"a": 1}', done_reason="length"))
+
+
+def test_ollama_uses_an_answer_that_is_complete_at_the_length_limit():
+    assert answer_from(streamed('{"cards": []}', done_reason="length")) == {"cards": []}
+
+
+def test_ollama_error_halfway_through_the_answer_becomes_llm_error():
+    reply = StreamedReply([piece('{"cards"'), {"error": "model runner has crashed"}])
+
+    with pytest.raises(LLMError, match="model runner has crashed"):
+        answer_from(reply)
+
+
+@pytest.mark.parametrize(
+    "lines, message",
+    [
+        ([], "broke off"),
+        ([piece('{"cards": []}')], "broke off"),
+        ([piece('{"cards"'), httpx.ReadTimeout("slow")], "in time"),
+        ([piece('{"cards"'), httpx.RemoteProtocolError("cut off")], "broke off"),
+        ([piece('{"cards"'), "<html>"], "not JSON"),
+    ],
+)
+def test_ollama_answer_that_goes_wrong_halfway_becomes_llm_error(lines, message):
+    with pytest.raises(LLMError, match=message):
+        answer_from(StreamedReply(lines))
+
+
+@pytest.mark.parametrize(
+    "status, body, message",
+    [
+        (404, {"error": "model 'qwen3:8b' not found"}, "ollama pull qwen3:8b"),
+        (500, "out of memory", "500.*out of memory"),
+    ],
+)
+def test_ollama_reads_why_a_streamed_request_failed(status, body, message):
+    with pytest.raises(LLMError, match=message):
+        answer_from(StreamedReply([body]), status)
 
 
 def test_ollama_lists_its_models():
