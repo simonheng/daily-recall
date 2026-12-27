@@ -1,0 +1,272 @@
+# How Daily Recall works inside
+
+For everyone who wants to read or change the code. What the app is and how to run it is in the
+[README](../README.md).
+
+## How it works
+
+### From notes to cards
+
+Notes are pasted, or uploaded as a `.md`, `.txt`, `.pdf` or `.pages` file. [importers.py](../quiz/notes/importers.py) gets the
+plain text out of a file, and [routes/topics.py](../quiz/web/routes/topics.py) saves it with its topic.
+
+The cards are then made in the background by [job.py](../quiz/generation/job.py), because a model can take minutes. It splits
+the notes into sections of about 1,500 characters ([chunking.py](../quiz/notes/chunking.py)) and asks the model for cards
+twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
+
+- once for 2 to 4 multiple-choice and free-text cards,
+- once for one card of a special type, such as sort into groups. The special types take turns.
+
+Every card is checked before it is saved ([checks.py](../quiz/cards/checks.py)). It must be complete, and all its quotes must
+be in the notes. Some types have a rule of their own: a clue of "Who am I?" can't contain the answer. Cards that fail are
+dropped.
+
+After the last section, [comparisons.py](../quiz/generation/comparisons.py) looks for sections of your other topics that go
+well with the new notes. They become up to two questions that compare two topics.
+
+Meanwhile the topic page shows how far it is. Cards are saved after every request to the model, so a later problem does not
+lose them. If the app stops halfway, the notes are marked as failed at the next start, and "Regenerate cards" starts
+again.
+
+### The daily quiz
+
+[sessions.py](../quiz/sessions.py) chooses the cards: the ones that are due first, then new ones. There is at most one long
+question a day (compare across topics or defend a view), and it comes last.
+
+The chosen cards are saved as today's quiz ([daily_quiz.py](../quiz/daily_quiz.py)). All devices share it, so a quiz started
+on the phone goes on at the same card on a computer. The list stays the same until the quiz is done. Otherwise it would never
+end, because a card you got wrong is due again within minutes.
+
+Tap questions are checked by the app itself. A typed answer goes to the model ([grading.py](../quiz/llm/grading.py)), which
+suggests a rating: Again, Hard, Good or Easy. You decide. For "Who am I?" the number of clues you needed gives the
+suggestion.
+
+With the rating, the answer is saved and the quiz moves on to the next card. [scheduler.py](../quiz/scheduler.py) works out
+when the card comes back, with the spaced repetition method FSRS. After the last card, the day counts for your streak. A
+day runs until 4 in the morning.
+
+## Architecture
+
+```
+browser on a phone or a computer
+      |  taps and forms       ^  pages, or pieces of a page
+      v                       |
+quiz/web/      routes and templates
+      |
+      v
+quiz/          the core: cards, question types, today's quiz   <-->   quiz/llm/   prompts and the model
+      |
+      v
+data/          one SQLite file
+```
+
+A route in `quiz/web/` reads the form, asks the core to do the work, and shows the result with a template. The core
+decides which cards you get, whether an answer is right and when a card comes back. It knows nothing about web pages and
+never imports from `quiz/web/`, so its rules can be tested without a browser.
+
+### Pages
+
+The server makes the HTML, and the browser keeps no data of its own. There is no JavaScript except
+[HTMX](https://htmx.org), and there are two kinds of requests:
+
+- **Going to another page** is a normal link or form. The button "Start today's quiz" sends a form, and the server answers
+  by sending the browser on to the quiz page.
+- **Changing a part of the page** goes through HTMX. A tap in the quiz sends a small request, the server returns only the
+  HTML of the question, and HTMX puts it in place.
+
+[quiz_pages.py](../quiz/web/quiz_pages.py) makes both from the same templates: [quiz.html](../quiz/web/templates/quiz.html) is
+the page around the question, and the question inside it is the piece that HTMX replaces.
+
+A half-finished puzzle, the clues seen so far or a debate exist only in the open page, in hidden form fields that go along
+with every tap. The database holds finished answers only. On another device, such a question starts from its beginning.
+
+### Question types
+
+Every card has a question, an answer and a quote. The class of a question type describes what it has *besides* those. A
+sort card also has groups and statements, so [SortGroups](../quiz/question_types/sort_groups.py) says how they are checked,
+edited and shown. A free-text card has nothing extra, so [FreeText](../quiz/question_types/free_text.py) is almost empty.
+
+```
+QuestionType              a normal card
+├── MultipleChoice
+├── SpotMistake
+├── PlacementQuestion     things are put in places, with a second try
+│   ├── OrderEvents
+│   ├── MatchPairs
+│   └── SortGroups
+└── TypedQuestion         the answer is typed, and rated by the user
+    ├── FreeText
+    ├── WhoAmI
+    ├── CompareTopics
+    └── DefendView
+```
+
+An object of such a class is the content of one card. [registry.py](../quiz/question_types/registry.py) makes it from what is
+stored in the database. The rest of the app asks that object, and does not need to know which type it has:
+
+| The app asks | For a sort card, the answer is |
+|---|---|
+| `content.quotes()` | One quote per statement. All of them must be in the notes |
+| `content.solution()` | Each group with its statements, in words |
+| `content.editable_texts()` | The names of the groups and the texts of the statements |
+| `content.first_step(card)` | What the question page needs before the first tap |
+
+[base.py](../quiz/question_types/base.py) has all these questions with their normal answer, which is mostly "nothing special".
+The rules of each type, and how a new one is added, are in [docs/QUESTION-TYPES.md](QUESTION-TYPES.md).
+
+### Answering a question
+
+Every route that answers a card gets the current question as a ready-made object, from `open_question()` in
+[current_question.py](../quiz/web/current_question.py). One request goes like this:
+
+1. `open_question()` opens the database and finds the card the quiz is on.
+2. If the form is about another card, the route does not run and the current card is shown. So a double tap, an old tab or
+   a second device does no harm.
+3. The route runs. It gets the content of the card and works out what comes next.
+4. Everything the route changed is saved, or undone when it failed.
+5. The page is sent. Because saving comes first, "Saved" on the page is always true.
+
+### Language model
+
+Every model has one method, `complete_json(system, user, schema)`: two texts and the form of the answer go in, a dictionary
+comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py) and the [mock](../quiz/llm/mock.py) for the demo all
+have it, and `.env` says which one is used. The code that asks something does not know which model answers.
+
+The model is never simply believed. Its cards are checked, and its grades are suggestions.
+
+### Database
+
+| Table | One row is |
+|---|---|
+| `Topic` | What notes are about, such as a book, an article or a course |
+| `NoteSource` | One paste or uploaded file, with its text and how far making cards is |
+| `Card` | One question, with its schedule |
+| `Review` | One answer, with its rating |
+| `StudyDay` | A day on which the quiz was finished |
+| `DailyQuiz` | The quiz of one day: its cards and how many are done |
+| `Preferences` | The settings. There is one row at most |
+
+The tables are in [models.py](../quiz/models.py). All question types share the `Card` table. What only one type needs, such as
+the events to put in order, is JSON in the column `content`, and the class of the type checks it.
+
+The core changes rows but does not save them by itself. The code that opened the database does, and it saves everything
+together or nothing at all ([db.py](../quiz/db.py)). So a rating is never saved without the step to the next card. At every
+start, [migrations.py](../quiz/migrations.py) brings a database from an older version of the app up to date.
+
+A new installation keeps its database in `data/daily_recall.db`. A `data/book_recall.db` from when the app was called
+Book Recall stays where it is and is used.
+
+Topics were called books at first. Such a database is converted at its first start: the table, two columns and the name of
+the comparison type are renamed, and every card, review and streak stays. A copy is made first, next to the database
+(`book_recall.before-topics.db`). If anything fails, nothing is changed and the app does not start. To use an older version
+again, see [docs/SETUP-LLM.md](SETUP-LLM.md#going-back-to-an-older-version).
+
+## Files
+
+```
+quiz/                 the app, without web pages
+quiz/notes/           from a file to clean pieces of text
+quiz/question_types/  one file per question type
+quiz/cards/           what holds for every card
+quiz/generation/      from notes to saved cards
+quiz/llm/             what all requests to a language model share
+quiz/web/             pages, forms and what they do
+samples/              two example notes, to try it with
+scripts/              small tools to run by hand
+tests/                mostly one test file per module
+docs/                 guides
+data/                 your notes and progress (not in git)
+```
+
+[Dockerfile](../Dockerfile), [docker-compose.yml](../docker-compose.yml) and [.dockerignore](../.dockerignore) are for running it
+with Docker. With Docker your notes are not in `data/` but in a volume.
+
+**1. Core: `quiz/`**
+
+| File | What it does |
+|---|---|
+| [models.py](../quiz/models.py) | The database tables |
+| [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package |
+| [sessions.py](../quiz/sessions.py) | Chooses today's cards, saves reviews, counts the streak |
+| [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
+| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and removing cards |
+| [preferences.py](../quiz/preferences.py) | What the settings page saves |
+| [config.py](../quiz/config.py) | What `.env` sets: the database and the language model |
+| [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
+
+From a file to clean pieces of text, in `quiz/notes/`:
+
+| File | What it does |
+|---|---|
+| [importers.py](../quiz/notes/importers.py), [pages_document.py](../quiz/notes/pages_document.py) | Get plain text out of `.md`, `.txt`, `.pdf` and `.pages` files |
+| [chunking.py](../quiz/notes/chunking.py) | Splits notes into sections of about 1,500 characters |
+| [texts.py](../quiz/notes/texts.py) | Compares texts: do two say the same, and is a quote really in the notes? |
+
+The question types, in `quiz/question_types/`:
+
+| File | What it does |
+|---|---|
+| [base.py](../quiz/question_types/base.py) | What every type has and can do: its name, label and prompt, its quotes and checks, its texts in the edit form and what its question page needs. Also `TypedQuestion`, the base of the types where you type the answer |
+| [kinds.py](../quiz/question_types/kinds.py) | Only the names of the types, such as `Kind.SORT_GROUPS` |
+| [registry.py](../quiz/question_types/registry.py) | The list of all types, and `load_content()`, which turns a card's stored content into an object of its type |
+| [placement.py](../quiz/question_types/placement.py) | `PlacementQuestion`, the base of order, match and sort: placing things, checking them, the second try |
+| [one_retry.py](../quiz/question_types/one_retry.py) | The rating of order, match, sort and spot the mistake: Good, Hard or Again after one or two tries |
+| [multiple_choice.py](../quiz/question_types/multiple_choice.py), [free_text.py](../quiz/question_types/free_text.py) | Multiple choice, free text |
+| [order_events.py](../quiz/question_types/order_events.py), [match_pairs.py](../quiz/question_types/match_pairs.py), [sort_groups.py](../quiz/question_types/sort_groups.py) | Order events, match pairs, sort into groups |
+| [spot_mistake.py](../quiz/question_types/spot_mistake.py), [who_am_i.py](../quiz/question_types/who_am_i.py) | Spot the mistake, who or what am I |
+| [compare_topics.py](../quiz/question_types/compare_topics.py), [defend_view.py](../quiz/question_types/defend_view.py) | Compare across topics, defend a view |
+
+What holds for every card, in `quiz/cards/`:
+
+| File | What it does |
+|---|---|
+| [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes? |
+| [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
+
+From notes to saved cards, in `quiz/generation/`:
+
+| File | What it does |
+|---|---|
+| [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
+| [comparisons.py](../quiz/generation/comparisons.py) | Finds sections of two topics that are worth comparing |
+
+**2. Language model: `quiz/llm/`**
+
+| File | What it does |
+|---|---|
+| [base.py](../quiz/llm/base.py) | The one method every model has, and the choice between them |
+| [ollama.py](../quiz/llm/ollama.py), [anthropic.py](../quiz/llm/anthropic.py) | The two real ones |
+| [mock.py](../quiz/llm/mock.py), [mock_cards.py](../quiz/llm/mock_cards.py) | No model, only rules. For the demo |
+| [fake.py](../quiz/llm/fake.py) | Prepared answers, for the tests |
+| [card_prompts.py](../quiz/llm/card_prompts.py) | What all card prompts share, and the prompt for multiple choice and free text. The others are with their type |
+| [answer_prompts.py](../quiz/llm/answer_prompts.py) | The prompt that grades what you typed. Checking a guess and the debate are with their type |
+| [schemas.py](../quiz/llm/schemas.py) | Small helpers to describe the form of the model's answers |
+| [card_requests.py](../quiz/llm/card_requests.py) | Asks the model for cards |
+| [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
+
+**3. Web: `quiz/web/`**
+
+| File | What it does |
+|---|---|
+| [app.py](../quiz/web/app.py) | Puts the app together |
+| [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, dates, the model |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type) |
+| [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
+| [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
+| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/` |
+| [static/](../quiz/web/static/) | The style sheet, and a copy of HTMX so the app also works without internet |
+
+## Tests
+
+```bash
+uv run pytest -q
+```
+
+No test uses the internet or a real model. There are two kinds:
+
+- **Per module:** for example, does `build_daily_session()` choose the right cards?
+- **Through the pages:** [tests/quiz_page.py](../tests/quiz_page.py) reads a page as a user would and taps buttons by their
+  label: `page.tap("Check").tap("Next")`. These tests break when a page offers a wrong next step. They don't run HTMX
+  itself.
+
+`uv run ruff check .` and `uv run ruff format .` keep the style the same everywhere.

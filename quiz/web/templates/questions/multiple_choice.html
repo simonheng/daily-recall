@@ -1,0 +1,6 @@
+<form class="choices" hx-post="/quiz/choose">
+  <input type="hidden" name="card_id" value="{{ card.id }}">
+  {% for choice in card.choices %}
+    <button class="button button-choice" type="submit" name="choice" value="{{ choice }}">{{ choice }}</button>
+  {% endfor %}
+</form>

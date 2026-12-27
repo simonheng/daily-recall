@@ -1,0 +1,11 @@
+# Only what the image needs goes in. All the rest, such as .env, data/ and .git, stays out.
+*
+!pyproject.toml
+!uv.lock
+!quiz
+!scripts
+
+**/__pycache__
+**/.env*
+**/*.db*
+**/.DS_Store

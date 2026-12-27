@@ -1,0 +1,8 @@
+{% from "macros.html" import labelled_text %}
+{% if debate.argument %}{{ labelled_text("Your case", debate.argument) }}{% endif %}
+{% if debate.objection %}
+  <div class="objection">{{ labelled_text("Objection", debate.objection) }}</div>
+{% endif %}
+{% if debate.reply %}{{ labelled_text("Your reply", debate.reply) }}{% endif %}
+{% include "partials/grading_result.html" %}
+{% include "partials/right_answer.html" %}

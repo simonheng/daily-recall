@@ -1,0 +1,16 @@
+{# A quote with the topic whose notes it comes from. #}
+{% macro source_quote(quote, topic_title) %}
+  <blockquote class="source-quote">
+    <p class="multiline">{{ quote }}</p>
+    <footer>From your notes on {{ topic_title }}</footer>
+  </blockquote>
+{% endmacro %}
+
+
+{# Something that was typed or said, under a small heading. Line breaks stay as they are. #}
+{% macro labelled_text(label, text) %}
+  <div class="labelled-text">
+    <span class="label">{{ label }}</span>
+    <p class="multiline">{{ text }}</p>
+  </div>
+{% endmacro %}

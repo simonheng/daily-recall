@@ -1,0 +1,12 @@
+<p class="label">How well did you know it?</p>
+<form class="ratings" hx-post="/quiz/rate">
+  <input type="hidden" name="card_id" value="{{ card.id }}">
+  <input type="hidden" name="answer_text" value="{{ answer_text }}">
+  {% for rating, rating_label in rating_labels.items() %}
+    <button class="button button-rating{% if rating == suggested_rating %} button-suggested{% endif %}"
+            type="submit" name="rating" value="{{ rating }}">{{ rating_label }}</button>
+  {% endfor %}
+</form>
+{% if suggested_rating %}
+  <p class="hint">Suggested: {{ rating_labels[suggested_rating] }}. Tap another rating to override it.</p>
+{% endif %}

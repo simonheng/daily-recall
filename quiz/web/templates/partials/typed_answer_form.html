@@ -1,0 +1,8 @@
+<form class="typed-form" hx-post="/quiz/grade">
+  <input type="hidden" name="card_id" value="{{ card.id }}">
+  <label class="label" for="answer_text">Your answer</label>
+  <textarea id="answer_text" name="answer_text" rows="4" required></textarea>
+  <button class="button button-primary" type="submit">Check my answer</button>
+  {% include "partials/dont_know_button.html" %}
+  <p class="htmx-indicator hint" role="status">Grading&hellip; This can take a minute.</p>
+</form>

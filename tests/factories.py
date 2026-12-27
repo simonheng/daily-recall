@@ -1,0 +1,121 @@
+"""Helpers that put topics, notes and cards into a test database."""
+
+from sqlalchemy.orm import Session
+
+from quiz.models import Card, NoteSource, SourceStatus, Topic
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import TYPES_BY_KIND
+from quiz.scheduler import new_card_schedule
+
+# One example per kind that has content.
+CONTENT_EXAMPLES = {
+    Kind.ORDER_EVENTS: {
+        "events": [
+            {"text": "Ashur becomes a city", "quote": "Ashur grew into a city first."},
+            {"text": "Nineveh becomes the capital", "quote": "Later Nineveh became the capital."},
+            {"text": "Nineveh is destroyed", "quote": "In the end Nineveh was destroyed."},
+        ]
+    },
+    Kind.MATCH_PAIRS: {
+        "pairs": [
+            {"left": "Zeno", "right": "Founded the Stoa", "quote": "Zeno founded the Stoa."},
+            {"left": "Seneca", "right": "Taught Nero", "quote": "Seneca was the teacher of Nero."},
+            {"left": "Epictetus", "right": "Was a slave", "quote": "Epictetus had been a slave."},
+        ]
+    },
+    Kind.SORT_GROUPS: {
+        "groups": ["Stoics", "Epicureans"],
+        "statements": [
+            {"text": "Virtue is the only good", "group": "Stoics", "quote": "For Stoics only virtue counts."},
+            {"text": "Pleasure is the goal", "group": "Epicureans", "quote": "Epicureans seek pleasure."},
+            {"text": "Public life is a duty", "group": "Stoics", "quote": "Stoics took part in politics."},
+            {"text": "Live unnoticed", "group": "Epicureans", "quote": "Epicureans lived in a garden."},
+        ],
+    },
+    Kind.SPOT_MISTAKE: {
+        "passage": "Things themselves do not touch the soul in any way.",
+        "original_phrase": "the soul",
+        "wrong_phrase": "our body",
+    },
+    Kind.WHO_AM_I: {
+        "clues": [
+            {"text": "I wrote only for myself.", "quote": "Marcus Aurelius meant his notes for nobody else."},
+            {"text": "I ruled an empire.", "quote": "He was emperor from 161 to 180."},
+            {"text": "I was a Stoic on the throne of Rome.", "quote": "Stoicism shaped how he governed."},
+        ]
+    },
+    Kind.COMPARE_TOPICS: {"other_quote": "the just man is happy even on the rack"},
+}
+
+MULTIPLE_CHOICE_EXAMPLE = ["Our judgements", "Other people", "Bad luck", "The gods"]
+
+
+def make_topic(db: Session, title: str = "Meditations", author: str = "Marcus Aurelius") -> Topic:
+    topic = Topic(title=title, author=author)
+    db.add(topic)
+    db.flush()
+    return topic
+
+
+def make_source(
+    db: Session, topic: Topic, text: str = "Some notes.", status: str = SourceStatus.DONE
+) -> NoteSource:
+    source = NoteSource(topic_id=topic.id, name="Pasted notes", text=text, status=status)
+    db.add(source)
+    db.flush()
+    return source
+
+
+def make_card(
+    db: Session,
+    source: NoteSource,
+    kind: str = Kind.FREE_TEXT,
+    question: str = "Where does our disturbance come from?",
+    answer: str = "From our own judgements.",
+    choices: list[str] | None = None,
+    content: dict | None = None,
+    source_quote: str = "our disturbance comes only from our own judgements",
+    other_source: NoteSource | None = None,
+) -> Card:
+    fsrs_state, due = new_card_schedule()
+    card = Card(
+        topic_id=source.topic_id,
+        source_id=source.id,
+        other_source_id=other_source.id if other_source is not None else None,
+        kind=kind,
+        question=question,
+        answer=answer,
+        choices=choices,
+        content=content,
+        source_quote=source_quote,
+        fsrs_state=fsrs_state,
+        due=due,
+    )
+    db.add(card)
+    db.flush()
+    return card
+
+
+def make_example_card(db: Session, kind: str, topic: Topic | None = None) -> Card:
+    """A complete card of any kind. A comparison is made with a second topic, The Republic."""
+    source = make_source(db, topic or make_topic(db))
+    content = CONTENT_EXAMPLES.get(kind)
+
+    if kind == Kind.MULTIPLE_CHOICE:
+        return make_card(db, source, kind, answer="Our judgements", choices=MULTIPLE_CHOICE_EXAMPLE)
+    if kind == Kind.COMPARE_TOPICS:
+        other_source = make_source(db, make_topic(db, title="The Republic", author="Plato"))
+        return make_card(db, source, kind, content=content, other_source=other_source)
+    if kind == Kind.DEFEND_VIEW:
+        return make_card(db, source, kind, question="Nobody else can harm you.")
+    if kind == Kind.FREE_TEXT:
+        return make_card(db, source, kind)
+
+    # The other kinds have all their quotes in the content.
+    content_model = TYPES_BY_KIND[kind].model_validate(content)
+    source_quote = "\n".join(content_model.quotes())
+    question, answer = "What goes where?", content_model.solution()
+    if answer is None:
+        # A type with an answer of its own, such as "Who or what am I?".
+        question, answer = content_model.standard_question or question, "Marcus Aurelius"
+    return make_card(db, source, kind, question, answer, content=content, source_quote=source_quote)

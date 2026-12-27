@@ -1,0 +1,17 @@
+{# Takes the place of the topic's header. Saving and Cancel both load the whole topic page again. #}
+<div id="topic-header">
+  <form class="stacked-form" hx-post="/topics/{{ topic.id }}" hx-target="#topic-header" hx-swap="outerHTML">
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    <label class="label" for="title">Title</label>
+    <input id="title" name="title" value="{{ title }}" required>
+
+    <label class="label" for="author">Author (optional)</label>
+    <input id="author" name="author" value="{{ author }}">
+
+    <div class="row-actions">
+      <button class="button button-primary" type="submit">Save</button>
+      <a class="button" href="/topics/{{ topic.id }}">Cancel</a>
+    </div>
+  </form>
+</div>

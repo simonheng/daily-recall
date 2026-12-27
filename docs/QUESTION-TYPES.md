@@ -1,0 +1,492 @@
+# Question types
+
+What each question type does, how it is stored, and the interfaces between the modules that build it.
+
+The app quizzes its user every day on their own notes. A language model (LLM) writes cards from the notes. A card has a
+question, an answer and a quote from the notes, and comes back by spaced repetition according to its rating: Again, Hard,
+Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
+
+## Decisions
+
+| Topic | Decision |
+|---|---|
+| Flashcards | Gone. Existing ones become free-text questions, keeping their review history |
+| Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, sort into groups, spot the mistake |
+| Typed types (graded by the LLM) | Free text, who or what am I, compare across topics, defend a view |
+| Interaction | Tap only, no drag and drop, no JavaScript beyond HTMX |
+| Mistakes in order / match / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
+| Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
+| Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
+| Grounding | Everything comes from the user's notes. Every item in a card has its own quote |
+| LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
+
+## The types
+
+Kind names are the values of `Card.kind`.
+
+| Kind | What the user sees | Rating |
+|---|---|---|
+| `multiple_choice` | A question with 4 options | Right = Good, wrong = Again. Saved at once, no retry |
+| `order_events` | 3-5 events in random order, to tap from first to last | One-retry rule, saved at once |
+| `match_pairs` | 3-5 items and their matches in random order, to tap in pairs: an item, then its match | One-retry rule, saved at once |
+| `sort_groups` | 4-6 statements, each with a button for each of the 2-3 groups | One-retry rule, saved at once |
+| `spot_mistake` | A short passage from the notes with one fact changed, to tap the wrong word | One-retry rule, saved at once |
+| `free_text` | A question, with a box to type an answer | LLM verdict suggests a rating, the user can override |
+| `who_am_i` | One clue, from hard to easy. The user guesses or asks for the next clue | First clue = Easy, last clue = Hard, in between = Good, not guessed = Again. Suggested, the user can override |
+| `compare_topics` | A question linking two of the user's topics | LLM verdict suggests a rating, the user can override |
+| `defend_view` | A view to defend with the notes, in two rounds | LLM verdict suggests a rating, the user can override |
+
+Rules for all types:
+
+- After answering, the user sees the right answer and what the notes say. For types with several items, each item shows
+  its own quote, and the ones the user got wrong stand out.
+- Every typed question has an **I don't know** button. It counts as a wrong answer and never calls the LLM.
+- When the LLM can't be reached, a typed question shows the answer and the user rates themselves, with a short notice. In
+  "defend a view" this can happen in either round, and what was typed is never lost.
+- **Edit** and **Remove** work for every type. For types with several items, the edit form has one field per text.
+- During the quiz the edit form opens below the question or answer. Opening it and **Cancel** keep what was typed there.
+  Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
+  the answer and the rating buttons as they are.
+
+### Order, match and sort
+
+- Items appear in a random order that stays the same while the user answers. They are shuffled again each time the card
+  comes up. The events are never shown in the right order by accident.
+- Tapping fills the next empty place. Tapping something already placed takes it out again.
+- **Check** appears once everything is placed.
+- After a wrong first try, the right ones are marked and locked, and the user redoes only the others.
+
+### Spot the mistake
+
+- Every word of the passage can be tapped, so the size of a button never gives the answer away. Any word of the wrong
+  phrase counts as right.
+- The passage has at most 60 words.
+- The passage can't be edited: it is the card's quote, and an edited one might no longer be in the notes.
+
+### Who or what am I
+
+- A wrong guess reveals the next clue. A wrong guess on the last clue ends the card.
+- A guess that equals the answer (ignoring case, accents, punctuation and a leading "the") is right without asking
+  the LLM. Otherwise the LLM decides whether it means the same person or thing. A description that fits only the right
+  answer counts too, such as "the teacher of Plato" for "Socrates".
+- Each clue has its own quote; two clues may share one. No clue may contain the answer, but a quote may. So the quotes
+  are only shown when the card is finished, each under its clue.
+- The question does not show the topic's title, because the answer can be what the topic is about. The answer page does.
+
+### Compare across topics
+
+- Made when notes are added and another topic already has notes. With only one topic there are none.
+- The app picks sections from the two topics that share many uncommon words and lets the LLM write a question. The LLM may
+  answer that there is nothing worth comparing.
+- At most 2 per upload. If either topic's notes are deleted, the card is deleted too.
+
+### Defend a view
+
+- The question is a debatable view that the user's notes support, for example "Assyria was the first empire in history."
+- The objection must build on the notes and the user's argument. It may question the reasoning but not bring in new facts.
+
+## Storage
+
+`quiz/models.py`:
+
+- `Card.content`: JSON, null for `multiple_choice`, `free_text` and `defend_view`. Its shape depends on the kind.
+- `Card.other_source_id`: the second note source of a `compare_topics` card, null for all others.
+- `Card.answer`: for the four item types (order, match, sort, spot) a readable solution made from `content`.
+- `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
+  passage.
+
+`quiz/migrations.py`, called by `init_db()`, brings an existing database up to date. First, before missing tables are
+created, a database that still says "book" is converted to "topic" (`compare_books` becomes `compare_topics`, also in the
+switched off types). Then the two missing columns are added and `flashcard` cards become `free_text`. Running it again
+changes nothing.
+
+## How to add a question type
+
+1. Add its name to `Kind` in `quiz/question_types/kinds.py`.
+2. Write `quiz/question_types/<name>.py`. Copy the type that looks most like it. Start from `PlacementQuestion` when things
+   are put in places, from `TypedQuestion` when the user types the answer, and otherwise from `QuestionType`.
+3. Add the class to the list in `quiz/question_types/registry.py`. The app and the tests now stop with a message when the
+   class has no name, no label, or not all methods of `PlacementQuestion`. They can't name what the next steps add: until
+   those are done, some tests fail with a less clear message.
+4. Write `templates/questions/<name>.html` and `templates/answers/<name>.html` in `quiz/web/`. Both
+   get the `card`. The question also gets what `first_step()` returns, and the answer what the route adds. A name that is
+   not there is an error.
+5. Does it have a prompt of its own? Then add a rule for the demo in `quiz/llm/mock_cards.py`, and an example of what the
+   model answers to `SPECIAL_CARDS` in `tests/raw_cards.py`.
+6. Does it store something? Then add an example to `CONTENT_EXAMPLES` in `tests/factories.py`.
+7. How is it answered?
+   - By putting things in places: nothing to do.
+   - With a text that is graded like free text: add the class to `must_be` in `/quiz/grade`
+     (`quiz/web/routes/typed_answers.py`). Without it the answer is refused, and no test notices.
+   - In a new way: add a route in `quiz/web/routes/`.
+8. Update the tests with a fixed list of types: `tests/test_kinds.py`, `tests/test_question_types.py` and, for a type that
+   the demo can make from one sentence, `tests/test_llm_mock.py`.
+9. Describe it above, in "The types", and play it once in the demo.
+
+## Interfaces
+
+### `quiz/question_types/kinds.py` (core)
+
+`Kind` has the values of `Card.kind`, in the order the settings page shows them. Which types behave alike follows from
+their classes; the labels, the long types and the special types are in `quiz/question_types/registry.py`:
+
+```python
+class Kind(StrEnum)                                            # MULTIPLE_CHOICE = "multiple_choice", ...
+```
+
+### `quiz/question_types/` (core)
+
+One file per type. A question type is a class, and an object of it is the content of one card. These are Pydantic
+models for `Card.content`, which also check that the content makes sense:
+
+```python
+class Event(BaseModel): text: str; quote: str
+class OrderEvents(PlacementQuestion): events: list[Event]      # 3-5, in the right order, all different
+
+class Pair(BaseModel): left: str; right: str; quote: str
+class MatchPairs(PlacementQuestion): pairs: list[Pair]         # 3-5, no text used twice on a side
+
+class Statement(BaseModel): text: str; group: str; quote: str
+class SortGroups(PlacementQuestion):
+    groups: list[str]                                          # 2-3, all different
+    statements: list[Statement]                                # 4-6, all different, every group used at least once
+
+class SpotMistake(QuestionType):
+    passage: str                                               # as in the notes, at most 60 words
+    original_phrase: str                                       # occurs exactly once in the passage, as whole words
+    wrong_phrase: str                                          # takes its place, differs from it
+
+class Clue(BaseModel): text: str; quote: str
+class WhoAmI(TypedQuestion): clues: list[Clue]                 # 3-4, from hard to easy, all texts different
+class CompareTopics(TypedQuestion): other_quote: str
+
+class MultipleChoice(QuestionType)                             # these three have no fields: their column stays empty
+class FreeText(TypedQuestion)
+class DefendView(TypedQuestion)
+```
+
+What every type has (`base.py`). A type only describes what is extra compared to a normal card, which has its question,
+answer and quote in columns of its own. Each method is a question the app asks about a card, and the default answer is
+"nothing special". So `FreeText`, the normal card, has no methods of its own:
+
+```python
+class QuestionType(BaseModel):
+    kind: ClassVar[Kind]                                       # these two are required
+    label: ClassVar[str]                                       # the name on the pages
+    standard_question: ClassVar[str] = ""                      # for a type that always asks the same
+    special_prompt: ClassVar[CardPrompt | None] = None         # for a type made one card at a time
+    is_long: ClassVar[bool] = False                            # at most one a day, as the last card
+    hides_topic_title: ClassVar[bool] = False                  # who_am_i: the title only comes with the answer
+
+    def quotes(self) -> list[str]                              # quotes that must be in the card's own notes
+                                                               # empty when the only one is Card.source_quote
+    def solution(self) -> str | None                           # the readable solution for Card.answer, one line per
+                                                               # item; None when the card has an answer of its own
+    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str
+                                                               # why a card from the LLM or a file is dropped, or ""
+    def editable_texts(self) -> dict[str, str]                 # field label -> text, for the edit form
+    def with_texts(self, texts: dict[str, str]) -> Self        # a copy with these texts, one for every label
+    def fixed_texts(self) -> dict[str, str]                    # label -> text the edit form only shows
+    def problem_after_edit(self, answer: str) -> str           # why the edit form can't save it, or ""
+    def first_step(self, card) -> dict                         # what its question template needs besides the card,
+                                                               # before anything was answered
+
+class TypedQuestion(QuestionType)                              # the user types and rates the answer; the app rates the others
+    def quotes_for_grading(self, card) -> str                  # for the LLM in /quiz/grade: free text gets
+                                                               # Card.source_quote, compare_topics the quotes of
+                                                               # both topics with titles
+class PlacementQuestion(QuestionType)                          # placement.py: order, match and sort
+
+def first_problem(error: ValidationError) -> str               # what is wrong with a content, in plain words
+```
+
+`registry.py` lists the classes in the order of the settings page. It checks at the start that each has a `kind`, a
+`label` and every method its base leaves open, and names all that are missing:
+
+```python
+QUESTION_TYPES: list[type[QuestionType]]
+TYPES_BY_KIND: dict[str, type[QuestionType]]
+KIND_LABELS: dict[str, str]
+LONG_KINDS = [compare_topics, defend_view]
+SPECIAL_PROMPTS: dict[str, CardPrompt]                         # only the types with a special_prompt: order_events,
+                                                               # match_pairs, sort_groups, spot_mistake, who_am_i,
+                                                               # defend_view; the order in which sections get them
+SPECIAL_KINDS: list[str]                                       # the kinds in SPECIAL_PROMPTS
+def load_content(card) -> QuestionType                         # an object for every kind, never None
+```
+
+What is checked later, because it needs the notes or the answer, or only holds for new cards:
+
+| Type | `problem_in_new_card`: cards from the LLM or a file | `problem_after_edit`: the edit form |
+|---|---|---|
+| `spot_mistake` | the passage is not word for word in the notes | - |
+| `who_am_i` | a clue contains the answer | the same |
+| `sort_groups` | a statement contains the name of a group | - |
+| `match_pairs` | a match contains the item it belongs to | - |
+| `compare_topics` | `other_quote` is not in the other topic's notes | - |
+
+In the edit form the user may write anything, except a clue with the answer. `WhoAmI.reveals_answer(answer)` says whether
+a clue's text has it; the quotes of the clues may. The answer is not part of the content, so both methods get it.
+
+The checks of `sort_groups` and `match_pairs` only look at the content, but they must stay out of the model validator:
+they only hold for new cards, and cards edited that way would no longer load.
+
+"All different" and "differs from it" compare texts with `simplified_text` from `quiz/notes/texts.py`, which ignores case,
+accents, punctuation and a leading "the". The models put every text on one line.
+
+### `quiz/question_types/placement.py` (core)
+
+Order, match and sort put choices in places. A place is a position in the order, an item to match or a statement to
+sort; a choice is the event, the match or the group put there. `placements[place] == choice`, both as indexes:
+
+- order: position -> index of the event in `content.events`
+- match: index of the pair -> index of the pair whose right side was chosen
+- sort: index of the statement -> index of the group
+
+A new type like these fills in the six abstract methods of `PlacementQuestion`; the rest is written once:
+
+```python
+NOT_PLACED = -1
+
+class PlacementQuestion(QuestionType):
+    # abstract: quotes() (one per place), editable_texts(), with_texts()
+    def place_texts(self) -> list[str]                         # abstract
+    def choice_texts(self) -> list[str]                        # abstract
+    def right_placements(self) -> list[int]                    # abstract: per place, the index of the right choice
+
+    choices_can_repeat: ClassVar[bool] = False                 # sort: True, and the places are shuffled instead
+    emptied_place_is_next: ClassVar[bool] = False              # match: True
+    def answer_line(self, place: str, choice: str) -> str      # "Ashur → the first capital"; order has its own
+    def solution(self) -> str                                  # one answer_line per place; sort has its own
+    def answer_text(self, placements: list[int]) -> str        # the given answer, to save with the review
+    def check_placements(self, placements: list[int]) -> list[bool]     # only for complete placements
+    def require_possible_placements(self, placements: list[int]) -> None    # places may still be empty
+    def first_step(self, card) -> dict                         # what the page shows before anything was placed
+    def step(self, card, puzzle: PuzzleState, active_place: int | None = None) -> dict
+
+def restore_puzzle(question, placements, first_try) -> PuzzleState     # the state the page sent
+def after_move(puzzle, place: int, choice: int) -> PuzzleState
+def second_try(puzzle) -> PuzzleState                          # what was right stays in place
+def solved_items(puzzle) -> list[SolvedItem]                   # the solution line by line, for the answer page
+def shuffled_order(count: int, seed: str) -> list[int]         # same seed, same order; never 0, 1, 2, ...
+```
+
+`check_placements`, `require_possible_placements`, `restore_puzzle` and `after_move` raise ValueError for values that
+can't come from the page itself. That includes `NOT_PLACED`, which `check_placements` does not accept.
+
+### `quiz/question_types/one_retry.py` (core)
+
+The rating of order, match, sort and spot the mistake:
+
+```python
+def puzzle_rating(attempt: int, all_right: bool) -> int | None  # attempt is 1 or 2. None: offer the retry
+```
+
+It raises ValueError for any other attempt.
+
+### Steps and answers of the other types (core)
+
+What spot the mistake, who am I and defend a view add. The dicts they return are the values of their question template.
+
+```python
+# spot_mistake.py
+class SpotMistake(QuestionType):
+    def step(self, first_tap: int | None = None) -> dict       # first_tap: the word tapped wrongly on the first try
+    def passage_words(self) -> list[PassageWord]               # PassageWord(text, is_wrong), with the wrong phrase
+    def passage_parts(self) -> tuple[str, str, str]            # as in the notes: before the right phrase, it, after
+def without_punctuation(word: str) -> str                      # to name a tapped word
+
+# who_am_i.py
+class WhoAmI(TypedQuestion):
+    def step(self, clues_shown: int, wrong_guess: str = "", notice: str = "") -> dict
+    def clue_rating(self, clues_shown: int) -> int             # for a right guess
+def is_right_guess(provider, answer: str, guess: str) -> bool
+
+# defend_view.py
+def argument_step(notice: str = "") -> dict                    # round one
+def reply_step(argument: str, objection: str, notice: str = "") -> dict
+class Debate: argument: str; objection: str = ""; reply: str = ""      # as_text() is saved with the review
+def notes_for_debate(card) -> str                              # the section of the notes the view comes from
+def raise_objection(provider, view: str, notes: str, argument: str) -> str
+def judge_debate(provider, view, notes, expected_argument, argument, objection, reply) -> Grade
+```
+
+`clue_rating` raises ValueError for values that can't come from the page itself. `is_right_guess`,
+`raise_objection` and `judge_debate` raise LLMError when the model can't be reached or gives no usable answer.
+
+### `quiz/cards/checks.py` (core)
+
+```python
+@dataclass
+class GeneratedCard:                                           # kind, question, answer, source_quote,
+                                                               # choices: list[str] | None,
+                                                               # content: dict | None = None
+def validate_generated_card(raw_card, section, other_section="") -> CardCheck  # every kind
+```
+
+- Every quote is checked against the notes, then the type is asked for its `problem_in_new_card`. One bad quote drops
+  the whole card. The passage of `spot_mistake` must be in the notes word for word, because any other difference would
+  be a second mistake.
+- A card that shows its own answer is dropped: a clue with the answer in it, a statement with the name of a group, or a
+  match with the name of its own item.
+- The four options of `multiple_choice` are checked here, not by the type: they are not part of its content.
+
+### `quiz/cards/editing.py` (core)
+
+```python
+@dataclass
+class CardEdit: question: str; answer: str; choices: list[str]; texts: dict[str, str]   # as typed in the edit form
+def card_edit_from(card) -> CardEdit
+def update_card(db, card, edit: CardEdit) -> None              # raises CardEditError with a message for the user
+
+def with_edited_texts(content, texts: dict[str, str]) -> QuestionType   # raises ValueError fit to show the user
+```
+
+The type says which texts can be changed. Quotes can't, and that includes the passage of `spot_mistake`, which is the
+quote of its card: it is one of the `fixed_texts`. A label that is missing keeps its text, and an empty text is refused
+before the type gets the texts.
+
+### `quiz/generation/comparisons.py` (core)
+
+```python
+def find_sections_to_compare(db: Session, topic_id: int) -> list[OtherSection]
+def most_related_sections(sections: list[str], other_sections: list[str]) -> tuple[str, str] | None
+```
+
+`find_sections_to_compare` gives the sections of all other topics that were not yet compared with this topic, each as
+`OtherSection(text, source_key, topic_title)`.
+
+`most_related_sections` scores pairs by the uncommon words they share. None when nothing meaningful is shared.
+
+### `quiz/sessions.py` (core)
+
+`build_daily_session(db, now, size, switched_off_kinds)` leaves out the types switched off on the settings page. It
+returns at most one long card (`LONG_KINDS` in `quiz/question_types/registry.py`), as the last one, and none when a
+long card was already answered on the same quiz day. A long card counts toward `size`. When there is one to ask (due
+ones first, then new ones), the last place is kept for it, so there is a long question every day for as long as there
+are any.
+
+### `quiz/daily_quiz.py` (core)
+
+There is one quiz a day, a `DailyQuiz` row, and every device is in it. Its list of cards is fixed when it starts. After
+a finished quiz, a second one takes its place, and may ask cards again that are due. Cards that were removed or deleted
+meanwhile are skipped. These functions change rows but do not commit:
+
+```python
+def todays_quiz(db, today) -> DailyQuiz | None
+def start_quiz(db, now) -> DailyQuiz | None                    # the one in progress, or a new one; None without cards.
+                                                               # IntegrityError when another device saved today's
+                                                               # first quiz at the same moment
+def choose_card_ids(db, now) -> list[int]                      # build_daily_session with the settings
+def current_card(db, quiz) -> Card | None                      # skips removed and deleted cards; None when done
+def answer_current_card(db, quiz, rating, answer_text, now) -> None
+def go_to_next_card(db, quiz) -> None                          # after the last card the day counts toward the streak
+```
+
+### `quiz/llm/` (LLM layer)
+
+A card prompt is a `CardPrompt`: instructions, an example and a schema. The prompt of a special type is its
+`special_prompt`, and `COMPARISON_PROMPT` is in `quiz/question_types/compare_topics.py`. `card_prompts.py` has
+`CardPrompt`, the rules all card prompts share, and `GENERATION_PROMPT` for multiple choice and free text.
+`answer_prompts.py` has the prompt that grades a typed answer; the prompts that check a guess and run the debate
+are with their type.
+
+```python
+# card_requests.py
+def generate_cards(provider, topic_title, section) -> list[GeneratedCard]       # multiple_choice and free_text
+def generate_special_card(provider, kind, topic_title, section) -> GeneratedCard | None
+def generate_comparison(provider, topic_title, section, other_topic_title, other_section) -> GeneratedCard | None
+
+# grading.py
+def grade_answer(provider, question, expected_answer, source_quote, user_answer) -> Grade
+                                                               # also used for compare_topics. Grade(verdict, feedback):
+                                                               # "correct", "partial" or "wrong", with
+                                                               # suggested_rating Good, Hard or Again
+```
+
+A raw card, as the LLM returns it and as `scripts/import_cards.py` reads it. Fields that a kind does not need may be left
+out:
+
+```python
+{"kind": ..., "question": ..., "answer": ..., "choices": [...], "content": {...}, "source_quote": ...}
+```
+
+- `content` has the shape of the kind's class in `quiz/question_types/`. `multiple_choice`, `free_text` and
+  `defend_view` have none.
+- order, match, sort and spot need no `answer` and `source_quote`: both are made from `content`. `who_am_i` needs an
+  `answer`, but its `source_quote` is made from the clues.
+- `spot_mistake` and `who_am_i` need no `question`: they get a standard one.
+- The LLM answers every card request with `{"cards": [raw card, ...]}`. For special cards and comparisons the app fills in
+  `kind` itself. The other answers are `{"verdict": ..., "feedback": ...}` for `grade_answer` and `judge_debate`,
+  `{"same": true}` for `is_right_guess` and `{"objection": ...}` for `raise_objection`.
+
+How the functions behave:
+
+- One LLM call makes one kind of special card, with a schema for just that kind. Small local models do much better with
+  short, focused requests than with one schema that covers everything.
+- "Nothing suitable in this section" is a normal answer (an empty list), not an error.
+- Blank messages never reach the LLM. A blank guess is not right, a debate with a blank argument or a blank reply is
+  judged wrong, and `raise_objection` answers a blank argument with a fixed request to make a case.
+- `MockProvider` supports every request, so the whole app can be tried without an LLM.
+
+### `quiz/generation/job.py` (core)
+
+For each section: `generate_cards`, then one special card, taking the next kind from `SPECIAL_KINDS` each time. The first
+kind depends on the id of the note source, so that several short notes don't all get the same kind. After the last
+section: up to 2 comparisons with sections from other topics.
+
+- Cards are saved after every LLM call, so a failing call never loses the cards made before it. A section counts as
+  done after its last call. All sections done but still generating means that comparisons are being made.
+- Notes are recognised by their id and creation time, because SQLite gives the id of deleted notes to new ones.
+- A section of another topic that is already in a comparison with this topic is not used again. Regenerating a note source
+  also deletes the comparisons that other topics made with it, because the new run makes new ones.
+- `make_card(source, generated_card, other_source_id=None)` turns a `GeneratedCard` into a `Card`. A comparison needs
+  the id of the second note source.
+
+### `quiz/web/` (web)
+
+- Steps are HTMX round trips that carry their state in hidden form fields (placements, the first try, clues shown, the
+  argument, the objection). Nothing is saved until the card is finished. So a question the user is in the middle of stays
+  on its device; another one shows it from its start. Values from the form are checked: anything out of range gives a 422,
+  never a crash.
+- The attempt is not a field of its own: it is the retry when the form has a first try. Which places are locked is worked
+  out from that first try, so the form can't claim that something wrong was right.
+- Every form sends the card id, and an answer to a card that is not the current one is ignored, also when another device
+  answered that card. A form that belongs to another question type gives a 422.
+- A route that answers a card gets the current question as a parameter, from `quiz/web/current_question.py`, and starts
+  by naming the question types that can send its form. It gets the card's content back:
+
+  ```python
+  @router.post("/quiz/next-clue")
+  def show_next_clue(question: OpenedQuestion, clues_shown: Annotated[int, Form()]) -> Response:
+      content = question.must_be(WhoAmI)
+  ```
+
+  FastAPI calls `open_question` for it. The route runs in one transaction, so the review and the progress of the quiz are
+  saved together or not at all, and they are saved before the page is sent (`scope="function"`). When the answer is to be
+  ignored, `open_question` raises `NotTheCurrentCardError`, the route does not run, and the handler named in
+  `quiz/web/app.py` shows the current card.
+- The edit form (`/cards/{id}/edit`) takes the place of the card's row or, in the quiz, of the card tools. Its `origin`
+  field ("topic", "question" or "answer") decides what Save and Cancel put back (see `routes/cards.py`). Cancel asks for
+  `GET /cards/{id}?origin=...`, the card as it was before the form opened; an unknown or missing origin gives a 422.
+- Each type has a template in `templates/questions/` and one in `templates/answers/`, named after its kind.
+
+| Route | Used by | Fields besides `card_id` |
+|---|---|---|
+| `/quiz/choose` | multiple choice | `choice` |
+| `/quiz/place` | order, match, sort: one tap | `placements`, `first_try`, `move` ("place:choice", choice -1 takes out) |
+| `/quiz/check` | order, match, sort: Check | `placements`, `first_try` |
+| `/quiz/spot` | spot the mistake | `word`, `first_tap` |
+| `/quiz/grade` | free text, compare | `answer_text` |
+| `/quiz/guess`, `/quiz/next-clue` | who am I | `clues_shown`, `guess` |
+| `/quiz/argue`, `/quiz/reply` | defend a view, rounds 1 and 2 | `argument`, `objection`, `reply` |
+| `/quiz/dont-know` | all typed questions | what was typed so far, under the names above |
+| `/quiz/rate` | all typed questions, at the end | `rating`, `answer_text` |
+
+## Using Ollama
+
+- `OLLAMA_URL` in `.env` says where Ollama runs. [SETUP-LLM.md](SETUP-LLM.md) explains both ways to connect an LLM.
+- Connecting fails within 5 seconds when the computer with Ollama is off or asleep, so the quiz falls back to self-rating
+  quickly. Waiting for an answer may still take minutes.
+- `scripts/check_llm.py` tells in plain words whether the configured LLM works: is it reachable, is the model there, and
+  does it return a usable grade for a small built-in example. It never prints the API key.

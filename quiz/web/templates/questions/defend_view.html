@@ -1,0 +1,31 @@
+{% from "macros.html" import labelled_text %}
+
+{% if round == 1 %}
+  <p class="label">Step 1 of 2: make your case</p>
+  <p class="hint">Defend this view with what you remember from your notes. You will get one objection to answer.</p>
+
+  <form class="typed-form" hx-post="/quiz/argue">
+    <input type="hidden" name="card_id" value="{{ card.id }}">
+    <label class="label" for="argument">Your case</label>
+    <textarea id="argument" name="argument" rows="6" required></textarea>
+    <button class="button button-primary" type="submit">Make my case</button>
+    {% include "partials/dont_know_button.html" %}
+    <p class="htmx-indicator hint" role="status">Thinking of an objection&hellip; This can take a minute.</p>
+  </form>
+
+{% else %}
+  <p class="label">Step 2 of 2: answer the objection</p>
+  {{ labelled_text("Your case", argument) }}
+  <div class="objection">{{ labelled_text("Objection", objection) }}</div>
+
+  <form class="typed-form" hx-post="/quiz/reply">
+    <input type="hidden" name="card_id" value="{{ card.id }}">
+    <input type="hidden" name="argument" value="{{ argument }}">
+    <input type="hidden" name="objection" value="{{ objection }}">
+    <label class="label" for="reply">Your reply</label>
+    <textarea id="reply" name="reply" rows="5" required></textarea>
+    <button class="button button-primary" type="submit">Send my reply</button>
+    {% include "partials/dont_know_button.html" %}
+    <p class="htmx-indicator hint" role="status">Judging the debate&hellip; This can take a minute.</p>
+  </form>
+{% endif %}

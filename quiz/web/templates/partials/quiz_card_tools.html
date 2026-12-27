@@ -1,0 +1,17 @@
+{#
+  Below every question and answer; `origin` says which of the two it is. The edit form opens in the place of
+  these tools, so what was typed above them stays. "Remove card" replaces the whole card, like the rest of the quiz.
+#}
+<div class="card-tools">
+  {% if is_saved %}
+    <p class="hint" role="status">Your change is saved. You will see it the next time this card comes up.</p>
+  {% endif %}
+  <div class="row-actions">
+    <button class="button button-small" hx-get="/cards/{{ card.id }}/edit?origin={{ origin }}"
+            hx-target="closest .card-tools" hx-swap="outerHTML">Edit card</button>
+    <form hx-post="/quiz/remove" hx-confirm="Remove this card from all quizzes?">
+      <input type="hidden" name="card_id" value="{{ card.id }}">
+      <button class="button button-small button-danger" type="submit">Remove card</button>
+    </form>
+  </div>
+</div>

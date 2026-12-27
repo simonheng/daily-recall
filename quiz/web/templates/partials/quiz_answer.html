@@ -1,0 +1,16 @@
+{# The frame around an answer. Each question type has its own template in templates/answers/. #}
+<article class="card">
+  <p class="card-meta">{{ topic_titles | join(" and ") }}</p>
+  <h2 class="question">{{ card.question }}</h2>
+
+  {% include "answers/" ~ card.kind ~ ".html" %}
+
+  {% if saved_rating %}
+    <p class="hint">Saved as {{ saved_rating }}.</p>
+    <button class="button button-primary button-big" hx-get="/quiz/current">Next</button>
+  {% else %}
+    {% include "partials/rating_form.html" %}
+  {% endif %}
+
+  {% with origin = "answer", is_saved = false %}{% include "partials/quiz_card_tools.html" %}{% endwith %}
+</article>

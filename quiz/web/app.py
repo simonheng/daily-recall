@@ -1,0 +1,51 @@
+"""The FastAPI application: database setup, static files and routes."""
+
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+
+from quiz.config import Settings, get_settings
+from quiz.db import init_db, make_engine, make_session_factory
+from quiz.generation.job import mark_interrupted_sources_failed
+from quiz.llm.base import LLMProvider
+from quiz.web.current_question import NotTheCurrentCardError
+from quiz.web.quiz_pages import show_current_card
+from quiz.web.routes import cards, puzzles, quiz, settings_page, topics, typed_answers
+
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def create_app(
+    settings: Settings | None = None,
+    provider: LLMProvider | None = None,
+    run_jobs_in_background: bool = True,
+) -> FastAPI:
+    """Build the app. Tests pass their own settings (a temporary database), a FakeProvider, and
+    run_jobs_in_background=False so card generation finishes before the request returns."""
+    settings = settings or get_settings()
+
+    engine = make_engine(settings.database_url)
+    init_db(engine)
+    session_factory = make_session_factory(engine)
+    mark_interrupted_sources_failed(session_factory)
+
+    app = FastAPI(title="Daily Recall")
+    # Shared with the routes through request.app.state (see quiz/web/helpers.py).
+    app.state.settings = settings
+    app.state.session_factory = session_factory
+    app.state.provider = provider
+    app.state.run_jobs_in_background = run_jobs_in_background
+
+    app.add_exception_handler(NotTheCurrentCardError, show_current_card)
+    app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+    app.include_router(quiz.router)
+    app.include_router(puzzles.router)
+    app.include_router(typed_answers.router)
+    app.include_router(topics.router)
+    app.include_router(cards.router)
+    app.include_router(settings_page.router)
+    return app
+
+
+app = create_app()

@@ -1,0 +1,42 @@
+{% from "macros.html" import labelled_text %}
+{#
+  The form is shown in the place of the card's row (topic page) or the card tools (quiz). Save and Cancel replace
+  only the form, so the rest of the page stays as it is. Only Save below a question loads the quiz again.
+#}
+<div class="{{ "card-row" if origin == "topic" else "card-tools" }}" hx-target="this" hx-swap="outerHTML">
+  <form class="stacked-form" hx-post="/cards/{{ card.id }}">
+    <input type="hidden" name="origin" value="{{ origin }}">
+    {% if error %}<p class="error">{{ error }}</p>{% endif %}
+
+    <label class="label" for="question-{{ card.id }}">Question</label>
+    <textarea id="question-{{ card.id }}" name="question" rows="3">{{ edit.question }}</textarea>
+
+    {% if has_answer_field %}
+      <label class="label" for="answer-{{ card.id }}">Answer</label>
+      <textarea id="answer-{{ card.id }}" name="answer" rows="3">{{ edit.answer }}</textarea>
+    {% endif %}
+
+    {% if is_multiple_choice %}
+      <p class="label">Choices (the answer must be one of them)</p>
+      {% for index in range(4) %}
+        <input name="choices" value="{{ edit.choices[index] if index < edit.choices | length else '' }}"
+               aria-label="Choice {{ index + 1 }}">
+      {% endfor %}
+    {% endif %}
+
+    {# Shown to help with the fields below, and can't be edited. #}
+    {% for label, text in fixed_texts.items() %}{{ labelled_text(label, text) }}{% endfor %}
+
+    {# The fields are sent in this order; the route puts the labels back on them. #}
+    {% for label, text in edit.texts.items() %}
+      <label class="label" for="text-{{ card.id }}-{{ loop.index }}">{{ label }}</label>
+      <textarea id="text-{{ card.id }}-{{ loop.index }}" name="texts"
+                rows="{{ 5 if text | length > 120 else 2 }}">{{ text }}</textarea>
+    {% endfor %}
+
+    <div class="row-actions">
+      <button class="button button-primary" type="submit">Save</button>
+      <button class="button" type="button" hx-get="/cards/{{ card.id }}?origin={{ origin }}">Cancel</button>
+    </div>
+  </form>
+</div>

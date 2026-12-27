@@ -1,0 +1,8 @@
+{# The LLM's verdict, or why there is none. #}
+{% set verdict_labels = {"correct": "✓ Correct", "partial": "~ Partly right", "wrong": "✗ Not quite"} %}
+{% if grade %}
+  <p class="verdict verdict-{{ grade.verdict }}">{{ verdict_labels[grade.verdict] }}</p>
+  {% if grade.feedback %}<p>{{ grade.feedback }}</p>{% endif %}
+{% elif notice %}
+  <p class="notice">{{ notice }}</p>
+{% endif %}

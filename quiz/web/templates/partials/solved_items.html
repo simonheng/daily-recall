@@ -1,0 +1,19 @@
+{# The solution of an order, match or sort question: every item with how it went and its own quote. #}
+{% include "partials/puzzle_verdict.html" %}
+
+<ul class="solved-items">
+  {% for item in items %}
+    <li class="solved-item{% if not item.is_right %} solved-item-wrong{% endif %}">
+      <p class="solved-text">{{ item.text }}</p>
+      {% if not item.is_right %}
+        <p class="verdict-wrong">&cross; You chose: {{ item.given_choice }}</p>
+      {% elif not item.was_right_first_time %}
+        <p class="verdict-correct">&check; Right on the second try</p>
+      {% else %}
+        <p class="verdict-correct">&check; Right</p>
+      {% endif %}
+      <p class="item-quote">{{ item.quote }}</p>
+    </li>
+  {% endfor %}
+</ul>
+<p class="hint">Quotes from your notes on {{ card.topic.title }}</p>

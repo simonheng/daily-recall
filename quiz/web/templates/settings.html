@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}Settings &middot; Daily Recall{% endblock %}
+
+{% block content %}
+<h1>Settings</h1>
+
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if is_saved %}<p class="lead" role="status">Your settings are saved.</p>{% endif %}
+
+<form method="post" action="/settings">
+  <section class="panel">
+    <h2><label for="questions_per_day">Questions per day</label></h2>
+    <input class="short-input" id="questions_per_day" name="questions_per_day" type="number" inputmode="numeric"
+           min="{{ min_questions }}" max="{{ max_questions }}" value="{{ questions_per_day }}" required>
+    <p class="hint">A quiz you have already started keeps its questions.</p>
+  </section>
+
+  <section class="panel">
+    <h2>Question types</h2>
+    {% for kind, label in KIND_LABELS.items() %}
+      <label class="checkbox-row">
+        <input type="checkbox" name="kinds" value="{{ kind }}" {% if kind in chosen_kinds %}checked{% endif %}>
+        {{ label }}
+      </label>
+    {% endfor %}
+    <p class="hint">A type you switch off is not asked. Its cards stay, and come back when you switch it on again.</p>
+  </section>
+
+  <button class="button button-primary button-big" type="submit">Save</button>
+</form>
+
+<section class="panel">
+  <h2>LLM</h2>
+  <p>{{ llm_description }}</p>
+  <p class="hint">You can change this in the file <code>.env</code>. <code>docs/SETUP-LLM.md</code> explains how.</p>
+</section>
+{% endblock %}

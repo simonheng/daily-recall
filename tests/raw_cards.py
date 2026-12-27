@@ -1,0 +1,109 @@
+"""Raw cards, as a language model writes them, and the notes they quote."""
+
+import copy
+
+from quiz.question_types.kinds import Kind
+
+SECTION = """Things themselves do not touch the soul; our disturbance comes only
+from our own judgements about them. Remove the judgement "I have been harmed" and the harm is gone."""
+
+ASSYRIA = """Tiglath-Pileser III reformed the army in 745 BC. After him Sargon II took Samaria.
+Then Sennacherib made Nineveh the capital. The Medes and Babylonians destroyed Nineveh in 612 BC.
+
+- Ashurbanipal collected a great library of clay tablets
+- He was cruel to his enemies"""
+
+OTHER_SECTION = "Rome gave conquered peoples citizenship, and that made its empire last."
+
+
+def free_text(quote: str = "our disturbance comes only from our own judgements about them") -> dict:
+    return {
+        "kind": Kind.FREE_TEXT,
+        "question": "Where does our disturbance come from?",
+        "answer": "From our own judgements about things.",
+        "choices": [],
+        "source_quote": quote,
+    }
+
+
+def multiple_choice(choices: list[str], answer: str = "Our judgements") -> dict:
+    return {
+        "kind": Kind.MULTIPLE_CHOICE,
+        "question": "What disturbs us, according to Marcus?",
+        "answer": answer,
+        "choices": choices,
+        "source_quote": "Things themselves do not touch the soul",
+    }
+
+
+GOOD_CHOICES = ["Our judgements", "Other people", "Bad luck", "The gods"]
+
+# One valid raw card per special kind, all about ASSYRIA.
+SPECIAL_CARDS = {
+    Kind.ORDER_EVENTS: {
+        "question": "Put the deeds of these kings in order.",
+        "content": {
+            "events": [
+                {"text": "The army is reformed", "quote": "Tiglath-Pileser III reformed the army"},
+                {"text": "Samaria falls", "quote": "After him Sargon II took Samaria."},
+                {"text": "Nineveh becomes the capital", "quote": "Sennacherib made Nineveh the capital"},
+            ]
+        },
+    },
+    Kind.MATCH_PAIRS: {
+        "question": "Match each king with his deed.",
+        "content": {
+            "pairs": [
+                {"left": "Tiglath-Pileser III", "right": "Reformed the army", "quote": "reformed the army"},
+                {"left": "Sargon II", "right": "Took Samaria", "quote": "Sargon II took Samaria"},
+                {"left": "Sennacherib", "right": "Moved the capital", "quote": "made Nineveh the capital"},
+            ]
+        },
+    },
+    Kind.SORT_GROUPS: {
+        "question": "Before or after the fall of Samaria?",
+        "content": {
+            "groups": ["Before", "After"],
+            "statements": [
+                {"text": "The army reform", "group": "Before", "quote": "reformed the army in 745 BC"},
+                {"text": "The new capital", "group": "After", "quote": "made Nineveh the capital"},
+                {"text": "The end of Nineveh", "group": "After", "quote": "destroyed Nineveh in 612 BC"},
+                {"text": "The library", "group": "After", "quote": "collected a great library"},
+            ],
+        },
+    },
+    Kind.SPOT_MISTAKE: {
+        "content": {
+            "passage": "The Medes and Babylonians destroyed Nineveh in 612 BC.",
+            "original_phrase": "Medes",
+            "wrong_phrase": "Persians",
+        },
+    },
+    Kind.WHO_AM_I: {
+        "answer": "Ashurbanipal",
+        "content": {
+            "clues": [
+                {"text": "I was cruel to my enemies.", "quote": "He was cruel to his enemies"},
+                {"text": "I had a library.", "quote": "Ashurbanipal collected a great library"},
+                {"text": "My books were of clay.", "quote": "a great library of clay tablets"},
+            ]
+        },
+    },
+    Kind.DEFEND_VIEW: {
+        "question": "Assyria owed its power to its army.",
+        "answer": "Its rise began with a reform of the army, and new conquests followed.",
+        "source_quote": "Tiglath-Pileser III reformed the army in 745 BC.",
+    },
+}
+
+COMPARISON = {
+    "question": "Why did Rome's empire last longer than Assyria's?",
+    "answer": "Rome shared citizenship, while Assyria was cruel to its enemies.",
+    "source_quote": "He was cruel to his enemies",
+    "content": {"other_quote": "Rome gave conquered peoples citizenship"},
+}
+
+
+def special_card(kind: str) -> dict:
+    """A valid raw card that the test may change."""
+    return copy.deepcopy(SPECIAL_CARDS[kind]) | {"kind": kind}

@@ -1,0 +1,512 @@
+"""The frame of the quiz: home page, session, multiple choice, rating and removing."""
+
+from dataclasses import dataclass
+from datetime import UTC, date, datetime
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
+
+from quiz import daily_quiz
+from quiz.models import Card, DailyQuiz, Rating, StudyDay
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import KIND_LABELS
+from quiz.web import current_question, helpers
+from quiz.web.helpers import TEMPLATES_DIR
+from quiz.web.routes import quiz as quiz_routes
+from tests.factories import make_example_card
+from tests.quiz_page import QuizPage, start_quiz
+
+
+@dataclass
+class Clock:
+    now: datetime
+
+
+def add_cards(web_db, *kinds: str) -> list[int]:
+    """Put one card of each given kind into the database, in that order, and return their ids."""
+    card_ids = [make_example_card(web_db, kind).id for kind in kinds]
+    web_db.commit()
+    return card_ids
+
+
+def test_home_shows_the_streak_and_how_many_cards_are_waiting(client, web_db):
+    add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+
+    response = client.get("/")
+
+    assert "day streak" in response.text
+    assert "Start today's quiz" in response.text
+    assert "2 cards" in response.text
+
+
+def test_home_without_cards_points_to_the_topics(client):
+    response = client.get("/")
+
+    assert "Nothing to review" in response.text
+    assert '<a href="/topics">Add notes to a topic</a> to get new cards.' in response.text
+
+
+def test_quiz_without_a_started_session_goes_home(client):
+    response = client.get("/quiz", follow_redirects=False)
+
+    assert response.status_code == 303
+    assert response.headers["location"] == "/"
+
+
+def test_an_answer_without_a_started_session_goes_home(client, web_db, saved_reviews):
+    (card_id,) = add_cards(web_db, Kind.FREE_TEXT)
+
+    response = client.post("/quiz/rate", data={"card_id": card_id, "rating": Rating.GOOD})
+
+    assert response.headers["HX-Redirect"] == "/"
+    assert saved_reviews() == []
+
+
+def test_session_ends_after_its_cards_even_when_one_is_due_again(client, web_db, saved_reviews):
+    """A card rated Again is due again in minutes; it must not be asked again within the same session."""
+    add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+
+    page = start_quiz(client)
+    assert "Card 1 of 2" in page.text
+    page = page.tap("I don't know").tap("Again")
+    assert "Card 2 of 2" in page.text
+    page = page.tap("I don't know").tap("Good")
+
+    assert "Done for today" in page.text
+    assert len(saved_reviews()) == 2
+    assert web_db.scalars(select(StudyDay)).one().cards_reviewed == 2
+    assert "Done for today" in client.get("/quiz").text
+
+
+def test_rating_must_be_one_to_four(client, web_db, saved_reviews):
+    (card_id,) = add_cards(web_db, Kind.FREE_TEXT)
+    client.post("/quiz/start")
+
+    response = client.post("/quiz/rate", data={"card_id": card_id, "rating": 7})
+
+    assert response.status_code == 422
+    assert saved_reviews() == []
+
+
+def test_multiple_choice_right_answer_is_rated_good(client, web_db, saved_reviews):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+
+    page = start_quiz(client).tap("Our judgements")
+
+    assert "✓ Right!" in page.text
+    assert "Saved as Good." in page.text
+    assert "our disturbance comes only from our own judgements" in page.text
+    assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
+    assert "Done for today" in page.tap("Next").text
+
+
+def test_multiple_choice_wrong_answer_is_rated_again(client, web_db, saved_reviews):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+
+    page = start_quiz(client).tap("Bad luck")
+
+    assert "✗ Not quite. You chose: Bad luck" in page.text
+    assert "Answer Our judgements" in page.text
+    (review,) = saved_reviews()
+    assert (review.rating, review.answer_text) == (Rating.AGAIN, "Bad luck")
+
+
+def test_a_choice_that_is_not_on_the_card_is_refused(client, web_db, saved_reviews):
+    (card_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    client.post("/quiz/start")
+
+    response = client.post("/quiz/choose", data={"card_id": card_id, "choice": "Fate"})
+
+    assert response.status_code == 422
+    assert saved_reviews() == []
+
+
+def test_a_choice_on_a_card_without_choices_is_refused(client, web_db, saved_reviews):
+    card = make_example_card(web_db, Kind.MULTIPLE_CHOICE)
+    card.choices = None
+    web_db.commit()
+    # Without following the redirect: the question page of such a card can't be shown.
+    client.post("/quiz/start", follow_redirects=False)
+
+    response = client.post("/quiz/choose", data={"card_id": card.id, "choice": "Fate"})
+
+    assert response.status_code == 422
+    assert response.json()["detail"] == "This is not one of the choices."
+    assert saved_reviews() == []
+
+
+def test_a_double_tap_saves_one_review(client, web_db, saved_reviews):
+    first_id, _second_id = add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    page = start_quiz(client)
+
+    page.tap("Our judgements")
+    second_response = page.tap("Our judgements")
+
+    assert "Card 2 of 2" in second_response.text
+    assert [review.card_id for review in saved_reviews()] == [first_id]
+
+
+@pytest.mark.parametrize(
+    ("kind", "url", "fields"),
+    [
+        (Kind.FREE_TEXT, "/quiz/choose", {"choice": "Our judgements"}),
+        (Kind.FREE_TEXT, "/quiz/check", {"placements": [0, 1, 2]}),
+        (Kind.FREE_TEXT, "/quiz/place", {"placements": [-1, -1, -1], "move": "0:0"}),
+        (Kind.FREE_TEXT, "/quiz/spot", {"word": 0}),
+        (Kind.FREE_TEXT, "/quiz/guess", {"clues_shown": 1, "guess": "Zeno"}),
+        (Kind.FREE_TEXT, "/quiz/next-clue", {"clues_shown": 1}),
+        (Kind.FREE_TEXT, "/quiz/argue", {"argument": "Because"}),
+        (Kind.FREE_TEXT, "/quiz/reply", {"argument": "a", "objection": "b", "reply": "c"}),
+        (Kind.WHO_AM_I, "/quiz/grade", {"answer_text": "Zeno"}),
+        (Kind.ORDER_EVENTS, "/quiz/dont-know", {}),
+        (Kind.ORDER_EVENTS, "/quiz/rate", {"rating": Rating.GOOD}),
+        (Kind.MULTIPLE_CHOICE, "/quiz/rate", {"rating": Rating.GOOD}),
+    ],
+)
+def test_a_question_can_only_be_answered_with_its_own_form(
+    client, web_db, saved_reviews, fake_provider, kind, url, fields
+):
+    (card_id,) = add_cards(web_db, kind)
+    client.post("/quiz/start")
+
+    response = client.post(url, data={"card_id": card_id, **fields})
+
+    assert response.status_code == 422
+    assert saved_reviews() == []
+    assert fake_provider.calls == []
+
+
+@pytest.mark.parametrize("kind", KIND_LABELS)
+def test_every_type_can_be_asked(client, web_db, kind):
+    add_cards(web_db, kind)
+
+    page = start_quiz(client)
+
+    assert "Card 1 of 1" in page.text
+    assert "Edit card" in page.labels
+    assert (TEMPLATES_DIR / "answers" / f"{kind}.html").exists()
+
+
+def test_removing_a_card_during_the_quiz_moves_on(client, web_db, saved_reviews):
+    first_id, _second_id = add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+
+    page = start_quiz(client).tap("Remove card")
+
+    assert "Card 2 of 2" in page.text
+    web_db.expire_all()
+    assert web_db.get(Card, first_id).suspended is True
+    assert saved_reviews() == []
+
+
+def test_cards_removed_elsewhere_are_skipped(client, web_db):
+    first_id, second_id = add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+    client.post("/quiz/start")
+    web_db.get(Card, first_id).suspended = True
+    web_db.commit()
+
+    page = client.get("/quiz")
+
+    assert f'name="card_id" value="{second_id}"' in page.text
+
+
+def test_an_answer_to_a_card_removed_elsewhere_is_ignored(client, web_db, saved_reviews):
+    first_id, _second_id = add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    page = start_quiz(client)
+    web_db.get(Card, first_id).suspended = True
+    web_db.commit()
+
+    page = page.tap("Our judgements")
+
+    assert "Card 2 of 2" in page.text
+    assert saved_reviews() == []
+
+
+# Every route that answers a card, with fields it would accept.
+ANSWERS_ABOUT_A_CARD = [
+    ("/quiz/choose", {"choice": "Our judgements"}),
+    ("/quiz/rate", {"rating": Rating.GOOD}),
+    ("/quiz/place", {"placements": [-1, -1, -1], "move": "0:0"}),
+    ("/quiz/check", {"placements": [0, 1, 2]}),
+    ("/quiz/spot", {"word": 0}),
+    ("/quiz/grade", {"answer_text": "My own words"}),
+    ("/quiz/guess", {"clues_shown": 1, "guess": "Nineveh"}),
+    ("/quiz/next-clue", {"clues_shown": 1}),
+    ("/quiz/argue", {"argument": "My case"}),
+    ("/quiz/reply", {"argument": "My case", "objection": "But why?", "reply": "Because."}),
+    ("/quiz/dont-know", {}),
+]
+
+
+@pytest.mark.parametrize(("url", "fields"), ANSWERS_ABOUT_A_CARD)
+def test_an_answer_about_another_card_shows_the_current_card_and_saves_nothing(
+    client, web_db, saved_reviews, fake_provider, url, fields
+):
+    current_id, other_id = add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+    client.post("/quiz/start")
+
+    page = QuizPage(client, client.post(url, data={"card_id": other_id, **fields}))
+
+    assert "Card 1 of 2" in page.text
+    assert f'name="card_id" value="{current_id}"' in page.html
+    assert saved_reviews() == []
+    assert fake_provider.calls == []
+
+
+def test_an_ignored_answer_still_counts_the_quiz_it_finishes(client, web_db):
+    _first_id, second_id = add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    page = start_quiz(client).tap("Our judgements").tap("Next")
+    web_db.get(Card, second_id).suspended = True
+    web_db.commit()
+
+    page = page.tap("Our judgements")
+
+    assert "Done for today" in page.text
+    assert web_db.scalars(select(StudyDay)).one().cards_reviewed == 1
+
+
+def test_an_error_after_saving_an_answer_undoes_it(client, web_db, saved_reviews, monkeypatch):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    page = start_quiz(client)
+
+    def fail_to_render(*args):
+        raise RuntimeError("The page can't be shown.")
+
+    monkeypatch.setattr(quiz_routes, "render_saved_answer", fail_to_render)
+    with pytest.raises(RuntimeError):
+        page.tap("Our judgements")
+
+    assert saved_reviews() == []
+    assert web_db.scalars(select(StudyDay)).all() == []
+
+
+def test_an_error_after_saving_also_undoes_the_progress_of_the_quiz(
+    client, web_db, saved_reviews, monkeypatch
+):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    page = start_quiz(client)
+
+    def fail_to_render(*args):
+        raise RuntimeError("The page can't be shown.")
+
+    monkeypatch.setattr(quiz_routes, "render_saved_answer", fail_to_render)
+    with pytest.raises(RuntimeError):
+        page.tap("Our judgements")
+
+    assert saved_reviews() == []
+    assert "Continue today's quiz (1 of 2)" in client.get("/").text
+
+
+def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db, saved_reviews, monkeypatch):
+    (card_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    # The error is answered like a real server does, instead of being raised in the test.
+    client = TestClient(web_app, raise_server_exceptions=False)
+    start_quiz(client)
+
+    def fail_to_save(session):
+        raise OperationalError("COMMIT", {}, Exception("database is locked"))
+
+    monkeypatch.setattr(Session, "commit", fail_to_save)
+    response = client.post("/quiz/choose", data={"card_id": card_id, "choice": "Our judgements"})
+
+    assert response.status_code == 500
+    assert "Saved" not in response.text
+    assert saved_reviews() == []
+    assert web_db.scalars(select(DailyQuiz)).one().cards_done == 0
+
+
+def test_home_offers_to_continue_a_started_quiz(client, web_db):
+    add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+    start_quiz(client).tap("I don't know").tap("Good")
+
+    assert "Continue today's quiz (2 of 2)" in client.get("/").text
+
+
+def test_home_offers_a_new_quiz_when_todays_is_done_and_other_cards_are_ready(client, web_db):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    start_quiz(client).tap("Our judgements").tap("Next")
+    add_cards(web_db, Kind.FREE_TEXT)
+
+    page = client.get("/").text
+
+    assert "Today's quiz is done. Some cards are ready for another look." in page
+    assert "Start today's quiz &middot; 1 card" in page
+
+
+# --- Two devices, one quiz -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def phone(web_app) -> TestClient:
+    return TestClient(web_app)
+
+
+@pytest.fixture
+def mac(web_app) -> TestClient:
+    """A second device."""
+    return TestClient(web_app)
+
+
+def test_a_quiz_finished_on_the_mac_is_not_asked_again_on_the_phone(phone, mac, web_db, saved_reviews):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    phone_page = start_quiz(phone)
+    mac_page = start_quiz(mac)
+    mac_page.tap("Our judgements").tap("Next").tap("Our judgements")
+
+    phone_page = phone_page.tap("Bad luck")
+
+    assert "Done for today" in phone_page.text
+    assert "Done for today" in phone.get("/quiz").text
+    assert [review.rating for review in saved_reviews()] == [Rating.GOOD, Rating.GOOD]
+
+
+def test_the_phone_goes_on_where_the_mac_stopped(phone, mac, web_db, saved_reviews):
+    first_id, second_id, third_id = add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 3)
+    start_quiz(phone).tap("Our judgements")
+    start_quiz(mac).tap("Our judgements")
+
+    phone_page = QuizPage(phone, phone.get("/quiz"))
+    assert "Card 3 of 3" in phone_page.text
+    phone_page.tap("Our judgements")
+
+    assert [review.card_id for review in saved_reviews()] == [first_id, second_id, third_id]
+
+
+def test_the_mac_shows_how_far_the_phone_is(phone, mac, web_db):
+    add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 3)
+    start_quiz(phone).tap("Our judgements")
+
+    assert "Continue today's quiz (2 of 3)" in mac.get("/").text
+
+
+def test_an_old_home_page_that_still_says_start_goes_on_with_the_quiz(phone, mac, web_db):
+    add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 3)
+    assert "Start today's quiz" in mac.get("/").text
+    start_quiz(phone).tap("Our judgements")
+
+    mac_page = start_quiz(mac)
+
+    assert "Card 2 of 3" in mac_page.text
+
+
+def test_two_devices_that_start_at_the_same_moment_get_one_quiz(phone, mac, web_db, monkeypatch):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    choose_card_ids = daily_quiz.choose_card_ids
+    mac_pages = []
+
+    def choose_after_the_mac_has_started(db, now):
+        """The phone has seen that there is no quiz yet. Before it saves one, the Mac does."""
+        monkeypatch.setattr(daily_quiz, "choose_card_ids", choose_card_ids)
+        mac_pages.append(start_quiz(mac))
+        return choose_card_ids(db, now)
+
+    monkeypatch.setattr(daily_quiz, "choose_card_ids", choose_after_the_mac_has_started)
+    phone_page = start_quiz(phone)
+
+    assert "Card 1 of 2" in phone_page.text
+    assert "Card 1 of 2" in mac_pages[0].text
+    assert len(web_db.scalars(select(DailyQuiz)).all()) == 1
+
+
+def test_a_second_quiz_is_for_all_devices(phone, mac, web_db):
+    first_id, _second_id = add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    start_quiz(phone).tap("Bad luck").tap("Next").tap("Our judgements")
+    # A card rated Again is due after a few minutes. Don't wait for that here.
+    web_db.expire_all()
+    web_db.get(Card, first_id).due = datetime.now(UTC)
+    web_db.commit()
+
+    assert "Card 1 of 1" in start_quiz(mac).text
+
+    assert "Continue today's quiz (1 of 1)" in phone.get("/").text
+    assert f'name="card_id" value="{first_id}"' in phone.get("/quiz").text
+
+
+def test_a_change_of_settings_leaves_the_started_quiz_as_it_is_on_every_device(phone, mac, web_db):
+    add_cards(web_db, *[Kind.FREE_TEXT] * 5)
+    start_quiz(phone)
+
+    mac.post("/settings", data={"questions_per_day": "2", "kinds": [Kind.MULTIPLE_CHOICE]})
+
+    assert "Card 1 of 5" in start_quiz(mac).text
+
+
+def test_a_puzzle_half_done_on_the_phone_starts_again_on_the_mac(phone, mac, web_db):
+    add_cards(web_db, Kind.ORDER_EVENTS)
+    untouched_question = start_quiz(phone)
+    half_done = untouched_question.tap("Nineveh is destroyed")
+
+    mac_page = QuizPage(mac, mac.get("/quiz"))
+
+    assert half_done.html != untouched_question.html
+    assert mac_page.labels == untouched_question.labels
+    assert mac_page.form_data(mac_page.find_button("Nineveh is destroyed")) == untouched_question.form_data(
+        untouched_question.find_button("Nineveh is destroyed")
+    )
+
+
+@pytest.fixture
+def clock(monkeypatch) -> Clock:
+    """Midday, so that waiting a few minutes never makes it the next day. Works for multiple choice."""
+    clock = Clock(now=datetime(2026, 12, 23, 12, 0).astimezone(UTC))
+    for module in (helpers, current_question, quiz_routes):
+        monkeypatch.setattr(module, "utc_now", lambda: clock.now)
+    return clock
+
+
+def test_a_quiz_finished_after_midnight_counts_for_the_evening_it_began(client, web_db, saved_reviews, clock):
+    card_ids = add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 2)
+    clock.now = datetime(2026, 12, 23, 23, 50).astimezone()
+    page = start_quiz(client).tap("Our judgements").tap("Next")
+
+    clock.now = datetime(2026, 12, 24, 0, 10).astimezone()
+    page = page.tap("Our judgements").tap("Next")
+
+    assert "Done for today" in page.text
+    assert [review.card_id for review in saved_reviews()] == card_ids
+    study_day = web_db.scalars(select(StudyDay)).one()
+    assert (study_day.day, study_day.cards_reviewed) == (date(2026, 12, 23), 2)
+
+
+def test_a_quiz_left_open_until_four_in_the_morning_is_over(client, web_db, clock):
+    add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 2)
+    clock.now = datetime(2026, 12, 23, 23, 50).astimezone()
+    start_quiz(client)
+
+    clock.now = datetime(2026, 12, 24, 3, 59).astimezone()
+    assert "Continue today's quiz" in client.get("/").text
+    clock.now = datetime(2026, 12, 24, 4, 0).astimezone()
+    assert "Start today's quiz" in client.get("/").text
+
+
+def test_a_typed_question_rated_on_the_mac_can_not_be_rated_on_the_phone(
+    phone, mac, web_db, saved_reviews, fake_provider
+):
+    add_cards(web_db, Kind.FREE_TEXT, Kind.MULTIPLE_CHOICE)
+    phone_question = start_quiz(phone)
+    phone_answer = phone_question.tap("I don't know")
+    start_quiz(mac).tap("I don't know").tap("Good")
+
+    assert "Card 2 of 2" in phone_answer.tap("Again").text
+    assert "Card 2 of 2" in phone_question.tap("Check my answer", answer_text="Too late").text
+
+    assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
+    assert fake_provider.calls == []
+
+
+def test_a_second_quiz_on_the_same_day_can_ask_a_card_again(client, web_db, saved_reviews):
+    (card_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    start_quiz(client).tap("Bad luck").tap("Next")
+    # A card rated Again is due after a few minutes. Don't wait for that here.
+    web_db.expire_all()
+    web_db.get(Card, card_id).due = datetime.now(UTC)
+    web_db.commit()
+
+    page = start_quiz(client)
+    assert "Card 1 of 1" in page.text
+    page = page.tap("Our judgements")
+
+    assert "Saved as Good." in page.text
+    assert [review.rating for review in saved_reviews()] == [Rating.AGAIN, Rating.GOOD]

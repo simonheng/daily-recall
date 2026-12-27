@@ -1,0 +1,7 @@
+{% if is_correct and is_retry %}
+  <p class="verdict verdict-correct">&check; Right on the second try</p>
+{% elif is_correct %}
+  <p class="verdict verdict-correct">&check; Right the first time!</p>
+{% else %}
+  <p class="verdict verdict-wrong">&cross; Not quite</p>
+{% endif %}

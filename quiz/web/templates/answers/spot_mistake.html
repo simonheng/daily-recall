@@ -1,0 +1,13 @@
+{% include "partials/puzzle_verdict.html" %}
+{% if not is_correct %}<p>You tapped &ldquo;{{ tapped_word }}&rdquo;.</p>{% endif %}
+
+<div class="labelled-text">
+  <span class="label">The mistake</span>
+  <p>{{ card.answer }}</p>
+</div>
+
+{% set text_before, right_phrase, text_after = passage_parts %}
+<blockquote class="source-quote">
+  <p>{{ text_before }}<mark>{{ right_phrase }}</mark>{{ text_after }}</p>
+  <footer>From your notes on {{ card.topic.title }}</footer>
+</blockquote>

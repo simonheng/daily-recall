@@ -1,0 +1,4 @@
+{% from "macros.html" import labelled_text %}
+{% if answer_text %}{{ labelled_text("Your answer", answer_text) }}{% endif %}
+{% include "partials/grading_result.html" %}
+{% include "partials/right_answer.html" %}

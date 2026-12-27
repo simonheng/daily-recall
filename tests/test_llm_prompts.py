@@ -1,0 +1,141 @@
+import json
+import re
+
+import pytest
+
+from quiz.cards.checks import validate_generated_card
+from quiz.llm.answer_prompts import GRADING_SCHEMA, GRADING_SYSTEM_PROMPT, GRADING_USER_PROMPT
+from quiz.llm.card_prompts import GENERATION_PROMPT, SECTION_USER_PROMPT
+from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.fake import FakeProvider
+from quiz.llm.grading import grade_answer
+from quiz.question_types.compare_topics import (
+    COMPARISON_PROMPT,
+    COMPARISON_USER_PROMPT,
+    EXAMPLE_FIRST_NOTES,
+    EXAMPLE_SECOND_NOTES,
+)
+from quiz.question_types.defend_view import (
+    DEBATE_VERDICT_SYSTEM_PROMPT,
+    DEBATE_VERDICT_USER_PROMPT,
+    OBJECTION_SCHEMA,
+    OBJECTION_SYSTEM_PROMPT,
+    OBJECTION_USER_PROMPT,
+    judge_debate,
+    raise_objection,
+)
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
+from quiz.question_types.who_am_i import (
+    GUESS_SCHEMA,
+    GUESS_SYSTEM_PROMPT,
+    GUESS_USER_PROMPT,
+    is_right_guess,
+)
+
+SPECIAL_PROMPTS = [TYPES_BY_KIND[kind].special_prompt for kind in SPECIAL_KINDS]
+ALL_CARD_PROMPTS = [GENERATION_PROMPT, *SPECIAL_PROMPTS, COMPARISON_PROMPT]
+
+# Everything we write to the model ourselves. The examples of the card prompts are about notes of their own.
+INSTRUCTIONS_AND_TEMPLATES = [
+    *[prompt.system.split("Example notes:")[0] for prompt in ALL_CARD_PROMPTS],
+    GRADING_SYSTEM_PROMPT,
+    GUESS_SYSTEM_PROMPT,
+    OBJECTION_SYSTEM_PROMPT,
+    DEBATE_VERDICT_SYSTEM_PROMPT,
+    SECTION_USER_PROMPT,
+    COMPARISON_USER_PROMPT,
+    GRADING_USER_PROMPT,
+    GUESS_USER_PROMPT,
+    OBJECTION_USER_PROMPT,
+    DEBATE_VERDICT_USER_PROMPT,
+]
+
+# What the reader wrote may look like a placeholder or like JSON.
+BRACES = 'set {theory} and {} and {0} and {"cards": []}'
+
+
+@pytest.mark.parametrize("kind", SPECIAL_KINDS)
+def test_the_example_of_a_special_kind_is_a_valid_card(kind):
+    prompt = TYPES_BY_KIND[kind].special_prompt
+
+    check = validate_generated_card(prompt.example_cards[0] | {"kind": kind}, prompt.example_notes)
+
+    assert check.problem == ""
+
+
+def test_the_examples_of_plain_cards_are_valid():
+    for example_card in GENERATION_PROMPT.example_cards:
+        assert validate_generated_card(example_card, GENERATION_PROMPT.example_notes).problem == ""
+
+
+def test_the_example_comparison_is_valid():
+    example_card = COMPARISON_PROMPT.example_cards[0] | {"kind": Kind.COMPARE_TOPICS}
+
+    assert validate_generated_card(example_card, EXAMPLE_FIRST_NOTES, EXAMPLE_SECOND_NOTES).problem == ""
+
+
+@pytest.mark.parametrize("prompt", ALL_CARD_PROMPTS)
+def test_card_prompts_allow_an_empty_answer_and_show_the_example_as_json(prompt):
+    assert 'answer {"cards": []}' in prompt.system
+    example_answer = prompt.system.split("Example answer:\n")[1]
+    assert json.loads(example_answer) == {"cards": prompt.example_cards}
+
+
+@pytest.mark.parametrize("prompt", ALL_CARD_PROMPTS)
+def test_the_example_has_exactly_the_fields_of_the_schema(prompt):
+    for example_card in prompt.example_cards:
+        assert_fits_schema(example_card, prompt.card_schema)
+
+
+def assert_fits_schema(value: object, schema: dict) -> None:
+    """Also makes sure that the schemas only use the few simple constructs of quiz/llm/schemas.py."""
+    match schema["type"]:
+        case "object":
+            assert set(schema) == {"type", "properties", "required"}
+            assert set(value) == set(schema["properties"]) == set(schema["required"])
+            for name, property_schema in schema["properties"].items():
+                assert_fits_schema(value[name], property_schema)
+        case "array":
+            assert set(schema) == {"type", "items", "maxItems"}
+            assert len(value) <= schema["maxItems"]
+            for item in value:
+                assert_fits_schema(item, schema["items"])
+        case "string":
+            assert isinstance(value, str)
+            assert value in schema.get("enum", [value])
+        case _:
+            pytest.fail(f"unexpected type {schema['type']}")
+
+
+def test_schemas_of_the_answers_while_quizzing_are_small_objects():
+    assert list(GRADING_SCHEMA["properties"]) == ["verdict", "feedback"]
+    assert GUESS_SCHEMA["properties"] == {"same": {"type": "boolean"}}
+    assert OBJECTION_SCHEMA["required"] == ["objection"]
+
+
+@pytest.mark.parametrize("prompt_text", INSTRUCTIONS_AND_TEMPLATES)
+def test_no_prompt_assumes_that_the_notes_are_on_a_book_or_on_philosophy(prompt_text):
+    # One line names a book as one of the things notes can be on.
+    lines = [line for line in prompt_text.splitlines() if "for example on a book" not in line]
+
+    assert not re.search(r"\b(books?|philosophy)\b", "\n".join(lines), re.IGNORECASE)
+
+
+def test_braces_in_the_readers_texts_are_sent_unchanged():
+    no_cards = {"cards": []}
+    grade = {"verdict": "correct", "feedback": ""}
+    provider = FakeProvider(
+        [no_cards, no_cards, no_cards, grade, {"same": True}, {"objection": "Why?"}, grade]
+    )
+
+    generate_cards(provider, BRACES, BRACES)
+    generate_special_card(provider, SPECIAL_KINDS[0], BRACES, BRACES)
+    generate_comparison(provider, BRACES, BRACES, BRACES, BRACES)
+    grade_answer(provider, BRACES, BRACES, BRACES, BRACES)
+    is_right_guess(provider, "Set theory", BRACES)
+    raise_objection(provider, BRACES, BRACES, BRACES)
+    judge_debate(provider, BRACES, BRACES, BRACES, BRACES, BRACES, BRACES)
+
+    texts_per_call = [call.user.count(BRACES) for call in provider.calls]
+    assert texts_per_call == [2, 2, 4, 4, 1, 3, 6]

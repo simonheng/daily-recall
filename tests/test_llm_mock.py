@@ -1,0 +1,162 @@
+from pathlib import Path
+
+import pytest
+
+from quiz.config import Settings
+from quiz.llm.base import LLMError, get_provider
+from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.grading import grade_answer
+from quiz.llm.mock import MockProvider
+from quiz.llm.mock_cards import make_mock_cards
+from quiz.notes.chunking import split_into_sections
+from quiz.question_types.defend_view import judge_debate, raise_objection
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import SPECIAL_KINDS
+from quiz.question_types.who_am_i import is_right_guess
+
+SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
+
+SECTION = """## Book IV: The inner citadel
+
+People seek retreats in the country or by the sea, but the best retreat is into your own mind.
+Nowhere can a person find a quieter place than in their own soul. Marcus advises taking this
+retreat often and renewing yourself there."""
+
+ONE_SENTENCE = "Marcus believed the emperor must serve the common good."
+
+# Notes as people type them: loose list items, wrapped lines, Markdown, accents and numbers.
+ROUGH_NOTES = """# Assyrië
+- **Tiglath-Pileser III** reformed the army in 745 BC (the first standing army?)
+- "Terror" was a policy: cities that surrendered were spared, others were destroyed
+- Sargon II, Sennacherib & Ashurbanipal ruled at the height of the empire
+
+1. The café of history: élites wrote on clay tablets, and we still
+   read those letters, notes and lists today. 2. In 612 BC Nineveh fell to the Medes and Babylonians.
+Aramaic became the common language of the empire, and it stayed so for many centuries."""
+
+
+def sample_sections() -> list[str]:
+    sections = [ROUGH_NOTES, SECTION]
+    for path in sorted(SAMPLES_DIR.glob("*.md")):
+        sections += split_into_sections(path.read_text(encoding="utf-8"))
+    return sections
+
+
+def test_get_provider_returns_mock_provider():
+    assert isinstance(get_provider(Settings(_env_file=None, llm_provider="mock")), MockProvider)
+
+
+# --- Making cards ---
+
+
+@pytest.mark.parametrize("section", sample_sections())
+def test_keeps_every_mock_card_for_the_sample_notes(section):
+    raw_cards = make_mock_cards(section)
+
+    cards = generate_cards(MockProvider(), "Meditations", section)
+
+    assert len(cards) == len(raw_cards) == 3
+
+
+@pytest.mark.parametrize("section", [section for section in sample_sections() if section != SECTION])
+@pytest.mark.parametrize("kind", SPECIAL_KINDS)
+def test_makes_a_valid_card_of_every_special_kind_for_the_sample_notes(kind, section):
+    card = generate_special_card(MockProvider(), kind, "Meditations", section)
+
+    assert card is not None
+    assert card.kind == kind
+    assert card == generate_special_card(MockProvider(), kind, "Meditations", section)
+
+
+def test_makes_multiple_choice_and_free_text_cards_from_the_first_sentences():
+    cards = generate_cards(MockProvider(), "Meditations", SECTION)
+
+    assert [card.kind for card in cards] == ["multiple_choice", "free_text", "multiple_choice"]
+    multiple_choice, free_text, _ = cards
+    assert multiple_choice.answer == "retreats"
+    assert "_____" in multiple_choice.question and "retreats" not in multiple_choice.question
+    assert multiple_choice.source_quote.startswith("People seek retreats")
+    assert multiple_choice.answer in multiple_choice.choices
+    assert len({choice.lower() for choice in multiple_choice.choices}) == 4
+    assert free_text.answer == free_text.source_quote
+
+
+def test_multiple_choice_falls_back_to_fixed_wrong_choices():
+    (card,) = generate_cards(MockProvider(), "Meditations", ONE_SENTENCE + " Short line.")
+
+    assert card.kind == "multiple_choice"
+    assert {"virtue", "fate", "reason"} < set(card.choices)
+
+
+def test_a_section_that_is_too_short_for_a_kind_gives_no_card():
+    possible_kinds = [
+        kind for kind in SPECIAL_KINDS if generate_special_card(MockProvider(), kind, "Notes", ONE_SENTENCE)
+    ]
+
+    assert possible_kinds == [Kind.SPOT_MISTAKE, Kind.WHO_AM_I]
+    assert generate_cards(MockProvider(), "Notes", "Too short.") == []
+    assert generate_comparison(MockProvider(), "Notes", SECTION, "Other notes", "Too short.") is None
+
+
+def test_who_am_i_skips_words_that_the_clues_use():
+    # "letters" and "missing" are in every set of clues.
+    section = "The king had his letters read to him. His son was often missing at war."
+
+    assert generate_special_card(MockProvider(), Kind.WHO_AM_I, "Notes", section) is None
+
+
+def test_compares_two_sections():
+    card = generate_comparison(MockProvider(), "Meditations", SECTION, "Assyria", ROUGH_NOTES)
+
+    assert card.source_quote.startswith("People seek retreats")
+    assert "reformed the army" in card.content["other_quote"]
+    assert card.question.startswith("Some of your notes say “")
+    assert "”, others “" in card.question
+
+
+# --- Judging what the reader typed ---
+
+
+def grade(user_answer: str):
+    return grade_answer(
+        MockProvider(),
+        question="Where does our disturbance come from?",
+        expected_answer="Our disturbance comes only from our own judgements about things.",
+        source_quote="Things themselves do not touch the soul.",
+        user_answer=user_answer,
+    )
+
+
+def test_grading_by_word_overlap():
+    assert grade("Disturbance comes only from judgements about things").verdict == "correct"
+    assert grade("It comes from judgements").verdict == "partial"
+    assert grade("From the gods").verdict == "wrong"
+    assert grade("From the gods").feedback.startswith("Mock grade")
+
+
+def test_a_guess_needs_a_word_of_the_answer():
+    assert is_right_guess(MockProvider(), "Marcus Aurelius", "the emperor Marcus")
+    assert not is_right_guess(MockProvider(), "Marcus Aurelius", "the emperor Nero")
+
+
+def test_debate_from_objection_to_verdict():
+    card = generate_special_card(MockProvider(), Kind.DEFEND_VIEW, "Meditations", SECTION)
+    argument = "Nowhere can a person find a quieter place"
+
+    objection = raise_objection(MockProvider(), card.question, SECTION, argument)
+    assert "renewing yourself there." in objection
+
+    def verdict(reply: str) -> str:
+        grade = judge_debate(MockProvider(), card.question, SECTION, card.answer, argument, objection, reply)
+        return grade.verdict
+
+    assert verdict("than in their own soul") == "correct"
+
+
+def test_objection_without_usable_notes():
+    assert "Mock objection" in raise_objection(MockProvider(), "A view", "Short.", "My case")
+
+
+def test_unknown_request_is_an_llm_error():
+    with pytest.raises(LLMError):
+        MockProvider().complete_json("system", "user", {"type": "object"})

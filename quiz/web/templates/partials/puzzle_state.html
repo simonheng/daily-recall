@@ -1,0 +1,16 @@
+{# The answer so far, sent along with every tap (see quiz/question_types/placement.py). #}
+<input type="hidden" name="card_id" value="{{ card.id }}">
+{% for choice in puzzle.placements %}
+  <input type="hidden" name="placements" value="{{ choice }}">
+{% endfor %}
+{% for choice in puzzle.first_try %}
+  <input type="hidden" name="first_try" value="{{ choice }}">
+{% endfor %}
+
+{% if puzzle.first_try %}
+  {% set right_count = puzzle.locked | select | list | length %}
+  <p class="notice">
+    Not quite: {{ right_count }} of {{ puzzle.locked | length }} right.
+    This is your second and last try{{ ". Do the others again." if right_count else "." }}
+  </p>
+{% endif %}

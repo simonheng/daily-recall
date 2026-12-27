@@ -1,0 +1,23 @@
+{% if wrong_guess %}
+  <p class="notice">Not &ldquo;{{ wrong_guess }}&rdquo;. Here is the next clue.</p>
+{% endif %}
+
+<p class="label">Clue {{ clues | length }} of {{ clue_count }}</p>
+<ol class="clues">
+  {% for clue in clues %}
+    <li{% if loop.last %} class="newest-clue"{% endif %}>{{ clue }}</li>
+  {% endfor %}
+</ol>
+
+<form class="typed-form" hx-post="/quiz/guess">
+  <input type="hidden" name="card_id" value="{{ card.id }}">
+  <input type="hidden" name="clues_shown" value="{{ clues | length }}">
+  <label class="label" for="guess">Your guess</label>
+  <input id="guess" name="guess" autocomplete="off" required>
+  <button class="button button-primary" type="submit">Guess</button>
+  {% if clues | length < clue_count %}
+    <button class="button" type="button" hx-post="/quiz/next-clue">Next clue</button>
+  {% endif %}
+  {% include "partials/dont_know_button.html" %}
+  <p class="htmx-indicator hint" role="status">Checking your guess&hellip;</p>
+</form>

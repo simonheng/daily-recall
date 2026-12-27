@@ -1,0 +1,178 @@
+"""Database tables, which all modules share.
+
+A change to a table that is already in use also needs a step in quiz/migrations.py.
+"""
+
+from datetime import UTC, date, datetime
+from enum import IntEnum, StrEnum
+
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Topic(Base):
+    __tablename__ = "topics"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    title: Mapped[str] = mapped_column(String(300))
+    author: Mapped[str] = mapped_column(String(200), default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    sources: Mapped[list["NoteSource"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
+    cards: Mapped[list["Card"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
+
+
+class SourceStatus(StrEnum):
+    """The values of NoteSource.status."""
+
+    PENDING = "pending"
+    GENERATING = "generating"
+    DONE = "done"
+    FAILED = "failed"
+
+
+class NoteSource(Base):
+    """One batch of notes for a topic: a paste or an uploaded file, with its extracted text."""
+
+    __tablename__ = "note_sources"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
+    # The uploaded file name, or "Pasted notes".
+    name: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default=SourceStatus.PENDING)
+    sections_total: Mapped[int] = mapped_column(Integer, default=0)
+    sections_done: Mapped[int] = mapped_column(Integer, default=0)
+    # Last problem during generation, shown to the user. Empty when all went well.
+    error: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    topic: Mapped[Topic] = relationship(back_populates="sources")
+    cards: Mapped[list["Card"]] = relationship(
+        back_populates="source", foreign_keys="Card.source_id", cascade="all, delete-orphan"
+    )
+    # compare_topics cards made from another topic, with these notes as their second source. Deleting either
+    # source deletes the card.
+    comparison_cards: Mapped[list["Card"]] = relationship(
+        back_populates="other_source", foreign_keys="Card.other_source_id", cascade="all"
+    )
+
+
+class Card(Base):
+    __tablename__ = "cards"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
+    source_id: Mapped[int] = mapped_column(ForeignKey("note_sources.id"))
+    # Only for compare_topics: the notes of the other topic. Null for all other kinds.
+    other_source_id: Mapped[int | None] = mapped_column(ForeignKey("note_sources.id"), default=None)
+    # A value of quiz.question_types.kinds.Kind.
+    kind: Mapped[str] = mapped_column(String(20))
+    question: Mapped[str] = mapped_column(Text)
+    answer: Mapped[str] = mapped_column(Text)
+    # Only for multiple choice: four options, one of which equals `answer`.
+    choices: Mapped[list[str] | None] = mapped_column(JSON, default=None)
+    # What the kind needs besides question and answer; read it with load_content() in quiz/question_types/.
+    # Null for multiple_choice, free_text and defend_view.
+    content: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
+    # The passage of the notes this card was made from. Several quotes are joined by line breaks.
+    source_quote: Mapped[str] = mapped_column(Text)
+
+    # Spaced-repetition state, as JSON produced by quiz.scheduler.
+    fsrs_state: Mapped[str] = mapped_column(Text)
+    due: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    # A card that has never been reviewed is "new".
+    review_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Removed by the user: kept in the database, never shown in quizzes.
+    suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    topic: Mapped[Topic] = relationship(back_populates="cards")
+    source: Mapped[NoteSource] = relationship(back_populates="cards", foreign_keys=[source_id])
+    other_source: Mapped[NoteSource | None] = relationship(
+        back_populates="comparison_cards", foreign_keys=[other_source_id]
+    )
+    reviews: Mapped[list["Review"]] = relationship(back_populates="card", cascade="all, delete-orphan")
+
+
+class Rating(IntEnum):
+    """The values of Review.rating, as used by FSRS."""
+
+    AGAIN = 1
+    HARD = 2
+    GOOD = 3
+    EASY = 4
+
+
+class Review(Base):
+    __tablename__ = "reviews"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    card_id: Mapped[int] = mapped_column(ForeignKey("cards.id"))
+    rating: Mapped[int] = mapped_column(Integer)
+    # What the user typed or chose. Can be empty.
+    answer_text: Mapped[str] = mapped_column(Text, default="")
+    reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    card: Mapped[Card] = relationship(back_populates="reviews")
+
+
+class StudyDay(Base):
+    """A quiz day (see quiz/sessions.py) on which the daily session was finished. Streaks count these."""
+
+    __tablename__ = "study_days"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    cards_reviewed: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DailyQuiz(Base):
+    """The quiz of one quiz day, shared by all devices. A second quiz on the same day takes its place."""
+
+    __tablename__ = "daily_quizzes"
+
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    # In the order they are asked. The list is fixed when the quiz starts, because a card rated Again is due
+    # again within minutes: asking for the next due card after every answer would never end. A card can be
+    # removed or deleted meanwhile; it is skipped then. SQLAlchemy does not notice a change inside the list.
+    card_ids: Mapped[list[int]] = mapped_column(JSON)
+    # How many cards are behind us: answered, or skipped.
+    cards_done: Mapped[int] = mapped_column(Integer, default=0)
+
+    @property
+    def is_finished(self) -> bool:
+        return self.cards_done >= len(self.card_ids)
+
+    @property
+    def current_card_id(self) -> int:
+        """Only for a quiz that is not finished."""
+        return self.card_ids[self.cards_done]
+
+    @property
+    def position(self) -> int:
+        """1-based number of the card being shown, for "Card 3 of 10"."""
+        return min(self.cards_done + 1, len(self.card_ids))
+
+    @property
+    def total(self) -> int:
+        return len(self.card_ids)
+
+
+class Preferences(Base):
+    """What the user chose on the settings page. One row at most; see quiz/preferences.py."""
+
+    __tablename__ = "preferences"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    questions_per_day: Mapped[int] = mapped_column(Integer)
+    # The kinds that are off, not the ones that are on, so a kind added to the app later starts switched on.
+    switched_off_kinds: Mapped[list[str]] = mapped_column(JSON)

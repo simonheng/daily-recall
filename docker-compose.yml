@@ -1,0 +1,23 @@
+name: daily-recall
+
+services:
+  app:
+    build: .
+    image: daily-recall
+    ports:
+      - "8000:8000"
+    env_file: .env
+    environment:
+      # Wins over the one in .env, which is for running without Docker. Only /data outlives the container.
+      DATABASE_URL: sqlite:////data/daily_recall.db
+      # The quiz day ends at 4 in the morning in this time zone.
+      TZ: ${TZ:-UTC}
+    extra_hosts:
+      # The computer Docker runs on. Docker Desktop knows this name by itself, Linux does not.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - data:/data
+    restart: unless-stopped
+
+volumes:
+  data:

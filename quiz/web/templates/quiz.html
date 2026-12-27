@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+
+{% block title %}Quiz &middot; Daily Recall{% endblock %}
+
+{% block content %}
+{#
+  Every HTMX request inside this box replaces the box's content: the next step of the quiz, shown from its top.
+  While a request runs, all buttons in the box are disabled, so nothing is sent twice.
+#}
+<div id="quiz-card" hx-target="this" hx-swap="innerHTML show:top" hx-disabled-elt="#quiz-card button">
+  {% include partial_template %}
+</div>
+{% endblock %}

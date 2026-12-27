@@ -1,0 +1,85 @@
+"""Small helpers the route modules share: templates, database sessions, the LLM provider, background jobs."""
+
+from collections.abc import Iterator
+from contextlib import contextmanager
+from datetime import UTC, date, datetime
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.templating import Jinja2Templates
+from jinja2 import StrictUndefined
+from sqlalchemy.orm import Session
+
+from quiz.config import Settings
+from quiz.db import session_scope
+from quiz.generation import job
+from quiz.llm.base import LLMProvider, get_provider
+from quiz.models import SourceStatus
+from quiz.question_types.placement import NOT_PLACED
+from quiz.question_types.registry import KIND_LABELS
+from quiz.sessions import quiz_day_of
+
+TEMPLATES_DIR = Path(__file__).parent / "templates"
+
+templates = Jinja2Templates(directory=TEMPLATES_DIR)
+# A misspelled or forgotten name is an error, not an empty spot on the page.
+templates.env.undefined = StrictUndefined
+# Names the templates compare against, so the values are written only once.
+templates.env.globals.update(
+    KIND_LABELS=KIND_LABELS,
+    NOT_PLACED=NOT_PLACED,
+    SourceStatus=SourceStatus,
+)
+
+
+@contextmanager
+def open_db(request: Request) -> Iterator[Session]:
+    """A database session that commits when the block ends without an error."""
+    with session_scope(request.app.state.session_factory) as db:
+        yield db
+
+
+def app_settings(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def make_provider_for(app: FastAPI) -> LLMProvider:
+    """The provider passed to create_app (tests), else the one configured in .env. May raise LLMError."""
+    injected_provider = app.state.provider
+    if injected_provider is not None:
+        return injected_provider
+    return get_provider(app.state.settings)
+
+
+def start_card_generation(request: Request, source_id: int) -> None:
+    """Generate cards for a note source. Call it after the source has been committed."""
+    app = request.app
+
+    def make_provider() -> LLMProvider:
+        return make_provider_for(app)
+
+    if app.state.run_jobs_in_background:
+        job.start_generation(app.state.session_factory, make_provider, source_id)
+    else:
+        job.run_generation(app.state.session_factory, make_provider, source_id)
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def current_quiz_day() -> date:
+    """Today for the quiz and the streak: until 4 in the morning it is still the day before."""
+    return quiz_day_of(utc_now())
+
+
+def get_or_404[Model](db: Session, model: type[Model], row_id: int) -> Model:
+    row = db.get(model, row_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return row
+
+
+def htmx_redirect(url: str) -> Response:
+    """Make HTMX load a whole new page instead of swapping in a fragment."""
+    return Response(status_code=200, headers={"HX-Redirect": url})

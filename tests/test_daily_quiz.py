@@ -1,0 +1,115 @@
+"""Today's quiz: starting it, its current card, answering and moving on."""
+
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+from sqlalchemy import select
+
+from quiz.daily_quiz import answer_current_card, current_card, start_quiz, todays_quiz
+from quiz.models import Card, NoteSource, Rating, Review, StudyDay
+from quiz.sessions import quiz_day_of
+from tests.factories import make_card, make_source, make_topic
+
+# Midday on this computer's clock, so that a few minutes or hours earlier is the same day in every time zone.
+NOW = datetime(2026, 12, 23, 12, 0).astimezone(UTC)
+TODAY = date(2026, 12, 23)
+
+
+@pytest.fixture
+def source(db) -> NoteSource:
+    return make_source(db, make_topic(db))
+
+
+def add_cards(db, source: NoteSource, count: int) -> list[Card]:
+    """New cards, in the order a quiz asks them."""
+    return [make_card(db, source) for _ in range(count)]
+
+
+def answer(db, quiz, now: datetime = NOW, rating: Rating = Rating.GOOD) -> None:
+    answer_current_card(db, quiz, rating, "my answer", now)
+
+
+def test_there_is_no_quiz_before_one_is_started(db, source):
+    add_cards(db, source, 1)
+
+    assert todays_quiz(db, TODAY) is None
+
+
+def test_no_quiz_is_started_without_cards(db):
+    assert start_quiz(db, NOW) is None
+    assert todays_quiz(db, TODAY) is None
+
+
+def test_starting_again_goes_on_with_the_same_quiz_also_when_there_are_new_cards(db, source):
+    first, second = add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    answer(db, quiz)
+    add_cards(db, source, 3)
+
+    quiz_again = start_quiz(db, NOW + timedelta(minutes=5))
+
+    assert quiz_again.card_ids == [first.id, second.id]
+    assert (quiz_again.position, quiz_again.total) == (2, 2)
+    assert current_card(db, quiz_again) == second
+
+
+def test_after_a_finished_quiz_a_second_one_takes_its_place_and_may_ask_a_due_card_again(db, source):
+    (first,) = add_cards(db, source, 1)
+    answer(db, start_quiz(db, NOW), rating=Rating.AGAIN)
+    new_cards = add_cards(db, source, 2)
+
+    # A card rated Again is due again within minutes.
+    second_quiz = start_quiz(db, NOW + timedelta(minutes=15))
+
+    assert second_quiz.card_ids == [first.id, *(card.id for card in new_cards)]
+    assert (second_quiz.position, second_quiz.is_finished) == (1, False)
+    assert todays_quiz(db, TODAY) == second_quiz
+
+
+def test_the_next_quiz_day_has_a_quiz_of_its_own(db, source):
+    add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    tomorrow = NOW + timedelta(days=1)
+
+    assert todays_quiz(db, quiz_day_of(tomorrow)) is None
+    tomorrows_quiz = start_quiz(db, tomorrow)
+
+    assert tomorrows_quiz.day == TODAY + timedelta(days=1)
+    assert todays_quiz(db, TODAY) == quiz
+
+
+def test_removed_and_deleted_cards_are_skipped(db, source):
+    removed, deleted, kept = add_cards(db, source, 3)
+    quiz = start_quiz(db, NOW)
+    removed.suspended = True
+    db.delete(deleted)
+    db.flush()
+
+    assert current_card(db, quiz) == kept
+    assert (quiz.position, quiz.total) == (3, 3)
+
+
+def test_answering_the_last_card_finishes_the_quiz_and_the_day(db, source):
+    first, second = add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    answer(db, quiz)
+    assert db.get(StudyDay, TODAY) is None
+
+    answer(db, quiz)
+
+    assert quiz.is_finished
+    assert current_card(db, quiz) is None
+    assert [review.card_id for review in db.scalars(select(Review))] == [first.id, second.id]
+    assert db.get(StudyDay, TODAY).cards_reviewed == 2
+
+
+def test_skipping_the_last_card_finishes_the_quiz_and_the_day_too(db, source):
+    _first, second = add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    answer(db, quiz)
+    second.suspended = True
+
+    assert current_card(db, quiz) is None
+
+    assert quiz.is_finished
+    assert db.get(StudyDay, TODAY).cards_reviewed == 1

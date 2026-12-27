@@ -1,0 +1,18 @@
+<form hx-post="/quiz/spot">
+  <input type="hidden" name="card_id" value="{{ card.id }}">
+  {% if first_tap is not none %}
+    <input type="hidden" name="first_tap" value="{{ first_tap }}">
+    <p class="notice">&ldquo;{{ first_tapped_word }}&rdquo; is not the mistake. This is your second and last try.</p>
+  {% endif %}
+  <p class="hint">Tap the wrong word.</p>
+
+  <p class="passage">
+    {% for word in words %}
+      {% if loop.index0 == first_tap %}
+        <span class="word word-tried">&cross; <s>{{ word }}</s></span>
+      {% else %}
+        <button class="word" type="submit" name="word" value="{{ loop.index0 }}">{{ word }}</button>
+      {% endif %}
+    {% endfor %}
+  </p>
+</form>

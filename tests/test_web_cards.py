@@ -1,0 +1,353 @@
+import pytest
+
+from quiz.models import Card
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import load_content
+from tests.factories import make_card, make_example_card, make_source, make_topic
+from tests.quiz_page import QuizPage, start_quiz
+
+CHOICES = ["Our judgements", "Other people", "Bad luck", "The gods"]
+
+
+def add_card(web_db, **card_fields) -> Card:
+    topic = make_topic(web_db)
+    source = make_source(web_db, topic)
+    card = make_card(web_db, source, **card_fields)
+    web_db.commit()
+    return card
+
+
+def reload(web_db, card_id: int) -> Card:
+    web_db.expire_all()
+    return web_db.get(Card, card_id)
+
+
+def test_edit_form_shows_the_card(client, web_db):
+    card = add_card(web_db)
+
+    response = client.get(f"/cards/{card.id}/edit")
+
+    assert "Where does our disturbance come from?" in response.text
+    assert 'name="origin" value="topic"' in response.text
+    assert '<div class="card-row" hx-target="this" hx-swap="outerHTML">' in response.text
+
+
+def test_saving_from_the_topic_page_returns_the_updated_row(client, web_db):
+    card = add_card(web_db)
+
+    response = client.post(
+        f"/cards/{card.id}", data={"question": "New question?", "answer": " New answer ", "origin": "topic"}
+    )
+
+    assert f'id="card-{card.id}"' in response.text
+    assert "New question?" in response.text
+    saved = reload(web_db, card.id)
+    assert saved.question == "New question?"
+    assert saved.answer == "New answer"
+
+
+def test_empty_question_is_not_saved(client, web_db):
+    card = add_card(web_db)
+
+    response = client.post(f"/cards/{card.id}", data={"question": " ", "answer": "Something"})
+
+    assert "can&#39;t be empty" in response.text
+    assert reload(web_db, card.id).question == "Where does our disturbance come from?"
+
+
+def test_multiple_choice_answer_must_be_one_of_the_choices(client, web_db):
+    card = add_card(web_db, kind=Kind.MULTIPLE_CHOICE, answer="Our judgements", choices=CHOICES)
+
+    response = client.post(
+        f"/cards/{card.id}",
+        data={"question": "What disturbs us?", "answer": "Fate", "choices": CHOICES},
+    )
+
+    assert "must be exactly one of the four choices" in response.text
+    assert reload(web_db, card.id).answer == "Our judgements"
+
+
+def test_multiple_choice_choices_can_be_edited(client, web_db):
+    card = add_card(web_db, kind=Kind.MULTIPLE_CHOICE, answer="Our judgements", choices=CHOICES)
+    new_choices = ["Our judgements", "Fate", "Bad luck", "The gods"]
+
+    client.post(
+        f"/cards/{card.id}",
+        data={"question": "What disturbs us?", "answer": "Our judgements", "choices": new_choices},
+    )
+
+    assert reload(web_db, card.id).choices == new_choices
+
+
+def test_cancel_shows_the_row_again(client, web_db):
+    card = add_card(web_db)
+
+    response = client.get(f"/cards/{card.id}?origin=topic")
+
+    assert f'id="card-{card.id}"' in response.text
+    assert "Edit" in response.text
+
+
+@pytest.mark.parametrize(
+    ("origin", "labels"),
+    [
+        ("topic", ["Edit", "Remove"]),
+        ("question", ["Edit card", "Remove card"]),
+        ("answer", ["Edit card", "Remove card"]),
+    ],
+)
+def test_cancel_brings_back_what_the_edit_form_replaced(client, web_db, origin, labels):
+    card = add_card(web_db)
+    form = QuizPage(client, client.get(f"/cards/{card.id}/edit?origin={origin}"))
+    assert form.find_button("Cancel").attributes["hx-get"] == f"/cards/{card.id}?origin={origin}"
+
+    shown = form.tap("Cancel")
+
+    assert shown.labels == labels
+    assert shown.find_button("Edit").attributes["hx-get"] == f"/cards/{card.id}/edit?origin={origin}"
+    assert (f'id="card-{card.id}"' in shown.html) == (origin == "topic")
+
+
+@pytest.mark.parametrize("query", ["", "?origin=", "?origin=settings"])
+def test_cancel_without_a_known_origin_is_refused(client, web_db, query):
+    card = add_card(web_db)
+
+    assert client.get(f"/cards/{card.id}{query}").status_code == 422
+
+
+def test_remove_suspends_the_card_and_drops_the_row(client, web_db):
+    card = add_card(web_db)
+
+    response = client.post(f"/cards/{card.id}/remove")
+
+    assert response.text == ""
+    assert reload(web_db, card.id).suspended is True
+
+
+def test_unknown_card_is_404(client):
+    assert client.get("/cards/999/edit").status_code == 404
+
+
+# --- Cards with content ---------------------------------------------------------------------------
+
+
+def add_example(web_db, kind: str) -> Card:
+    card = make_example_card(web_db, kind)
+    web_db.commit()
+    return card
+
+
+def edit(client, card: Card, texts: list[str], **fields):
+    return client.post(f"/cards/{card.id}", data={"question": card.question, "texts": texts, **fields})
+
+
+def test_edit_form_has_one_field_per_text(client, web_db):
+    card = add_example(web_db, Kind.ORDER_EVENTS)
+
+    page = client.get(f"/cards/{card.id}/edit").text
+
+    assert page.count('name="texts"') == 3
+    assert "Event 1" in page
+    assert "Nineveh is destroyed" in page
+    assert 'name="answer"' not in page  # it is made from the events
+
+
+@pytest.mark.parametrize(
+    "kind", [Kind.MULTIPLE_CHOICE, Kind.FREE_TEXT, Kind.WHO_AM_I, Kind.COMPARE_TOPICS, Kind.DEFEND_VIEW]
+)
+def test_edit_form_has_an_answer_when_it_is_not_made_from_the_content(client, web_db, kind):
+    card = add_example(web_db, kind)
+
+    assert 'name="answer"' in client.get(f"/cards/{card.id}/edit").text
+
+
+@pytest.mark.parametrize(
+    ("kind", "texts", "new_answer"),
+    [
+        (Kind.ORDER_EVENTS, ["One", "Two", "Three"], "1. One\n2. Two\n3. Three"),
+        (Kind.MATCH_PAIRS, ["A", "1", "B", "2", "C", "3"], "A → 1\nB → 2\nC → 3"),
+        (Kind.SORT_GROUPS, ["Old", "New", "a", "b", "c", "d"], "Old: a; c\nNew: b; d"),
+        (Kind.SPOT_MISTAKE, ["Things", "Words"], "“Words” should be “Things”"),
+    ],
+)
+def test_editing_the_texts_also_changes_the_answer(client, web_db, kind, texts, new_answer):
+    card = add_example(web_db, kind)
+    old_quote = card.source_quote
+
+    response = edit(client, card, texts)
+
+    assert f'id="card-{card.id}"' in response.text
+    saved = reload(web_db, card.id)
+    assert saved.answer == new_answer
+    assert list(load_content(saved).editable_texts().values()) == texts
+    assert saved.source_quote == old_quote
+
+
+def test_edit_form_shows_the_passage_but_has_no_field_for_it(client, web_db):
+    card = add_example(web_db, Kind.SPOT_MISTAKE)
+
+    page = client.get(f"/cards/{card.id}/edit").text
+
+    assert f'<p class="multiline">{card.content["passage"]}</p>' in page
+    assert page.count(card.content["passage"]) == 1  # so it is in no field
+    assert page.count('name="texts"') == 2
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["Words do not touch the soul.", "the soul", "our body"],  # a tab from before the change
+        ["Words do not touch the soul.", "our body"],
+    ],
+)
+def test_a_passage_sent_anyway_changes_nothing(client, web_db, texts):
+    card = add_example(web_db, Kind.SPOT_MISTAKE)
+    old_content = card.content
+
+    edit(client, card, texts)
+
+    assert reload(web_db, card.id).content == old_content
+
+
+def test_editing_a_clue_and_the_answer(client, web_db):
+    card = add_example(web_db, Kind.WHO_AM_I)
+
+    edit(client, card, ["Clue A", "Clue B", "Clue C"], answer="Seneca")
+
+    saved = reload(web_db, card.id)
+    assert saved.answer == "Seneca"
+    assert list(load_content(saved).editable_texts().values()) == ["Clue A", "Clue B", "Clue C"]
+    assert load_content(saved).quotes() == load_content(card).quotes()
+
+
+def test_a_clue_can_not_contain_the_answer(client, web_db):
+    card = add_example(web_db, Kind.WHO_AM_I)
+
+    response = edit(client, card, ["Clue A", "Clue B", "I am the great Seneca"], answer="Seneca")
+
+    assert "A clue gives the answer away" in response.text
+    assert "I am the great Seneca" in response.text  # what I typed is still there
+    saved = reload(web_db, card.id)
+    assert saved.answer == "Marcus Aurelius"
+    assert load_content(saved).clues[0].text == "I wrote only for myself."
+
+
+def test_an_edit_that_breaks_the_question_keeps_what_i_typed(client, web_db):
+    card = add_example(web_db, Kind.ORDER_EVENTS)
+
+    response = edit(client, card, ["Same", "Same", "Something new"], question="A new question")
+
+    assert "The events must all be different." in response.text
+    assert "Something new" in response.text
+    assert "A new question" in response.text
+    saved = reload(web_db, card.id)
+    assert saved.question == "What goes where?"
+    assert load_content(saved).events[0].text == "Ashur becomes a city"
+
+
+def test_an_empty_text_is_not_saved(client, web_db):
+    card = add_example(web_db, Kind.MATCH_PAIRS)
+
+    response = edit(client, card, ["A", "", "B", "2", "C", "3"])
+
+    assert "Match 1 can&#39;t be empty." in response.text
+
+
+@pytest.mark.parametrize("texts", [[], ["One"], ["One", "Two", "Three", "Four"]])
+def test_a_form_that_does_not_fit_the_card_is_refused(client, web_db, texts):
+    card = add_example(web_db, Kind.ORDER_EVENTS)
+
+    assert edit(client, card, texts).status_code == 422
+
+
+def test_card_row_shows_a_solution_line_by_line(client, web_db):
+    card = add_example(web_db, Kind.ORDER_EVENTS)
+
+    page = client.get(f"/cards/{card.id}?origin=topic").text
+
+    solution = "1. Ashur becomes a city\n2. Nineveh becomes the capital\n3. Nineveh is destroyed"
+    assert f'<p class="multiline">{solution}</p>' in page
+
+
+# --- Editing during the quiz -----------------------------------------------------------------------
+
+NEW_TEXTS = {"question": "New question?", "answer": "New answer"}
+
+
+def test_the_edit_form_opens_outside_the_answer_form_in_place_of_the_card_tools(client, web_db):
+    add_example(web_db, Kind.FREE_TEXT)
+    question_page = start_quiz(client)
+    answer_page = question_page.tap("I don't know")
+
+    for page in (question_page, answer_page):
+        edit_button = page.find_button("Edit card")
+        assert edit_button.form is None
+        assert edit_button.attributes["hx-target"] == "closest .card-tools"
+        assert edit_button.attributes["hx-swap"] == "outerHTML"
+        assert '<div class="card-tools" hx-target="this" hx-swap="outerHTML">' in page.tap("Edit card").html
+
+
+@pytest.mark.parametrize("answers", [[], ["I don't know"]])
+def test_cancel_during_the_quiz_only_brings_back_the_card_tools(client, web_db, answers):
+    add_example(web_db, Kind.FREE_TEXT)
+    page = start_quiz(client)
+    for answer in answers:
+        page = page.tap(answer)
+
+    tools = page.tap("Edit card").tap("Cancel")
+
+    assert tools.text == "Edit card Remove card"
+    assert tools.find_button("Edit card").attributes == page.find_button("Edit card").attributes
+
+
+def test_saving_below_a_question_shows_the_question_with_the_new_texts(client, web_db):
+    card = add_example(web_db, Kind.FREE_TEXT)
+    form = start_quiz(client).tap("Edit card")
+
+    response = client.post(f"/cards/{card.id}", data=form.form_data(form.find_button("Save"), NEW_TEXTS))
+
+    assert response.headers["HX-Redirect"] == "/quiz"
+    page = QuizPage(client, client.get("/quiz"))
+    assert "New question?" in page.text
+    assert "Check my answer" in page.labels
+
+
+def test_saving_below_an_answer_leaves_the_rating_to_do(client, web_db, saved_reviews, fake_provider):
+    card = add_example(web_db, Kind.FREE_TEXT)
+    fake_provider.queue({"verdict": "partial", "feedback": "Almost."})
+    answer_page = start_quiz(client).tap("Check my answer", answer_text="My own words")
+
+    tools = answer_page.tap("Edit card").tap("Save", **NEW_TEXTS)
+
+    assert tools.text.startswith("Your change is saved.")
+    assert tools.labels == ["Edit card", "Remove card"]
+    assert reload(web_db, card.id).question == "New question?"
+    assert "Done for today" in answer_page.tap("Good").text
+    assert [review.answer_text for review in saved_reviews()] == ["My own words"]
+
+
+def test_saving_below_a_rated_answer_does_not_go_to_the_next_card(client, web_db):
+    card = add_example(web_db, Kind.MATCH_PAIRS)
+    client.post("/quiz/start")
+    placements = {"card_id": card.id, "placements": [0, 1, 2]}
+    answer_page = QuizPage(client, client.post("/quiz/check", data=placements))
+    assert "Saved as Good." in answer_page.text
+
+    form = answer_page.tap("Edit card")
+    new_texts = {"question": "New question?", "texts": ["A", "1", "B", "2", "C", "3"]}
+    response = client.post(f"/cards/{card.id}", data=form.form_data(form.find_button("Save")) | new_texts)
+
+    assert "HX-Redirect" not in response.headers
+    assert QuizPage(client, response).text.startswith("Your change is saved.")
+    assert reload(web_db, card.id).question == "New question?"
+
+
+def test_a_problem_with_an_edit_during_the_quiz_is_shown_in_the_form(client, web_db):
+    add_example(web_db, Kind.FREE_TEXT)
+    form = start_quiz(client).tap("I don't know").tap("Edit card")
+
+    form = form.tap("Save", question="New question?", answer=" ")
+
+    assert "can't be empty" in form.text
+    assert "New question?" in form.text
+    assert form.tap("Save", **NEW_TEXTS).text.startswith("Your change is saved.")

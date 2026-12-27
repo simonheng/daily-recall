@@ -1,0 +1,593 @@
+/* Daily Recall: a calm, book-like look. Mobile first; wider screens only get more margin. */
+
+:root {
+  --paper: #faf6ee;
+  --card: #fffdf8;
+  --ink: #2b2620;
+  --muted: #6f655a;
+  --line: #e4dccd;
+  --accent: #7a4b2a;
+  --accent-ink: #fffdf8;
+  --correct: #2f6b3a;
+  --partial: #8a6a1a;
+  --wrong: #9b3326;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: Charter, "Iowan Old Style", Georgia, serif;
+  font-size: 1.1rem;
+  line-height: 1.55;
+  /* A long word in a title, question or quote would otherwise make the page wider than the phone. "anywhere"
+     rather than "break-word", which does not help inside a row of flex items. */
+  overflow-wrap: anywhere;
+}
+
+a {
+  color: var(--accent);
+}
+
+h1,
+h2 {
+  line-height: 1.25;
+  margin: 0 0 0.75rem;
+}
+
+h1 {
+  font-size: 1.7rem;
+}
+
+h2 {
+  font-size: 1.3rem;
+}
+
+/* --- Header ------------------------------------------------------------------------------------------ */
+
+.site-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.brand {
+  font-weight: bold;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.site-nav a {
+  margin-left: 1rem;
+  text-decoration: none;
+}
+
+.page {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: 1.25rem 1rem 3rem;
+}
+
+/* --- Buttons and forms ------------------------------------------------------------------------------- */
+
+.button {
+  display: inline-block;
+  min-height: 3rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  color: var(--ink);
+  font: inherit;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.button-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.button-big {
+  display: block;
+  width: 100%;
+  padding: 1.1rem;
+  font-size: 1.25rem;
+}
+
+.button-small {
+  min-height: 2.5rem;
+  padding: 0.4rem 0.8rem;
+  font-size: 0.95rem;
+}
+
+.button-danger {
+  color: var(--wrong);
+}
+
+.button:disabled,
+.word:disabled {
+  opacity: 0.6;
+  /* Buttons are disabled while a request runs. The delay keeps quick requests from flickering. */
+  transition: opacity 0.2s 0.3s;
+}
+
+.stacked-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.stacked-form .button {
+  margin-top: 0.5rem;
+}
+
+input,
+textarea {
+  width: 100%;
+  padding: 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+}
+
+input[type="file"] {
+  padding: 0.4rem 0;
+  border: none;
+  background: none;
+}
+
+.short-input {
+  max-width: 7rem;
+}
+
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 2.75rem;
+}
+
+.checkbox-row input {
+  width: 1.4rem;
+  height: 1.4rem;
+  accent-color: var(--accent);
+}
+
+.label {
+  display: block;
+  margin: 0.25rem 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.error {
+  color: var(--wrong);
+}
+
+.warning {
+  color: var(--partial);
+  margin: 0.25rem 0 0;
+}
+
+/* Texts that can have line breaks of their own, such as the solution of an ordering question. */
+.multiline {
+  white-space: pre-line;
+}
+
+.lead {
+  font-size: 1.15rem;
+}
+
+.hint {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+/* --- Home -------------------------------------------------------------------------------------------- */
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.75rem 0.25rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.stat-number {
+  font-size: 2rem;
+  font-weight: bold;
+}
+
+.stat-label {
+  color: var(--muted);
+  font-size: 0.85rem;
+  text-align: center;
+}
+
+/* --- Panels, topics, notes ---------------------------------------------------------------------------- */
+
+.panel {
+  margin-top: 1.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.panel + .button {
+  margin-top: 1.5rem;
+}
+
+.topic-list,
+.source-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.topic-link {
+  display: flex;
+  flex-direction: column;
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.topic-title {
+  font-weight: bold;
+}
+
+.topic-author,
+.topic-count {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.source {
+  padding: 0.75rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.source-name {
+  font-weight: bold;
+}
+
+.source-status {
+  color: var(--muted);
+}
+
+.card-row {
+  padding: 0.9rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.card-row p {
+  margin: 0.15rem 0;
+}
+
+.card-kind {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.card-question {
+  font-weight: bold;
+}
+
+/* --- Quiz -------------------------------------------------------------------------------------------- */
+
+.card {
+  padding: 1.25rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--card);
+  box-shadow: 0 1px 3px rgba(60, 40, 20, 0.08);
+}
+
+.card-meta {
+  margin: 0 0 0.5rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.question {
+  font-size: 1.35rem;
+  margin-bottom: 1.25rem;
+}
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.button-choice {
+  width: 100%;
+  text-align: left;
+}
+
+.typed-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.ratings {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.4rem;
+}
+
+.button-rating {
+  padding-left: 0.25rem;
+  padding-right: 0.25rem;
+}
+
+.button-suggested {
+  border: 2px solid var(--accent);
+  font-weight: bold;
+}
+
+.verdict {
+  font-weight: bold;
+}
+
+.verdict-correct {
+  color: var(--correct);
+}
+
+.verdict-partial {
+  color: var(--partial);
+}
+
+.verdict-wrong {
+  color: var(--wrong);
+}
+
+.notice {
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius);
+  background: #f3ead6;
+}
+
+.labelled-text p {
+  margin: 0 0 0.75rem;
+}
+
+.objection {
+  padding: 0.6rem 0.8rem 0;
+  border-left: 3px solid var(--accent);
+}
+
+.source-quote {
+  margin: 0 0 1.25rem;
+  padding: 0.5rem 0 0.5rem 1rem;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+  font-style: italic;
+}
+
+.source-quote p {
+  margin: 0;
+}
+
+.source-quote mark {
+  background: none;
+  color: var(--ink);
+  font-weight: bold;
+  text-decoration: underline;
+}
+
+.source-quote footer {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+  font-style: normal;
+}
+
+.clues {
+  margin: 0 0 1.25rem;
+  padding-left: 1.5rem;
+}
+
+.clues li {
+  margin-bottom: 0.4rem;
+}
+
+.newest-clue {
+  font-weight: bold;
+}
+
+/* --- Order, match and sort --------------------------------------------------------------------------- */
+
+.places,
+.solved-items {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin: 0 0 1.25rem;
+  padding: 0;
+  list-style: none;
+}
+
+.numbered-place {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.place-number {
+  flex: none;
+  width: 1.5rem;
+  font-weight: bold;
+  text-align: right;
+}
+
+/* One place: a button when it can be changed, otherwise plain text. */
+.place {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-height: 3rem;
+  padding: 0.7rem 1.1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-align: left;
+}
+
+.numbered-place .place {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.place-empty {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.place-active {
+  border: 2px solid var(--accent);
+  color: var(--ink);
+}
+
+.place-locked {
+  border-color: var(--correct);
+}
+
+.place-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.place-locked .place-note {
+  flex: none;
+  color: var(--correct);
+  font-weight: bold;
+}
+
+.take-out {
+  color: var(--muted);
+  font-size: 1.3rem;
+  line-height: 1;
+}
+
+.statement {
+  padding-bottom: 0.9rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.statement-text {
+  margin: 0 0 0.5rem;
+}
+
+.group-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.button-group {
+  flex: 1 1 auto;
+}
+
+.button-chosen {
+  border: 2px solid var(--accent);
+  font-weight: bold;
+}
+
+.solved-item {
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.solved-item-wrong {
+  border: 2px solid var(--wrong);
+}
+
+.solved-item p {
+  margin: 0 0 0.25rem;
+}
+
+.solved-text {
+  font-weight: bold;
+}
+
+.item-quote {
+  color: var(--muted);
+  font-size: 0.95rem;
+  font-style: italic;
+}
+
+/* --- Spot the mistake -------------------------------------------------------------------------------- */
+
+.passage {
+  margin: 0 0 1.25rem;
+  font-size: 1.2rem;
+}
+
+/* Every word is a button that reads like running text, but is high and wide enough to tap. */
+.word {
+  display: inline-block;
+  min-width: 2rem;
+  min-height: 2.75rem;
+  padding: 0.4rem 0.25rem;
+  border: none;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.55;
+  text-align: center;
+  text-decoration: underline dotted var(--muted);
+  text-underline-offset: 0.3em;
+  cursor: pointer;
+}
+
+.word-tried {
+  color: var(--wrong);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* --- Card tools and the end of the quiz --------------------------------------------------------------- */
+
+.card-tools {
+  margin-top: 1.5rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.card-done {
+  text-align: center;
+}

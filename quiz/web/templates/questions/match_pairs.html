@@ -1,0 +1,44 @@
+<form class="puzzle" hx-post="/quiz/place" hx-swap="innerHTML">
+  {% include "partials/puzzle_state.html" %}
+  <p class="hint">Tap an item, then its match. Tap a matched item to take its match out.</p>
+
+  <ul class="places">
+    {% for place in place_order %}
+      {% set choice = puzzle.placements[place] %}
+      <li>
+        {% if puzzle.locked[place] %}
+          <span class="place place-locked">
+            <strong>{{ places[place] }}</strong>
+            <span>&rarr; {{ choices[choice] }}</span>
+            <span class="place-note">&check; Right</span>
+          </span>
+        {% else %}
+          <button class="button place{% if place == active_place %} place-active{% endif %}"
+                  type="submit" name="move" value="{{ place }}:{{ NOT_PLACED }}"
+                  {% if place == active_place %}aria-current="true"{% endif %}>
+            <strong>{{ places[place] }}</strong>
+            {% if choice != NOT_PLACED %}
+              <span>&rarr; {{ choices[choice] }} <span class="take-out">&times;</span></span>
+            {% elif place == active_place %}
+              <span class="place-note">&darr; Choose its match below</span>
+            {% else %}
+              <span class="place-note">No match yet</span>
+            {% endif %}
+          </button>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+
+  {% if puzzle.is_complete %}
+    {% include "partials/check_button.html" %}
+  {% else %}
+    <p class="label">Matches for {{ places[active_place] }}</p>
+    <div class="choices">
+      {% for choice in choice_order if choice not in puzzle.placements %}
+        <button class="button button-choice" type="submit" name="move"
+                value="{{ active_place }}:{{ choice }}">{{ choices[choice] }}</button>
+      {% endfor %}
+    </div>
+  {% endif %}
+</form>

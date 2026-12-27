@@ -1,0 +1,6 @@
+{% if is_correct %}
+  <p class="verdict verdict-correct">&check; Right!</p>
+{% else %}
+  <p class="verdict verdict-wrong">&cross; Not quite. You chose: {{ chosen_option }}</p>
+{% endif %}
+{% include "partials/right_answer.html" %}

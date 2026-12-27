@@ -1,0 +1,79 @@
+"""Shared test fixtures: an in-memory database per test, and a web app with a fake LLM."""
+
+import os
+from collections.abc import Callable
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from quiz.config import Settings
+from quiz.db import init_db, make_session_factory
+from quiz.llm.fake import FakeProvider
+from quiz.models import Base, Review
+
+# Importing quiz.web.app builds its module-level `app` from the settings. Point that at a throwaway in-memory
+# database, so tests never touch data/. quiz.web.app is therefore imported only inside the web_app fixture,
+# after these lines have run.
+os.environ["DATABASE_URL"] = "sqlite://"
+
+
+@pytest.fixture
+def engine():
+    # StaticPool keeps one connection, so every session (and thread) sees the same in-memory database.
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    init_db(engine)
+    yield engine
+    Base.metadata.drop_all(engine)
+
+
+@pytest.fixture
+def session_factory(engine):
+    return make_session_factory(engine)
+
+
+@pytest.fixture
+def db(session_factory) -> Session:
+    session = session_factory()
+    yield session
+    session.close()
+
+
+@pytest.fixture
+def fake_provider() -> FakeProvider:
+    return FakeProvider()
+
+
+@pytest.fixture
+def web_app(tmp_path, fake_provider):
+    """The app on a temporary database file. Card generation runs inside the request, not in a thread."""
+    from quiz.web.app import create_app
+
+    settings = Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}")
+    return create_app(settings=settings, provider=fake_provider, run_jobs_in_background=False)
+
+
+@pytest.fixture
+def client(web_app) -> TestClient:
+    return TestClient(web_app)
+
+
+@pytest.fixture
+def web_db(web_app) -> Session:
+    """A session on the web app's database, for setting up and checking data."""
+    session = web_app.state.session_factory()
+    yield session
+    session.close()
+
+
+@pytest.fixture
+def saved_reviews(web_db) -> Callable[[], list[Review]]:
+    """Call it to get the reviews in the web app's database at that moment, oldest first."""
+
+    def load_reviews() -> list[Review]:
+        web_db.expire_all()
+        return list(web_db.scalars(select(Review).order_by(Review.id)))
+
+    return load_reviews

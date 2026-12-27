@@ -1,0 +1,107 @@
+"""Home page and the frame of the daily quiz: start, show the current card, rate, remove, next.
+
+The cards are shown one at a time, swapped in place by HTMX. How a question is answered depends on its type
+(see docs/QUESTION-TYPES.md):
+
+- multiple choice: tap an option (/quiz/choose). Right or wrong decides the rating, which is saved at once.
+- order, match, sort, spot the mistake: see routes/puzzles.py. Also saved at once, after at most one retry.
+- typed questions: see routes/typed_answers.py. They end with a suggested rating and the four rating buttons,
+  which come back here (/quiz/rate).
+
+After a tap question, "Next" asks for the next card (/quiz/current); after a typed one, rating it does.
+"""
+
+from typing import Annotated
+
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import RedirectResponse, Response
+from sqlalchemy.exc import IntegrityError
+
+from quiz.daily_quiz import choose_card_ids, start_quiz, todays_quiz
+from quiz.library import remove_card
+from quiz.models import Card, Rating
+from quiz.question_types.base import TypedQuestion
+from quiz.question_types.multiple_choice import MultipleChoice
+from quiz.sessions import streak_summary
+from quiz.web.current_question import OpenedQuestion, refuse
+from quiz.web.helpers import current_quiz_day, open_db, templates, utc_now
+from quiz.web.quiz_pages import render_current_card, render_saved_answer
+
+router = APIRouter()
+
+
+@router.get("/")
+def home(request: Request) -> Response:
+    today = current_quiz_day()
+    with open_db(request) as db:
+        context = {
+            "streak": streak_summary(db, today),
+            "cards_for_today": len(choose_card_ids(db, utc_now())),
+            "quiz": todays_quiz(db, today),
+        }
+        return templates.TemplateResponse(request, "home.html", context)
+
+
+@router.post("/quiz/start")
+def start_todays_quiz(request: Request) -> Response:
+    """Start today's quiz, or go on with the one in progress."""
+    try:
+        with open_db(request) as db:
+            quiz = start_quiz(db, utc_now())
+    except IntegrityError:
+        # Another device started today's quiz at the same moment. That quiz is the one.
+        return RedirectResponse("/quiz", status_code=303)
+    if quiz is None:
+        return RedirectResponse("/", status_code=303)
+    return RedirectResponse("/quiz", status_code=303)
+
+
+@router.get("/quiz")
+def quiz_page(request: Request) -> Response:
+    with open_db(request) as db:
+        if todays_quiz(db, current_quiz_day()) is None:
+            return RedirectResponse("/", status_code=303)
+        return render_current_card(request, db, page_template="quiz.html")
+
+
+@router.get("/quiz/current")
+def next_card(request: Request) -> Response:
+    """The card the quiz is on now, or the done screen. Used by the "Next" button."""
+    with open_db(request) as db:
+        return render_current_card(request, db)
+
+
+@router.post("/quiz/choose")
+def choose_option(question: OpenedQuestion, choice: Annotated[str, Form()]) -> Response:
+    """Multiple choice: the rating follows from the answer (right = Good, wrong = Again) and is saved now."""
+    question.must_be(MultipleChoice)
+    if choice not in (question.card.choices or []):
+        raise refuse("This is not one of the choices.")
+
+    is_correct = choice == question.card.answer
+    rating = Rating.GOOD if is_correct else Rating.AGAIN
+    question.save(rating, choice)
+    details = {"chosen_option": choice, "is_correct": is_correct}
+    return render_saved_answer(question, rating, details)
+
+
+@router.post("/quiz/rate")
+def rate_card(
+    question: OpenedQuestion,
+    rating: Annotated[Rating, Form()],
+    answer_text: Annotated[str, Form()] = "",
+) -> Response:
+    """Save the user's rating of a typed question and show the next card."""
+    question.must_be(TypedQuestion)
+    question.save(rating, answer_text)
+    return render_current_card(question.request, question.db)
+
+
+@router.post("/quiz/remove")
+def remove_card_during_quiz(request: Request, card_id: Annotated[int, Form()]) -> Response:
+    """Remove a bad card. The quiz moves past it without a rating."""
+    with open_db(request) as db:
+        card = db.get(Card, card_id)
+        if card is not None:
+            remove_card(db, card)
+        return render_current_card(request, db)

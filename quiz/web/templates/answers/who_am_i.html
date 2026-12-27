@@ -1,0 +1,22 @@
+{% from "macros.html" import labelled_text %}
+{% if guess_is_right %}
+  <p class="verdict verdict-correct">
+    &check; Right, with {{ clues_shown }} of {{ content.clues | length }} clues!
+  </p>
+{% elif guess_is_right is false %}
+  <p class="verdict verdict-wrong">&cross; Not quite.</p>
+{% endif %}
+{% if answer_text %}{{ labelled_text("Your guess", answer_text) }}{% endif %}
+{% include "partials/grading_result.html" %}
+{{ labelled_text("Answer", card.answer) }}
+
+<span class="label">All clues</span>
+<ul class="solved-items">
+  {% for clue in content.clues %}
+    <li class="solved-item">
+      <p class="solved-text">{{ clue.text }}</p>
+      <p class="item-quote">{{ clue.quote }}</p>
+    </li>
+  {% endfor %}
+</ul>
+<p class="hint">Quotes from your notes on {{ card.topic.title }}</p>
