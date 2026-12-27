@@ -1,0 +1,35 @@
+{# The wrapper is there without notes too, so an update has a place to go. #}
+<div id="notes"{% if is_update %} hx-swap-oob="true"{% endif %}>
+  {% if sources %}
+    <section class="panel">
+      <h2>Notes</h2>
+      <ul class="source-list">
+        {% for source in sources %}
+          <li class="source">
+            <span class="source-name">{{ source.name }}</span>
+            <div class="source-status">
+              {% if source.status in UNFINISHED_STATUSES %}
+                Making cards&hellip;
+              {% else %}
+                {% with card_count = card_counts.get(source.id, 0) %}
+                  {% if source.status == SourceStatus.DONE or card_count %}
+                    {{ card_count }} card{{ "s" if card_count != 1 }}
+                  {% endif %}
+                  {% include "partials/source_problem.html" %}
+                {% endwith %}
+              {% endif %}
+            </div>
+            <div class="row-actions">
+              {% if source.status not in UNFINISHED_STATUSES %}
+                <button class="button button-small" hx-post="/sources/{{ source.id }}/regenerate"
+                        hx-confirm="Delete the cards of these notes, with comparisons to other topics, and make new ones?">Regenerate cards</button>
+              {% endif %}
+              <button class="button button-small button-danger" hx-post="/sources/{{ source.id }}/delete"
+                      hx-confirm="Delete these notes and all their cards, with comparisons to other topics?">Delete notes</button>
+            </div>
+          </li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+</div>

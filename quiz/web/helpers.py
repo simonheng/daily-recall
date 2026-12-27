@@ -1,5 +1,8 @@
-"""Small helpers the route modules share: templates, database sessions, the LLM provider, background jobs."""
+"""Small helpers the route modules share: templates, database sessions, the LLM provider, background jobs, and
+HTMX requests.
+"""
 
+import hashlib
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
@@ -11,8 +14,10 @@ from jinja2 import StrictUndefined
 from sqlalchemy.orm import Session
 
 from quiz.config import Settings
+from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
 from quiz.generation import job
+from quiz.library import UNFINISHED_STATUSES
 from quiz.llm.base import LLMProvider, get_provider
 from quiz.models import SourceStatus
 from quiz.question_types.placement import NOT_PLACED
@@ -29,6 +34,7 @@ templates.env.globals.update(
     KIND_LABELS=KIND_LABELS,
     NOT_PLACED=NOT_PLACED,
     SourceStatus=SourceStatus,
+    UNFINISHED_STATUSES=UNFINISHED_STATUSES,
 )
 
 
@@ -73,6 +79,23 @@ def current_quiz_day() -> date:
     return quiz_day_of(utc_now())
 
 
+def quiz_button_context(db: Session) -> dict:
+    """What partials/quiz_button.html needs.
+
+    `quiz_action` is what the button does: "continue" today's quiz, "start" a new one, or "" when there is
+    nothing to quiz and so no button.
+    """
+    quiz = todays_quiz(db, current_quiz_day())
+    cards_for_today = len(choose_card_ids(db, utc_now()))
+    if quiz is not None and not quiz.is_finished:
+        quiz_action = "continue"
+    elif cards_for_today > 0:
+        quiz_action = "start"
+    else:
+        quiz_action = ""
+    return {"quiz": quiz, "cards_for_today": cards_for_today, "quiz_action": quiz_action}
+
+
 def get_or_404[Model](db: Session, model: type[Model], row_id: int) -> Model:
     row = db.get(model, row_id)
     if row is None:
@@ -83,3 +106,17 @@ def get_or_404[Model](db: Session, model: type[Model], row_id: int) -> Model:
 def htmx_redirect(url: str) -> Response:
     """Make HTMX load a whole new page instead of swapping in a fragment."""
     return Response(status_code=200, headers={"HX-Redirect": url})
+
+
+def is_htmx_request(request: Request) -> bool:
+    return request.headers.get("HX-Request") == "true"
+
+
+def fingerprint(*shown: object) -> str:
+    """A short name for what a page shows. An update sends it back, to learn whether anything changed."""
+    return hashlib.sha256(repr(shown).encode()).hexdigest()[:12]
+
+
+def unchanged() -> Response:
+    """HTMX leaves the page alone, so a screen reader does not read the same text again."""
+    return Response(status_code=204)

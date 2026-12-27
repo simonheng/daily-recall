@@ -1,0 +1,15 @@
+{# What an update of the topic page brings. The parts marked hx-swap-oob go to their own place on the page. #}
+{% if in_progress %}
+  {% include "partials/topic_progress.html" %}
+{% elif finished_notes %}
+  {% include "partials/making_result.html" %}
+  <div id="making-title" hx-swap-oob="delete"></div>
+  <p id="making-hint" hx-swap-oob="delete"></p>
+{% else %}
+  {# The notes were deleted meanwhile. #}
+  <section id="making-panel" hx-swap-oob="delete"></section>
+{% endif %}
+{% if lists_changed %}
+  {% include "partials/notes_list.html" %}
+  {% include "partials/topic_cards.html" %}
+{% endif %}

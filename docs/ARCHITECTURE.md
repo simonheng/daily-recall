@@ -25,9 +25,9 @@ own: a clue of "Who am I?" can't contain the answer. Cards that fail are dropped
 After the last section, [comparisons.py](../quiz/generation/comparisons.py) looks for sections of your other topics that go
 well with the new notes. They become up to two questions that compare two topics.
 
-Meanwhile the topic page shows how far it is. Cards are saved after every request to the model, so a later problem does not
-lose them. If the app stops halfway, the notes are marked as failed at the next start, and "Regenerate cards" starts
-again.
+Meanwhile the topic page shows how far it is, and the home page says which topics cards are being made for. Cards are
+saved after every request to the model, so a later problem does not lose them. If the app stops halfway, the notes are
+marked as failed at the next start, and "Regenerate cards" starts again.
 
 ### The daily quiz
 
@@ -68,15 +68,23 @@ never imports from `quiz/web/`, so its rules can be tested without a browser.
 ### Pages
 
 The server makes the HTML, and the browser keeps no data of its own. There is no JavaScript except
-[HTMX](https://htmx.org), and there are two kinds of requests:
+[HTMX](https://htmx.org), and there are three kinds of requests:
 
 - **Going to another page** is a normal link or form. The button "Start today's quiz" sends a form, and the server answers
   by sending the browser on to the quiz page.
 - **Changing a part of the page** goes through HTMX. A tap in the quiz sends a small request, the server returns only the
   HTML of the question, and HTMX puts it in place.
+- **Asking how far it is** happens while cards are being made: the topic page every 2 seconds, the home page every 5. The
+  address says what the page shows now, so the server can answer "nothing changed" and HTMX leaves the page alone. When
+  notes are done, the same answer also carries the new lists of notes and cards, each to its own place on the page. The
+  form to add notes is never part of it, so what you are typing there stays. Cards can also be made, or fail, before the
+  topic page has loaded. So adding notes leads to `/topics/5?added=12`, and the page says on top what came of those notes.
+  And when the Back button brings the topic page from the browser's cache, it loads itself again, because its button
+  would still say "Adding…".
 
-[quiz_pages.py](../quiz/web/quiz_pages.py) makes both from the same templates: [quiz.html](../quiz/web/templates/quiz.html) is
-the page around the question, and the question inside it is the piece that HTMX replaces.
+[quiz_pages.py](../quiz/web/quiz_pages.py) makes the quiz pages and their pieces from the same templates:
+[quiz.html](../quiz/web/templates/quiz.html) is the page around the question, and the question inside it is the piece that
+HTMX replaces.
 
 A half-finished puzzle, the clues seen so far or a debate exist only in the open page, in hidden form fields that go along
 with every tap. The database holds finished answers only. On another device, such a question starts from its beginning.

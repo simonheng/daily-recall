@@ -4,8 +4,9 @@ For each section of the notes: the normal cards (multiple choice and free text),
 type. After the last section: up to two comparisons with other topics (comparisons.py chooses the sections).
 
 Progress is written to the NoteSource row after every section (sections_done / sections_total), and the topic
-page polls it. All sections done but still generating means that comparisons are being made. Cards are saved
-after every request to the LLM, so a failing request never loses the cards made before it.
+page and the home page ask for it while cards are being made. All sections done but still generating means
+that comparisons are being made. Cards are saved after every request to the LLM, so a failing request never
+loses the cards made before it.
 """
 
 import logging
@@ -19,7 +20,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from quiz.cards.checks import GeneratedCard
 from quiz.db import session_scope
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
-from quiz.library import SourceKey, find_source
+from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.models import Card, NoteSource, SourceStatus
@@ -253,9 +254,8 @@ def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message:
 
 def mark_interrupted_sources_failed(session_factory: SessionFactory) -> None:
     """Called at startup: a source still 'generating' lost its thread when the app stopped."""
-    unfinished_statuses = [SourceStatus.PENDING, SourceStatus.GENERATING]
     with session_scope(session_factory) as db:
-        query = select(NoteSource).where(NoteSource.status.in_(unfinished_statuses))
+        query = select(NoteSource).where(NoteSource.status.in_(UNFINISHED_STATUSES))
         for source in db.scalars(query):
             source.status = SourceStatus.FAILED
             source.error = INTERRUPTED_MESSAGE

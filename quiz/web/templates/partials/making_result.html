@@ -1,0 +1,23 @@
+{# What came of notes that are done: how many cards there are, or what went wrong. #}
+{% set notes_with_problems = finished_notes | selectattr("source.error") | list %}
+<div class="making-result">
+  {% if new_card_count %}
+    <h2>{{ new_card_count }} card{{ "s" if new_card_count != 1 }} ready</h2>
+  {% elif notes_with_problems %}
+    <h2>No cards made</h2>
+  {% endif %}
+  {% for notes in notes_with_problems %}
+    <div>
+      <p class="source-name">{{ notes.source.name }}</p>
+      {% if new_card_count %}
+        {% with source=notes.source, card_count=notes.card_count %}
+          {% include "partials/source_problem.html" %}
+        {% endwith %}
+      {% else %}
+        {# The heading has said that there are no cards. #}
+        <p class="error">{{ notes.source.error }}</p>
+      {% endif %}
+    </div>
+  {% endfor %}
+  {% include "partials/quiz_button.html" %}
+</div>

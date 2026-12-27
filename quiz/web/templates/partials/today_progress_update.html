@@ -1,0 +1,7 @@
+{# What an update of Today brings: the new line, or its removal when all cards are made. And the quiz button. #}
+{% if topics_in_progress %}
+  {% include "partials/today_progress.html" %}
+{% else %}
+  <p id="making-line" hx-swap-oob="delete"></p>
+{% endif %}
+{% include "partials/today_quiz.html" %}

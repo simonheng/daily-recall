@@ -1,0 +1,12 @@
+{# Start today's quiz, or go on with it. Nothing when there is nothing to quiz. #}
+{% if quiz_action == "continue" %}
+  <a class="button button-primary button-big" href="/quiz">
+    Continue today's quiz ({{ quiz.position }} of {{ quiz.total }})
+  </a>
+{% elif quiz_action == "start" %}
+  <form method="post" action="/quiz/start">
+    <button class="button button-primary button-big" type="submit">
+      Start today's quiz &middot; {{ cards_for_today }} card{{ "s" if cards_for_today != 1 }}
+    </button>
+  </form>
+{% endif %}

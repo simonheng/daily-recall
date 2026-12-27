@@ -1,0 +1,12 @@
+<section class="panel" id="cards"{% if is_update %} hx-swap-oob="true"{% endif %}>
+  <h2>Cards ({{ cards | length }})</h2>
+  {% if cards %}
+    <div class="card-list">
+      {% for card in cards %}
+        {% include "partials/card_row.html" %}
+      {% endfor %}
+    </div>
+  {% else %}
+    <p>No cards yet.</p>
+  {% endif %}
+</section>

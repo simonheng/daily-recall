@@ -1,0 +1,8 @@
+{# What went wrong while cards were made from these notes, if anything did. #}
+{% if source.status == SourceStatus.DONE %}
+  {% if source.error %}<p class="warning">Some cards could not be made: {{ source.error }}</p>{% endif %}
+{% elif card_count %}
+  <p class="error">Making cards stopped early: {{ source.error }}</p>
+{% else %}
+  <p class="error">No cards made: {{ source.error }}</p>
+{% endif %}

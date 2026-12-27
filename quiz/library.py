@@ -14,10 +14,25 @@ from quiz.models import Card, NoteSource, SourceStatus, Topic
 
 PASTED_NOTES_NAME = "Pasted notes"
 
+# Notes with one of these statuses still have cards coming.
+UNFINISHED_STATUSES = (SourceStatus.PENDING, SourceStatus.GENERATING)
+
 
 @dataclass
 class TopicOverview:
     topic: Topic
+    card_count: int
+
+
+@dataclass(frozen=True)
+class NotesInProgress:
+    """Notes that cards are being made from, and how far that is."""
+
+    source_id: int
+    name: str
+    status: str
+    sections_done: int
+    sections_total: int
     card_count: int
 
 
@@ -40,6 +55,33 @@ def active_card_counts_by_source(db: Session, topic_id: int) -> dict[int, int]:
         .group_by(Card.source_id)
     )
     return {source_id: card_count for source_id, card_count in db.execute(query)}
+
+
+def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
+    """The topic's notes that cards are still being made from, oldest first.
+
+    Read from `topic.sources`, so whatever else is shown from those agrees with this, also when cards are
+    done meanwhile.
+    """
+    unfinished = [source for source in topic.sources if source.status in UNFINISHED_STATUSES]
+    card_counts = active_card_counts_by_source(db, topic.id)
+    return [
+        NotesInProgress(
+            source_id=source.id,
+            name=source.name,
+            status=source.status,
+            sections_done=source.sections_done,
+            sections_total=source.sections_total,
+            card_count=card_counts.get(source.id, 0),
+        )
+        for source in sorted(unfinished, key=lambda source: source.id)
+    ]
+
+
+def topics_in_progress(db: Session) -> list[Topic]:
+    """The topics that cards are still being made for."""
+    has_unfinished_notes = Topic.sources.any(NoteSource.status.in_(UNFINISHED_STATUSES))
+    return list(db.scalars(select(Topic).where(has_unfinished_notes).order_by(Topic.id)))
 
 
 def create_topic(db: Session, title: str, author: str) -> Topic:

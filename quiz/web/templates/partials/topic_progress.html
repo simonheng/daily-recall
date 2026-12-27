@@ -1,0 +1,40 @@
+{# The notes that cards are being made from, and those among the others that went wrong. Asks for its own
+   update every 2 seconds. #}
+<div hx-get="{{ progress_url }}" hx-trigger="every 2s" hx-swap="outerHTML">
+  <ul class="source-list">
+    {% for notes in in_progress %}
+      <li class="source">
+        <span class="source-name">{{ notes.name }}</span>
+        {% if notes.sections_total > 1 %}
+          <progress max="{{ notes.sections_total }}" value="{{ notes.sections_done }}"
+                    aria-label="{{ notes.name }}"></progress>
+        {% endif %}
+        <div class="source-status">
+          {% if notes.status == SourceStatus.PENDING %}
+            Waiting to start
+          {% else %}
+            {% if notes.sections_done < notes.sections_total %}
+              Section {{ notes.sections_done + 1 }} of {{ notes.sections_total }}
+            {% else %}
+              Comparing with your other topics
+            {% endif %}
+            &middot;
+            {% if notes.card_count %}
+              {{ notes.card_count }} card{{ "s" if notes.card_count != 1 }} so far
+            {% else %}
+              no cards yet
+            {% endif %}
+          {% endif %}
+        </div>
+      </li>
+    {% endfor %}
+    {% for notes in finished_notes if notes.source.error %}
+      <li class="source">
+        <span class="source-name">{{ notes.source.name }}</span>
+        {% with source=notes.source, card_count=notes.card_count %}
+          {% include "partials/source_problem.html" %}
+        {% endwith %}
+      </li>
+    {% endfor %}
+  </ul>
+</div>

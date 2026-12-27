@@ -1,5 +1,6 @@
 """The frame of the quiz: home page, session, multiple choice, rating and removing."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
@@ -10,13 +11,14 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from quiz import daily_quiz
-from quiz.models import Card, DailyQuiz, Rating, StudyDay
+from quiz.models import Card, DailyQuiz, NoteSource, Rating, SourceStatus, StudyDay
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.web import current_question, helpers
 from quiz.web.helpers import TEMPLATES_DIR
 from quiz.web.routes import quiz as quiz_routes
-from tests.factories import make_example_card
+from tests.factories import make_card, make_example_card, make_source, make_topic
+from tests.progress_page import ask_for_update, update_urls, visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
 
@@ -47,6 +49,189 @@ def test_home_without_cards_points_to_the_topics(client):
 
     assert "Nothing to review" in response.text
     assert '<a href="/topics">Add notes to a topic</a> to get new cards.' in response.text
+
+
+def make_cards_for(web_db, title: str, status: str = SourceStatus.GENERATING) -> NoteSource:
+    """A topic that cards are being made for."""
+    source = make_source(web_db, make_topic(web_db, title=title), status=status)
+    web_db.commit()
+    return source
+
+
+@pytest.mark.parametrize("status", [SourceStatus.PENDING, SourceStatus.GENERATING])
+def test_home_says_that_cards_are_being_made(client, web_db, status):
+    source = make_cards_for(web_db, "Meditations", status)
+
+    page = client.get("/").text
+
+    assert "Making cards from Meditations…" in visible_text(page).replace(" …", "…")
+    assert f'<a href="/topics/{source.topic_id}">Meditations</a>' in page
+    assert '<span class="spinner" aria-hidden="true"></span>' in page
+    assert 'aria-live="polite"' in page
+    assert 'hx-trigger="every 5s"' in page
+    assert "Nothing to review" not in page
+    assert "Add notes to a topic" not in page
+
+
+@pytest.mark.parametrize(
+    ("titles", "line"),
+    [
+        (["Meditations", "Enchiridion"], "Making cards from Meditations and Enchiridion…"),
+        (["Meditations", "Enchiridion", "Ethics"], "Making cards from Meditations, Enchiridion and Ethics…"),
+    ],
+)
+def test_home_names_every_topic_that_cards_are_being_made_for(client, web_db, titles, line):
+    for title in titles:
+        make_cards_for(web_db, title)
+
+    page = client.get("/").text
+
+    text = visible_text(page).replace(" ,", ",").replace(" …", "…")
+    assert line in text
+
+
+def test_home_without_notes_in_the_making_has_no_such_line(client, web_db):
+    add_cards(web_db, Kind.FREE_TEXT)
+
+    page = client.get("/").text
+
+    assert "Making cards" not in page
+    assert "spinner" not in page
+    assert update_urls(page) == []
+
+
+def test_the_line_is_under_the_quiz_button(client, web_db):
+    add_cards(web_db, Kind.FREE_TEXT)
+    make_cards_for(web_db, "Enchiridion")
+
+    page = client.get("/").text
+
+    assert page.index("Start today's quiz") < page.index("Making cards from")
+
+
+def test_an_update_of_home_that_changes_nothing_is_left_out(client, web_db):
+    make_cards_for(web_db, "Meditations")
+
+    assert ask_for_update(client, client.get("/").text).status_code == 204
+
+
+def test_home_counts_the_cards_as_they_come(client, web_db):
+    source = make_cards_for(web_db, "Meditations")
+    page = client.get("/").text
+    make_card(web_db, source)
+    web_db.commit()
+
+    update = ask_for_update(client, page)
+
+    assert '<div id="today-quiz" hx-swap-oob="true">' in update.text
+    assert "Start today's quiz · 1 card" in visible_text(update.text)
+    assert "Making cards from" in update.text
+    assert "spinner" not in update.text
+    assert ask_for_update(client, page, update.text).status_code == 204
+
+
+def test_a_topic_that_is_done_leaves_the_line_on_home(client, web_db):
+    done = make_cards_for(web_db, "Meditations")
+    make_cards_for(web_db, "Enchiridion")
+    page = client.get("/").text
+    done.status = SourceStatus.DONE
+    web_db.commit()
+
+    update = ask_for_update(client, page).text
+
+    assert "Making cards from Enchiridion" in visible_text(update)
+    assert "Meditations" not in update
+
+
+def test_home_follows_the_number_of_cards_for_the_quiz(client, web_db):
+    """Also when nothing changes about the cards being made: here a card is removed elsewhere."""
+    card_id, _ = add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
+    make_cards_for(web_db, "Enchiridion")
+    page = client.get("/").text
+    client.post(f"/cards/{card_id}/remove")
+
+    update = ask_for_update(client, page).text
+
+    assert "Start today's quiz · 1 card" in visible_text(update)
+
+
+def test_when_the_cards_are_made_the_line_on_home_goes(client, web_db):
+    source = make_cards_for(web_db, "Meditations")
+    page = client.get("/").text
+    make_card(web_db, source)
+    make_card(web_db, source)
+    source.status = SourceStatus.DONE
+    web_db.commit()
+
+    update = ask_for_update(client, page).text
+
+    assert '<p id="making-line" hx-swap-oob="delete">' in update
+    assert "Start today's quiz · 2 cards" in visible_text(update)
+    assert "Making cards" not in update
+    assert update_urls(update) == []
+
+
+def test_home_points_to_the_topics_again_when_no_cards_came_of_it(client, web_db):
+    source = make_cards_for(web_db, "Meditations")
+    page = client.get("/").text
+    source.status = SourceStatus.FAILED
+    web_db.commit()
+
+    update = ask_for_update(client, page).text
+
+    assert "Nothing to review" in update
+    assert "Add notes to a topic" in update
+
+
+def finish_between_the_readings_of_home(monkeypatch, web_db, source: NoteSource) -> None:
+    """The notes are done, with a card, between the two things Today reads: its topics and its quiz button."""
+
+    def finish() -> None:
+        if source.status != SourceStatus.DONE:
+            make_card(web_db, source)
+            source.status = SourceStatus.DONE
+            web_db.commit()
+
+    def then_finish(read: Callable) -> Callable:
+        def read_then_finish(db: Session):
+            result = read(db)
+            finish()
+            return result
+
+        return read_then_finish
+
+    for name in ["topics_in_progress", "quiz_button_context"]:
+        monkeypatch.setattr(quiz_routes, name, then_finish(getattr(quiz_routes, name)))
+
+
+def test_home_is_not_left_behind_when_cards_are_done_while_it_is_read(client, web_db, monkeypatch):
+    source = make_cards_for(web_db, "Meditations")
+    finish_between_the_readings_of_home(monkeypatch, web_db, source)
+
+    page = client.get("/").text
+
+    assert "Start today's quiz · 1 card" in visible_text(page)
+    assert '<p id="making-line" hx-swap-oob="delete">' in ask_for_update(client, page).text
+
+
+def test_an_update_of_home_is_not_left_behind_either(client, web_db, monkeypatch):
+    source = make_cards_for(web_db, "Meditations")
+    page = client.get("/").text
+    finish_between_the_readings_of_home(monkeypatch, web_db, source)
+
+    update = ask_for_update(client, page).text
+
+    assert "Start today's quiz · 1 card" in visible_text(update)
+
+
+def test_the_quiz_says_nothing_about_cards_being_made(client, web_db):
+    add_cards(web_db, Kind.FREE_TEXT)
+    make_cards_for(web_db, "Enchiridion")
+
+    page = start_quiz(client)
+
+    assert "Making cards" not in page.text
+    assert "spinner" not in page.html
 
 
 def test_quiz_without_a_started_session_goes_home(client):

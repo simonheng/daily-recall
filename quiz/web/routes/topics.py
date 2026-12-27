@@ -1,13 +1,22 @@
-"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes."""
+"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes.
 
+While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
+notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
+fail, before the page has loaded, so adding and regenerating send the id of the notes along: `?added=12`.
+"""
+
+from dataclasses import dataclass
 from typing import Annotated
+from urllib.parse import urlencode
 
-from fastapi import APIRouter, File, Form, Request, UploadFile
+from fastapi import APIRouter, File, Form, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
 from quiz.library import (
     PASTED_NOTES_NAME,
+    UNFINISHED_STATUSES,
+    NotesInProgress,
     active_card_counts_by_source,
     active_cards_of_topic,
     add_note_source,
@@ -15,17 +24,35 @@ from quiz.library import (
     delete_note_source,
     delete_topic,
     list_topics,
+    notes_in_progress,
     reset_source_for_regeneration,
     update_topic,
 )
-from quiz.models import NoteSource, SourceStatus, Topic
+from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
-from quiz.web.helpers import get_or_404, htmx_redirect, open_db, start_card_generation, templates
+from quiz.web.helpers import (
+    fingerprint,
+    get_or_404,
+    htmx_redirect,
+    is_htmx_request,
+    open_db,
+    quiz_button_context,
+    start_card_generation,
+    templates,
+    unchanged,
+)
 
 router = APIRouter()
 
-UNFINISHED_STATUSES = {SourceStatus.PENDING, SourceStatus.GENERATING}
 MISSING_TITLE_MESSAGE = "A topic needs a title."
+
+
+@dataclass
+class FinishedNotes:
+    """Notes that cards are no longer being made from, for the panel to say what came of them."""
+
+    source: NoteSource
+    card_count: int
 
 
 @router.get("/topics")
@@ -47,10 +74,13 @@ def add_topic(
 
 
 @router.get("/topics/{topic_id}")
-def topic_page(request: Request, topic_id: int) -> Response:
+def topic_page(request: Request, topic_id: int, added: str = "") -> Response:
+    """`added` is the id of notes that were just added or regenerated. It is text, so that a wrong one is
+    ignored instead of refused.
+    """
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
-        return render_topic_page(request, db, topic)
+        return render_topic_page(request, db, topic, added=added)
 
 
 @router.get("/topics/{topic_id}/edit")
@@ -106,33 +136,57 @@ def add_notes(
         try:
             name, text = notes_from_form(pasted_text, filename, file_data)
         except NoteImportError as error:
-            return render_topic_page(
-                request, db, topic, notes_error=str(error), pasted_text=pasted_text, status_code=400
-            )
+            return render_notes_error(request, db, topic, str(error), pasted_text)
         source = add_note_source(db, topic, name, text)
         source_id = source.id
 
     # The source must be committed before the generation job, which uses its own database session, reads it.
     start_card_generation(request, source_id)
-    return RedirectResponse(f"/topics/{topic_id}", status_code=303)
+    url = added_notes_url(topic_id, source_id)
+    if is_htmx_request(request):
+        return htmx_redirect(url)
+    return RedirectResponse(url, status_code=303)
 
 
-@router.get("/sources/{source_id}/status")
-def source_status(request: Request, source_id: int) -> Response:
-    """Polled by the topic page every 2 seconds while cards are being generated."""
+@router.get("/topics/{topic_id}/progress")
+def making_progress(
+    request: Request,
+    topic_id: int,
+    making_ids: Annotated[list[int] | None, Query()] = None,
+    finished_ids: Annotated[list[int] | None, Query()] = None,
+    shown: str = "",
+) -> Response:
+    """Polled by the topic page every 2 seconds while cards are being made.
+
+    The address says what the page shows now: the notes `making_ids` in progress, the notes `finished_ids`
+    that are done, and the fingerprint `shown`. When notes are done or gone, the lists further down are sent
+    too.
+    """
     with open_db(request) as db:
-        source = db.get(NoteSource, source_id)
-        if source is None:
-            return Response("")
-        card_counts = active_card_counts_by_source(db, source.topic_id)
-        context = {"source": source, "card_count": card_counts.get(source.id, 0)}
-        response = templates.TemplateResponse(request, "partials/source_status.html", context)
+        topic = db.get(Topic, topic_id)
+        if topic is None:
+            return htmx_redirect("/topics")
+        in_progress = notes_in_progress(db, topic)
+        if in_progress and fingerprint(in_progress) == shown:
+            return unchanged()
 
-    generation_has_ended = source.status not in UNFINISHED_STATUSES
-    if generation_has_ended:
-        # Reload the whole page so the new cards appear in the card list.
-        response.headers["HX-Refresh"] = "true"
-    return response
+        ids_before = set(making_ids or [])
+        ids_now = {notes.source_id for notes in in_progress}
+        ids_done = (ids_before | set(finished_ids or [])) - ids_now
+        context = {
+            "topic": topic,
+            "lists_changed": ids_now != ids_before,
+            "is_update": True,
+            **panel_context(db, topic, in_progress, ids_done),
+            **note_lists_context(db, topic),
+        }
+        return templates.TemplateResponse(request, "partials/topic_progress_update.html", context)
+
+
+@router.get("/reload-page")
+def reload_page() -> Response:
+    """Makes HTMX load the page again. See the end of topic.html."""
+    return Response(headers={"HX-Refresh": "true"})
 
 
 @router.post("/sources/{source_id}/delete")
@@ -149,14 +203,14 @@ def regenerate_source(request: Request, source_id: int) -> Response:
     """Throw away the source's cards and generate new ones."""
     with open_db(request) as db:
         source = get_or_404(db, NoteSource, source_id)
-        topic_url = f"/topics/{source.topic_id}"
+        url = added_notes_url(source.topic_id, source.id)
         is_already_generating = source.status in UNFINISHED_STATUSES
         if not is_already_generating:
             reset_source_for_regeneration(db, source)
 
     if not is_already_generating:
         start_card_generation(request, source_id)
-    return htmx_redirect(topic_url)
+    return htmx_redirect(url)
 
 
 # --- Helpers ---------------------------------------------------------------------------------------------
@@ -172,6 +226,62 @@ def notes_from_form(pasted_text: str, filename: str, file_data: bytes) -> tuple[
     if pasted_text.strip():
         return PASTED_NOTES_NAME, pasted_text.strip()
     raise NoteImportError("Paste some notes or choose a file to upload.")
+
+
+def render_notes_error(request: Request, db: Session, topic: Topic, error: str, pasted_text: str) -> Response:
+    """HTMX only swaps in a successful response, so it gets the form alone, with status 200."""
+    if is_htmx_request(request):
+        context = {"topic": topic, "notes_error": error, "pasted_text": pasted_text}
+        return templates.TemplateResponse(request, "partials/add_notes_form.html", context)
+    return render_topic_page(request, db, topic, notes_error=error, pasted_text=pasted_text, status_code=400)
+
+
+def added_notes_url(topic_id: int, source_id: int) -> str:
+    """The topic page, with a panel about these notes."""
+    return f"/topics/{topic_id}?added={source_id}"
+
+
+def progress_url(topic_id: int, in_progress: list[NotesInProgress], finished_ids: set[int]) -> str:
+    """Where the panel asks for its next update. See making_progress()."""
+    query = {
+        "making_ids": [notes.source_id for notes in in_progress],
+        "finished_ids": sorted(finished_ids),
+        "shown": fingerprint(in_progress),
+    }
+    return f"/topics/{topic_id}/progress?{urlencode(query, doseq=True)}"
+
+
+def panel_context(
+    db: Session, topic: Topic, in_progress: list[NotesInProgress], finished_ids: set[int]
+) -> dict:
+    """What the panel on top of the topic page needs: the notes in progress, and what came of those done."""
+    finished = finished_notes(db, topic, finished_ids)
+    return {
+        "in_progress": in_progress,
+        "finished_notes": finished,
+        "new_card_count": sum(notes.card_count for notes in finished),
+        "progress_url": progress_url(topic.id, in_progress, finished_ids),
+        **quiz_button_context(db),
+    }
+
+
+def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[FinishedNotes]:
+    """Those of the topic's notes that are in `finished_ids`, oldest first. Deleted ones are left out."""
+    card_counts = active_card_counts_by_source(db, topic.id)
+    return [
+        FinishedNotes(source=source, card_count=card_counts.get(source.id, 0))
+        for source in sorted(topic.sources, key=lambda source: source.id)
+        if source.id in finished_ids
+    ]
+
+
+def note_lists_context(db: Session, topic: Topic) -> dict:
+    """What the lists of notes and cards need."""
+    return {
+        "sources": sorted(topic.sources, key=lambda source: source.id),
+        "card_counts": active_card_counts_by_source(db, topic.id),
+        "cards": active_cards_of_topic(db, topic.id),
+    }
 
 
 def render_topics_page(request: Request, db: Session, error: str = "", status_code: int = 200) -> Response:
@@ -193,13 +303,20 @@ def render_topic_page(
     notes_error: str = "",
     pasted_text: str = "",
     status_code: int = 200,
+    added: str = "",
 ) -> Response:
+    in_progress = notes_in_progress(db, topic)
+    ids_now = {notes.source_id for notes in in_progress}
+    # Compared as text, so anything that is not the id of notes of this topic matches nothing.
+    added_and_done = {
+        source.id for source in topic.sources if str(source.id) == added and source.id not in ids_now
+    }
     context = {
         "topic": topic,
-        "sources": sorted(topic.sources, key=lambda source: source.id),
-        "card_counts": active_card_counts_by_source(db, topic.id),
-        "cards": active_cards_of_topic(db, topic.id),
         "notes_error": notes_error,
         "pasted_text": pasted_text,
+        "is_update": False,
+        **panel_context(db, topic, in_progress, added_and_done),
+        **note_lists_context(db, topic),
     }
     return templates.TemplateResponse(request, "topic.html", context, status_code=status_code)

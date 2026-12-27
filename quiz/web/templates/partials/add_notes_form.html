@@ -1,0 +1,15 @@
+{# HTMX sends it, so the button can say that it is busy. After a mistake the server sends this form back, and
+   "show:top" scrolls to the message at its top. #}
+<form method="post" action="/topics/{{ topic.id }}/notes" enctype="multipart/form-data" class="stacked-form"
+      hx-post="/topics/{{ topic.id }}/notes" hx-encoding="multipart/form-data" hx-swap="outerHTML show:top"
+      hx-disabled-elt="find button">
+  {% if notes_error %}<p class="error" role="alert">{{ notes_error }}</p>{% endif %}
+  <label class="label" for="pasted_text">Paste notes</label>
+  <textarea id="pasted_text" name="pasted_text" rows="8">{{ pasted_text }}</textarea>
+  <label class="label" for="notes_file">Or upload a file (.md, .txt, .pdf, .pages)</label>
+  <input id="notes_file" name="notes_file" type="file" accept=".md,.markdown,.txt,.pdf,.pages">
+  <button class="button button-primary" type="submit">
+    <span class="button-label">Add notes and make cards</span>
+    <span class="button-busy-label">Adding&hellip;</span>
+  </button>
+</form>

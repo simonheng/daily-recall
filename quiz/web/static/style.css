@@ -172,6 +172,16 @@ input[type="file"] {
   font-size: 0.9rem;
 }
 
+/* While a form is being sent, HTMX marks it, and its button says so. */
+.button-busy-label,
+.htmx-request .button-label {
+  display: none;
+}
+
+.htmx-request .button-busy-label {
+  display: inline;
+}
+
 .row-actions {
   display: flex;
   flex-wrap: wrap;
@@ -181,6 +191,10 @@ input[type="file"] {
 
 .error {
   color: var(--wrong);
+}
+
+.stacked-form .error {
+  margin: 0;
 }
 
 .warning {
@@ -242,6 +256,11 @@ input[type="file"] {
   background: var(--card);
 }
 
+/* The panel's padding is the space around its content, so a margin at its edge would add to it. */
+.panel > :last-child {
+  margin-bottom: 0;
+}
+
 .panel + .button {
   margin-top: 1.5rem;
 }
@@ -285,6 +304,10 @@ input[type="file"] {
   color: var(--muted);
 }
 
+.source .error {
+  margin: 0.25rem 0 0;
+}
+
 .card-row {
   padding: 0.9rem 0;
   border-bottom: 1px solid var(--line);
@@ -301,6 +324,109 @@ input[type="file"] {
 
 .card-question {
   font-weight: bold;
+}
+
+/* --- Cards being made -------------------------------------------------------------------------------- */
+
+.spinner {
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  border: 3px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
+
+.making-title,
+.making-line {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.making-title {
+  align-items: center;
+}
+
+.making-title h2 {
+  margin: 0;
+}
+
+/* The line can wrap, so the spinner goes with its first line: half of what that line is higher than it. */
+.making-line {
+  align-items: flex-start;
+}
+
+.making-line .spinner {
+  margin-top: calc((1.55em - 1.2rem) / 2);
+}
+
+.making-hint {
+  margin-top: 0.75rem;
+}
+
+.making-result p {
+  margin: 0;
+}
+
+.making-result > * + * {
+  margin-top: 0.75rem;
+}
+
+.making-result > :last-child {
+  margin-bottom: 0;
+}
+
+progress {
+  display: block;
+  width: 100%;
+  height: 0.6rem;
+  margin: 0.4rem 0;
+  appearance: none;
+  border: none;
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--line);
+}
+
+progress::-webkit-progress-bar {
+  background: var(--line);
+}
+
+progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+progress::-moz-progress-bar {
+  background: var(--accent);
+}
+
+/* A panel that opens when its title is tapped. The padding is on the title, so all of the panel can be tapped. */
+.folded {
+  padding: 0;
+}
+
+.folded summary {
+  padding: 1rem;
+  font-size: 1.3rem;
+  font-weight: bold;
+  cursor: pointer;
+}
+
+.folded .stacked-form {
+  padding: 0 1rem 1rem;
 }
 
 /* --- Quiz -------------------------------------------------------------------------------------------- */

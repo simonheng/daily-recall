@@ -1,0 +1,8 @@
+{# The topics cards are being made for. Asks for its own update every 5 seconds. #}
+<span hx-get="/today/progress?shown={{ fingerprint }}" hx-trigger="every 5s" hx-swap="outerHTML">
+  Making cards from
+  {% for topic in topics_in_progress -%}
+    {% if not loop.first %}{{ " and " if loop.last else ", " }}{% endif -%}
+    <a href="/topics/{{ topic.id }}">{{ topic.title }}</a>
+  {%- endfor %}&hellip;
+</span>

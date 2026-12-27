@@ -16,15 +16,24 @@ from typing import Annotated
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
 
-from quiz.daily_quiz import choose_card_ids, start_quiz, todays_quiz
-from quiz.library import remove_card
+from quiz.daily_quiz import start_quiz, todays_quiz
+from quiz.library import remove_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.multiple_choice import MultipleChoice
 from quiz.sessions import streak_summary
 from quiz.web.current_question import OpenedQuestion, refuse
-from quiz.web.helpers import current_quiz_day, open_db, templates, utc_now
+from quiz.web.helpers import (
+    current_quiz_day,
+    fingerprint,
+    open_db,
+    quiz_button_context,
+    templates,
+    unchanged,
+    utc_now,
+)
 from quiz.web.quiz_pages import render_current_card, render_saved_answer
 
 router = APIRouter()
@@ -32,14 +41,20 @@ router = APIRouter()
 
 @router.get("/")
 def home(request: Request) -> Response:
-    today = current_quiz_day()
     with open_db(request) as db:
-        context = {
-            "streak": streak_summary(db, today),
-            "cards_for_today": len(choose_card_ids(db, utc_now())),
-            "quiz": todays_quiz(db, today),
-        }
+        context = {"streak": streak_summary(db, current_quiz_day()), **today_context(db)}
         return templates.TemplateResponse(request, "home.html", context)
+
+
+@router.get("/today/progress")
+def today_progress(request: Request, shown: str = "") -> Response:
+    """Polled by the home page every 5 seconds while cards are being made. `shown` is what it shows now."""
+    with open_db(request) as db:
+        context = today_context(db)
+        if context["topics_in_progress"] and context["fingerprint"] == shown:
+            return unchanged()
+        context["is_update"] = True
+        return templates.TemplateResponse(request, "partials/today_progress_update.html", context)
 
 
 @router.post("/quiz/start")
@@ -105,3 +120,20 @@ def remove_card_during_quiz(request: Request, card_id: Annotated[int, Form()]) -
         if card is not None:
             remove_card(db, card)
         return render_current_card(request, db)
+
+
+def today_context(db: Session) -> dict:
+    """What the home page shows below the streak: the quiz button, and the topics cards are being made for."""
+    # The topics first. Cards that are done while this runs are then counted by the button, and the page still
+    # asks for an update. The other way round it could keep the old number for good.
+    topics = topics_in_progress(db)
+    button = quiz_button_context(db)
+    quiz = button["quiz"]
+    quiz_shown = (quiz.cards_done, quiz.total) if quiz else None
+    topics_shown = [(topic.id, topic.title) for topic in topics]
+    return {
+        **button,
+        "topics_in_progress": topics,
+        "fingerprint": fingerprint(button["cards_for_today"], quiz_shown, topics_shown),
+        "is_update": False,
+    }
