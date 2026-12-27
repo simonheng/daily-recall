@@ -17,9 +17,10 @@ twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
 - once for 2 to 4 multiple-choice and free-text cards,
 - once for one card of a special type, such as sort into groups. The special types take turns.
 
-Every card is checked before it is saved ([checks.py](../quiz/cards/checks.py)). It must be complete, and all its quotes must
-be in the notes. Some types have a rule of their own: a clue of "Who am I?" can't contain the answer. Cards that fail are
-dropped.
+Every card is checked before it is saved ([checks.py](../quiz/cards/checks.py)). It must be complete, and all its quotes
+must be in the notes. A quote has the words of the notes: models slip when they copy, and when one changed a word, the
+card gets the whole sentence from the notes instead ([texts.py](../quiz/notes/texts.py)). Some types have a rule of their
+own: a clue of "Who am I?" can't contain the answer. Cards that fail are dropped.
 
 After the last section, [comparisons.py](../quiz/generation/comparisons.py) looks for sections of your other topics that go
 well with the new notes. They become up to two questions that compare two topics.
@@ -106,7 +107,7 @@ stored in the database. The rest of the app asks that object, and does not need 
 
 | The app asks | For a sort card, the answer is |
 |---|---|
-| `content.quotes()` | One quote per statement. All of them must be in the notes |
+| `content.quotes()` | One quote per statement. All of them must be in the notes, and `content.with_quotes()` puts in the words of the notes |
 | `content.solution()` | Each group with its statements, in words |
 | `content.editable_texts()` | The names of the groups and the texts of the statements |
 | `content.first_step(card)` | What the question page needs before the first tap |
@@ -204,7 +205,7 @@ From a file to clean pieces of text, in `quiz/notes/`:
 |---|---|
 | [importers.py](../quiz/notes/importers.py), [pages_document.py](../quiz/notes/pages_document.py) | Get plain text out of `.md`, `.txt`, `.pdf` and `.pages` files |
 | [chunking.py](../quiz/notes/chunking.py) | Splits notes into sections of about 1,500 characters |
-| [texts.py](../quiz/notes/texts.py) | Compares texts: do two say the same, and is a quote really in the notes? |
+| [texts.py](../quiz/notes/texts.py) | Compares texts: do two say the same, is a quote really in the notes, and what may a card quote? |
 
 The question types, in `quiz/question_types/`:
 

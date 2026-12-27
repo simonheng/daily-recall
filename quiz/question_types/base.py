@@ -53,6 +53,19 @@ class QuestionType(BaseModel):
         Empty when the only one is `Card.source_quote`."""
         return []
 
+    def with_quotes(self, quotes: list[str]) -> Self:
+        """What is the content with other quotes, one for every one of `quotes()` in that order? Returns a
+        copy. A new card gets the words of the notes this way, when the model changed one."""
+        return self
+
+    def other_quotes(self) -> list[str]:
+        """Which quotes must be in a second topic's notes? Compare across topics: one."""
+        return []
+
+    def with_other_quotes(self, quotes: list[str]) -> Self:
+        """Like `with_quotes`, for `other_quotes()`."""
+        return self
+
     def solution(self) -> str | None:
         """What is the answer in words, for `Card.answer`? Sort into groups: each group with its statements.
         None when the card has an answer of its own."""

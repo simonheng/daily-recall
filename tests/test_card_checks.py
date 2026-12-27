@@ -1,5 +1,8 @@
 """Tests for quiz/cards/checks.py: which cards are kept, and why the others are not."""
 
+from collections.abc import Callable, Iterator
+from itertools import cycle
+
 import pytest
 
 from quiz.cards.checks import validate_generated_card
@@ -41,6 +44,87 @@ def test_comparison_needs_each_quote_in_its_own_topic(change, problem):
 
     assert check.card is None
     assert problem in check.problem
+
+
+# Long sentences, so that a quote with one wrong word is still close enough.
+LONG_NOTES = """Tiglath-Pileser III reformed the whole army of Assyria and its provinces in the year 745 BC.
+After him Sargon II took the rich city of Samaria and led very many of its people away.
+Then Sennacherib made the old city of Nineveh the new capital of his large empire.
+In the end the Medes and the Babylonians destroyed the strong walls of Nineveh in 612 BC."""
+LONG_OTHER_NOTES = "Rome gave very many of the conquered peoples its citizenship, and that made it last."
+
+# The types with quotes. The passage of spot the mistake must have the words of the notes, see below.
+QUOTING_KINDS = [kind for kind in Kind if kind != Kind.SPOT_MISTAKE]
+
+
+def with_other_quotes(value: object, quotes: Iterator[str], other_quote: str, field: str = "") -> object:
+    """The raw card with `quotes` in place of its own, one after the other."""
+    if isinstance(value, dict):
+        return {key: with_other_quotes(item, quotes, other_quote, key) for key, item in value.items()}
+    if isinstance(value, list):
+        return [with_other_quotes(item, quotes, other_quote, field) for item in value]
+    if field == "other_quote":
+        return other_quote
+    return next(quotes) if field in {"quote", "source_quote"} else value
+
+
+def quoting_card(kind: str, change: Callable[[str], str]) -> tuple[object, list[str], str]:
+    """A card of this kind that quotes the long notes, each quote changed. With the sentences it quotes."""
+    valid_cards = {
+        Kind.FREE_TEXT: free_text(),
+        Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
+        Kind.COMPARE_TOPICS: COMPARISON | {"kind": kind},
+    }
+    raw_card = valid_cards.get(kind) or special_card(kind)
+    sentences = LONG_NOTES.splitlines()
+    card = with_other_quotes(raw_card, map(change, cycle(sentences)), change(LONG_OTHER_NOTES))
+    content = card.get("content", {})
+    item_lists = [content[name] for name in ["events", "pairs", "statements", "clues"] if name in content]
+    items = item_lists[0] if item_lists else []
+    return card, sentences[: len(items) or 1], LONG_OTHER_NOTES
+
+
+@pytest.mark.parametrize("kind", QUOTING_KINDS)
+def test_a_card_gets_the_sentence_of_the_notes_for_a_quote_with_another_word(kind):
+    raw_card, sentences, other_sentence = quoting_card(kind, lambda text: text.replace(" of ", " in ", 1))
+
+    check = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES)
+
+    assert check.problem == ""
+    assert check.card.source_quote.splitlines() == sentences
+    content = load_content(Card(kind=kind, content=check.card.content))
+    assert content.quotes() in (sentences, [])
+    if kind == Kind.COMPARE_TOPICS:
+        assert content.other_quote == other_sentence
+
+
+@pytest.mark.parametrize("kind", QUOTING_KINDS)
+def test_a_quote_with_the_words_of_the_notes_is_stored_as_written(kind):
+    raw_card, sentences, other_sentence = quoting_card(kind, str.upper)
+
+    card = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES).card
+
+    assert card.source_quote.splitlines() == [sentence.upper() for sentence in sentences]
+    if kind == Kind.COMPARE_TOPICS:
+        assert card.content["other_quote"] == other_sentence.upper()
+
+
+@pytest.mark.parametrize(
+    "notes, passage, original_phrase",
+    [
+        ("The king’s city was Nineveh.", "The king's city was Nineveh.", "king's city"),
+        ("The poor got land.", "the poor got land.", "the poor"),
+        ("He said: reason rules, and reason judges.", "Reason rules, and reason judges.", "Reason"),
+    ],
+)
+def test_a_passage_with_a_mistake_stays_as_the_model_wrote_it(notes, passage, original_phrase):
+    content = {"passage": passage, "original_phrase": original_phrase, "wrong_phrase": "something else"}
+
+    check = validate_generated_card({"kind": Kind.SPOT_MISTAKE, "content": content}, notes)
+
+    assert check.problem == ""
+    assert check.card.content == content
+    assert check.card.source_quote == passage
 
 
 def test_item_kinds_get_answer_and_quote_from_their_content():

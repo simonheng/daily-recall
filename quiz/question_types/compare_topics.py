@@ -3,7 +3,6 @@
 from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.schemas import TEXT, object_with
 from quiz.models import Card
-from quiz.notes.texts import quote_is_in_section
 from quiz.question_types.base import CleanText, TypedQuestion
 from quiz.question_types.kinds import Kind
 
@@ -74,10 +73,11 @@ class CompareTopics(TypedQuestion):
     # From the second topic (`Card.other_source`). The first topic's quote is `Card.source_quote`.
     other_quote: CleanText
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
-        if not quote_is_in_section(self.other_quote, other_section):
-            return f"this quote is not in the other topic's notes: {self.other_quote}"
-        return ""
+    def other_quotes(self) -> list[str]:
+        return [self.other_quote]
+
+    def with_other_quotes(self, quotes: list[str]) -> "CompareTopics":
+        return CompareTopics(other_quote=quotes[0])
 
     def quotes_for_grading(self, card: Card) -> str:
         """The quotes of both topics, each with its title."""

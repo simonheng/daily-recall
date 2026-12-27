@@ -98,6 +98,13 @@ class SortGroups(PlacementQuestion):
     def quotes(self) -> list[str]:
         return [statement.quote for statement in self.statements]
 
+    def with_quotes(self, quotes: list[str]) -> "SortGroups":
+        statements = [
+            Statement(text=statement.text, group=statement.group, quote=quote)
+            for statement, quote in zip(self.statements, quotes, strict=True)
+        ]
+        return SortGroups(groups=self.groups, statements=statements)
+
     def solution(self) -> str:
         """One line per group: "Stoics: Virtue is the only good; Public life is a duty"."""
         lines = []

@@ -108,6 +108,10 @@ class WhoAmI(TypedQuestion):
     def quotes(self) -> list[str]:
         return [clue.quote for clue in self.clues]
 
+    def with_quotes(self, quotes: list[str]) -> "WhoAmI":
+        clues = [Clue(text=clue.text, quote=quote) for clue, quote in zip(self.clues, quotes, strict=True)]
+        return WhoAmI(clues=clues)
+
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
         return "a clue contains the answer" if self.reveals_answer(answer) else ""
 

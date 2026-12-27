@@ -68,7 +68,9 @@ def test_an_incomplete_placement_type_is_refused_with_every_missing_part():
     class Timeline(PlacementQuestion):
         label = "Timeline"
 
-    missing = "kind, choice_texts, editable_texts, place_texts, quotes, right_placements, with_texts"
+    missing = (
+        "kind, choice_texts, editable_texts, place_texts, quotes, right_placements, with_quotes, with_texts"
+    )
     with pytest.raises(TypeError, match=f"The question type Timeline has no {missing}."):
         require_complete(Timeline)
 

@@ -35,6 +35,9 @@ class PlacementQuestion(QuestionType):
         """One quote per place."""
 
     @abstractmethod
+    def with_quotes(self, quotes: list[str]) -> "PlacementQuestion": ...
+
+    @abstractmethod
     def editable_texts(self) -> dict[str, str]: ...
 
     @abstractmethod

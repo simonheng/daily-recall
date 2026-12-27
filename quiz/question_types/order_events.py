@@ -73,6 +73,12 @@ class OrderEvents(PlacementQuestion):
     def quotes(self) -> list[str]:
         return [event.quote for event in self.events]
 
+    def with_quotes(self, quotes: list[str]) -> "OrderEvents":
+        events = [
+            Event(text=event.text, quote=quote) for event, quote in zip(self.events, quotes, strict=True)
+        ]
+        return OrderEvents(events=events)
+
     def editable_texts(self) -> dict[str, str]:
         return {f"Event {number}": event.text for number, event in enumerate(self.events, start=1)}
 

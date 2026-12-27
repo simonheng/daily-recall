@@ -1,5 +1,8 @@
 """Is a new card complete, and are all its quotes really in the notes?
 
+A quote may differ a little from the notes, because models slip when they copy. A card still only shows the
+words of the notes: when the model changed one, it gets the whole sentence of the notes instead.
+
 A raw card is the JSON of one card, as the language model writes it or as scripts/import_cards.py reads it.
 `validate_generated_card` turns it into a `GeneratedCard`, or says why it can't be used. What the content of
 each question type must look like, and what else is checked for it alone, is in its file in
@@ -10,7 +13,7 @@ from dataclasses import dataclass
 
 from pydantic import ValidationError
 
-from quiz.notes.texts import quote_is_in_section
+from quiz.notes.texts import passage_quoted
 from quiz.question_types.base import QuestionType, first_problem
 from quiz.question_types.kinds import Kind
 from quiz.question_types.multiple_choice import MULTIPLE_CHOICE_COUNT
@@ -73,21 +76,32 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
     if kind == Kind.MULTIPLE_CHOICE:
         choices = _checked_choices(raw_card.get("choices"), answer)
 
-    for quote in quotes:
-        if not quote_is_in_section(quote, section):
-            raise InvalidCardError(f"this quote is not in the notes: {quote}")
+    passages = _passages_in(section, quotes, "the notes")
+    other_passages = _passages_in(other_section, content.other_quotes(), "the other topic's notes")
     problem = content.problem_in_new_card(answer, section, other_section)
     if problem:
         raise InvalidCardError(problem)
+    content = content.with_quotes(passages).with_other_quotes(other_passages)
 
     return GeneratedCard(
         kind=kind,
         question=question,
         answer=answer,
         choices=choices,
-        source_quote="\n".join(quotes),
+        source_quote="\n".join(passages),
         content=content.model_dump() or None,
     )
+
+
+def _passages_in(notes: str, quotes: list[str], name_of_notes: str) -> list[str]:
+    """What the card shows for each quote. All of them must be in the notes."""
+    passages = []
+    for quote in quotes:
+        passage = passage_quoted(quote, notes)
+        if passage is None:
+            raise InvalidCardError(f"this quote is not in {name_of_notes}: {quote}")
+        passages.append(passage)
+    return passages
 
 
 def _checked_content(question_type: type[QuestionType], raw_content: object) -> QuestionType:

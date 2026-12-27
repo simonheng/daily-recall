@@ -81,6 +81,13 @@ class MatchPairs(PlacementQuestion):
     def quotes(self) -> list[str]:
         return [pair.quote for pair in self.pairs]
 
+    def with_quotes(self, quotes: list[str]) -> "MatchPairs":
+        pairs = [
+            Pair(left=pair.left, right=pair.right, quote=quote)
+            for pair, quote in zip(self.pairs, quotes, strict=True)
+        ]
+        return MatchPairs(pairs=pairs)
+
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
         if any(contains_words(pair.right, pair.left) for pair in self.pairs):
             return "a match contains the item it belongs to"

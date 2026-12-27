@@ -17,7 +17,7 @@ Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
 | Mistakes in order / match / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
-| Grounding | Everything comes from the user's notes. Every item in a card has its own quote |
+| Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
 | LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
 
 ## The types
@@ -38,6 +38,10 @@ Kind names are the values of `Card.kind`.
 
 Rules for all types:
 
+- A quote has the words of the notes. A model may slip when it copies, such as a changed or dropped word. A quote that
+  is still close enough is accepted. When all its words are right, it is stored as the model wrote it. When a word
+  differs, the card gets the whole sentence, or sentences, of the notes instead, on one line. A quote that is not in the
+  notes drops the card.
 - After answering, the user sees the right answer and what the notes say. For types with several items, each item shows
   its own quote, and the ones the user got wrong stand out.
 - Every typed question has an **I don't know** button. It counts as a wrong answer and never calls the LLM.
@@ -180,6 +184,10 @@ class QuestionType(BaseModel):
 
     def quotes(self) -> list[str]                              # quotes that must be in the card's own notes
                                                                # empty when the only one is Card.source_quote
+    def with_quotes(self, quotes: list[str]) -> Self           # a copy with these, one for every one of quotes()
+    def other_quotes(self) -> list[str]                        # quotes that must be in a second topic's notes:
+                                                               # compare_topics
+    def with_other_quotes(self, quotes: list[str]) -> Self     # like with_quotes, for other_quotes()
     def solution(self) -> str | None                           # the readable solution for Card.answer, one line per
                                                                # item; None when the card has an answer of its own
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str
@@ -223,7 +231,6 @@ What is checked later, because it needs the notes or the answer, or only holds f
 | `who_am_i` | a clue contains the answer | the same |
 | `sort_groups` | a statement contains the name of a group | - |
 | `match_pairs` | a match contains the item it belongs to | - |
-| `compare_topics` | `other_quote` is not in the other topic's notes | - |
 
 In the edit form the user may write anything, except a clue with the answer. `WhoAmI.reveals_answer(answer)` says whether
 a clue's text has it; the quotes of the clues may. The answer is not part of the content, so both methods get it.
@@ -243,13 +250,13 @@ sort; a choice is the event, the match or the group put there. `placements[place
 - match: index of the pair -> index of the pair whose right side was chosen
 - sort: index of the statement -> index of the group
 
-A new type like these fills in the six abstract methods of `PlacementQuestion`; the rest is written once:
+A new type like these fills in the seven abstract methods of `PlacementQuestion`; the rest is written once:
 
 ```python
 NOT_PLACED = -1
 
 class PlacementQuestion(QuestionType):
-    # abstract: quotes() (one per place), editable_texts(), with_texts()
+    # abstract: quotes() (one per place), with_quotes(), editable_texts(), with_texts()
     def place_texts(self) -> list[str]                         # abstract
     def choice_texts(self) -> list[str]                        # abstract
     def right_placements(self) -> list[int]                    # abstract: per place, the index of the right choice
@@ -324,9 +331,14 @@ class GeneratedCard:                                           # kind, question,
 def validate_generated_card(raw_card, section, other_section="") -> CardCheck  # every kind
 ```
 
-- Every quote is checked against the notes, then the type is asked for its `problem_in_new_card`. One bad quote drops
-  the whole card. The passage of `spot_mistake` must be in the notes word for word, because any other difference would
-  be a second mistake.
+- Every quote is checked against the notes: `quotes()` or `source_quote` against the section, and `other_quotes()`
+  against the second topic's section. Then the type is asked for its `problem_in_new_card`. One bad quote drops the whole
+  card. The passage of `spot_mistake` must be in the notes word for word, because any other difference would be a second
+  mistake.
+- The card stores what `passage_quoted` gives for each quote, so never a word the model changed. It is the quote itself
+  when the words are those of the notes, also when the notes only break one at the end of a line. Otherwise it is the
+  whole sentences of the notes that the quote comes from. A sentence ends after `.`, `!` or `?`, at a blank line, and
+  before a list item or a heading.
 - A card that shows its own answer is dropped: a clue with the answer in it, a statement with the name of a group, or a
   match with the name of its own item.
 - The four options of `multiple_choice` are checked here, not by the type: they are not part of its content.
