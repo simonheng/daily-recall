@@ -1,7 +1,5 @@
 """The FastAPI application: database setup, static files and routes."""
 
-from pathlib import Path
-
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
@@ -10,10 +8,9 @@ from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation.job import mark_interrupted_sources_failed
 from quiz.llm.base import LLMProvider
 from quiz.web.current_question import NotTheCurrentCardError
+from quiz.web.helpers import STATIC_DIR
 from quiz.web.quiz_pages import show_current_card
 from quiz.web.routes import cards, puzzles, quiz, settings_page, topics, typed_answers
-
-STATIC_DIR = Path(__file__).parent / "static"
 
 
 def create_app(

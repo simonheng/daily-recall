@@ -25,6 +25,15 @@ from quiz.question_types.registry import KIND_LABELS
 from quiz.sessions import quiz_day_of
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
+STATIC_DIR = Path(__file__).parent / "static"
+
+
+def file_version(path: Path) -> str:
+    """A short name for what a file holds, to put in its address. After an update the address is then a new
+    one: under the old address a browser would go on using its old copy of the file.
+    """
+    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+
 
 templates = Jinja2Templates(directory=TEMPLATES_DIR)
 # A misspelled or forgotten name is an error, not an empty spot on the page.
@@ -35,6 +44,7 @@ templates.env.globals.update(
     NOT_PLACED=NOT_PLACED,
     SourceStatus=SourceStatus,
     UNFINISHED_STATUSES=UNFINISHED_STATUSES,
+    STYLE_VERSION=file_version(STATIC_DIR / "style.css"),
 )
 
 

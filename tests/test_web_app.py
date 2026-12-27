@@ -5,7 +5,7 @@ from jinja2 import UndefinedError
 
 from quiz.config import Settings
 from quiz.question_types.kinds import Kind
-from quiz.web.helpers import templates
+from quiz.web.helpers import STATIC_DIR, file_version, templates
 from tests.factories import make_example_card
 
 
@@ -37,6 +37,27 @@ def test_every_page_is_titled_with_the_name_of_the_app(client, web_db, url):
     assert re.search(r"<title>(.+ &middot; )?Daily Recall</title>", page)
     assert '<a class="brand" href="/">Daily Recall</a>' in page
     assert client.app.title == "Daily Recall"
+
+
+def test_the_style_sheet_is_linked_with_its_version(client):
+    """With the same address as before an update, a browser would go on with its old copy."""
+    style_sheet = STATIC_DIR / "style.css"
+
+    page = client.get("/").text
+    address = re.search(r'<link rel="stylesheet" href="([^"]+)"', page).group(1)
+
+    assert address == f"/static/style.css?v={file_version(style_sheet)}"
+    assert client.get(address).text == style_sheet.read_text()
+
+
+def test_another_content_gives_another_version(tmp_path):
+    file = tmp_path / "style.css"
+    file.write_text("body { color: black }")
+    old_version = file_version(file)
+
+    file.write_text("body { color: white }")
+
+    assert file_version(file) != old_version
 
 
 def test_a_name_that_does_not_exist_is_an_error_in_a_template():

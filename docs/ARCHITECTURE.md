@@ -268,7 +268,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/` |
-| [static/](../quiz/web/static/) | The style sheet, and a copy of HTMX so the app also works without internet |
+| [static/](../quiz/web/static/) | The style sheet, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests
 
