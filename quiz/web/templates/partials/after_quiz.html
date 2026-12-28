@@ -1,0 +1,6 @@
+{# What comes after today's quiz, on Today and at the end of the quiz: a button for more cards, or that there are
+   none. While cards are being made more may come, so then it does not say there are none. #}
+{% include "partials/quiz_button.html" %}
+{% if not quiz_action and not topics_in_progress %}
+  <p>There is nothing more to ask today.</p>
+{% endif %}

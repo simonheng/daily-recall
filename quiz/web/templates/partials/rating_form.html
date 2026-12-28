@@ -4,9 +4,12 @@
   <input type="hidden" name="answer_text" value="{{ answer_text }}">
   {% for rating, rating_label in rating_labels.items() %}
     <button class="button button-rating{% if rating == suggested_rating %} button-suggested{% endif %}"
-            type="submit" name="rating" value="{{ rating }}">{{ rating_label }}</button>
+            type="submit" name="rating" value="{{ rating }}">
+      <span>{{ rating_label }}</span>
+      <span class="rating-return">{{ return_times[rating] }}</span>
+    </button>
   {% endfor %}
 </form>
 {% if suggested_rating %}
-  <p class="hint">Suggested: {{ rating_labels[suggested_rating] }}. Tap another rating to override it.</p>
+  <p class="hint">Suggested: {{ rating_labels[suggested_rating] }}. Tap another one if you disagree.</p>
 {% endif %}

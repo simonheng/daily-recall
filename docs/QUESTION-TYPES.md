@@ -6,6 +6,34 @@ The app quizzes its user every day on their own notes. A language model (LLM) wr
 question, an answer and a quote from the notes, and comes back by spaced repetition according to its rating: Again, Hard,
 Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
 
+## Ratings and when a card comes back
+
+A rating answers "How well did you know it?". The code and the database keep the names and numbers of FSRS; the pages
+say this (`RATING_LABELS` in `quiz/web/quiz_pages.py`), and this document uses the names of the code:
+
+| In the code (`Rating`) | On the pages |
+|---|---|
+| Again (1) | Not at all |
+| Hard (2) | Partly |
+| Good (3) | Well |
+| Easy (4) | Perfectly |
+
+**The schedule is in whole days**, because there is one quiz a day. With the learning steps of minutes that FSRS has by
+default, Again, Hard and Good on a new card would all just mean "tomorrow". So the scheduler has no learning or
+relearning steps, and no fuzzing, which moves due times a little at random: the day shown for a rating is the day the
+card really comes back.
+
+- FSRS counts quiz days, not hours: it is given the same time of day for every quiz day. So a quiz a few minutes earlier
+  or later than the last one makes no difference. A card is due at noon of the quiz day it comes back.
+- After **Again** ("Not at all") a card always comes back the next quiz day, also when FSRS would wait longer, as it does
+  for a card that was known well for long. The rest of what FSRS remembers stays as it made it.
+- A card is due for the whole quiz day in which its due time falls. A card answered in the evening that comes back
+  "tomorrow" is also in a quiz early the next morning.
+- A card answered on the current quiz day is never asked again that day, also not in an extra round.
+- Each rating button says when the card would come back: "tomorrow", "in 2 days", from 14 days "in 2 weeks", from 60
+  days "in 2 months" and from 2 years "in 2 years", rounded to the nearest whole number. The days are quiz days.
+- For the types the app rates itself, the answer page says "This card comes back in 2 days." instead.
+
 ## Decisions
 
 | Topic | Decision |
@@ -418,11 +446,21 @@ long card was already answered on the same quiz day. A long card counts toward `
 ones first, then new ones), the last place is kept for it, so there is a long question every day for as long as there
 are any.
 
+A card reviewed before is due when its due time falls on the current quiz day or earlier, and it was not answered on
+that day yet (see "Ratings and when a card comes back"). Two functions say when a card comes back, in quiz days from
+today and at least 1:
+
+```python
+def days_until_return(card, rating, now) -> int                # if it got this rating now; saves nothing
+def quiz_days_until(due, now) -> int                           # for the due time a card has
+```
+
 ### `quiz/daily_quiz.py` (core)
 
 There is one quiz a day, a `DailyQuiz` row, and every device is in it. Its list of cards is fixed when it starts. After
-a finished quiz, a second one takes its place, and may ask cards again that are due. Cards that were removed or deleted
-meanwhile are skipped. These functions change rows but do not commit:
+a finished quiz, an extra round can take its place. It never has a card that was already answered on that quiz day, and
+no long card when one was answered. Cards that were removed or deleted meanwhile are skipped. These functions change
+rows but do not commit:
 
 ```python
 def todays_quiz(db, today) -> DailyQuiz | None

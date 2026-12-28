@@ -10,7 +10,8 @@ from sqlalchemy.orm import Session
 
 from quiz.models import Card, DailyQuiz
 from quiz.preferences import load_preferences
-from quiz.sessions import build_daily_session, mark_session_finished, quiz_day_of, record_review
+from quiz.quiz_days import quiz_day_of
+from quiz.sessions import build_daily_session, mark_session_finished, record_review
 
 
 def todays_quiz(db: Session, today: date) -> DailyQuiz | None:
@@ -19,7 +20,8 @@ def todays_quiz(db: Session, today: date) -> DailyQuiz | None:
 
 
 def start_quiz(db: Session, now: datetime) -> DailyQuiz | None:
-    """The quiz in progress, or else a new one. None when there are no cards to ask.
+    """The quiz in progress, or else a new one: today's first, or an extra round. None when there are no cards
+    to ask.
 
     Raises IntegrityError when another device saved today's first quiz at the same moment.
     """

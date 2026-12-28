@@ -322,7 +322,7 @@ def test_saving_below_an_answer_leaves_the_rating_to_do(client, web_db, saved_re
     assert tools.text.startswith("Your change is saved.")
     assert tools.labels == ["Edit card", "Remove card"]
     assert reload(web_db, card.id).question == "New question?"
-    assert "Done for today" in answer_page.tap("Good").text
+    assert "Today's quiz is done." in answer_page.tap("Well").text
     assert [review.answer_text for review in saved_reviews()] == ["My own words"]
 
 
@@ -331,7 +331,7 @@ def test_saving_below_a_rated_answer_does_not_go_to_the_next_card(client, web_db
     client.post("/quiz/start")
     placements = {"card_id": card.id, "placements": [0, 1, 2]}
     answer_page = QuizPage(client, client.post("/quiz/check", data=placements))
-    assert "Saved as Good." in answer_page.text
+    assert "This card comes back in 2 days." in answer_page.text
 
     form = answer_page.tap("Edit card")
     new_texts = {"question": "New question?", "texts": ["A", "1", "B", "2", "C", "3"]}

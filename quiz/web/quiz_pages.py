@@ -3,24 +3,53 @@
 How a route that answers a card starts is in quiz/web/current_question.py.
 """
 
+from datetime import datetime
+
 from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
 from quiz.daily_quiz import current_card, todays_quiz
-from quiz.library import topic_titles_of_card
+from quiz.library import topic_titles_of_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.registry import load_content
-from quiz.sessions import streak_summary
+from quiz.sessions import days_until_return, quiz_days_until, streak_summary
 from quiz.web.current_question import CurrentQuestion, NotTheCurrentCardError
-from quiz.web.helpers import current_quiz_day, htmx_redirect, open_db, templates
+from quiz.web.helpers import (
+    current_quiz_day,
+    htmx_redirect,
+    open_db,
+    quiz_button_context,
+    templates,
+    utc_now,
+)
 
+# The names of the ratings on the pages. They answer "How well did you know it?".
 RATING_LABELS = {
-    Rating.AGAIN: "Again",
-    Rating.HARD: "Hard",
-    Rating.GOOD: "Good",
-    Rating.EASY: "Easy",
+    Rating.AGAIN: "Not at all",
+    Rating.HARD: "Partly",
+    Rating.GOOD: "Well",
+    Rating.EASY: "Perfectly",
 }
+AVERAGE_DAYS_PER_MONTH = 365.25 / 12
+
+
+def when_it_comes_back(days: int) -> str:
+    """A number of days from today in words: "tomorrow", "in 3 days", "in 2 weeks"..."""
+    if days == 1:
+        return "tomorrow"
+    if days < 14:
+        return f"in {days} days"
+    if days < 60:
+        return f"in {round(days / 7)} weeks"
+    if days < 2 * 365:
+        return f"in {round(days / AVERAGE_DAYS_PER_MONTH)} months"
+    return f"in {round(days / 365.25)} years"
+
+
+def return_times(card: Card, now: datetime) -> dict[Rating, str]:
+    """For every rating, when the card would come back if it got that one now."""
+    return {rating: when_it_comes_back(days_until_return(card, rating, now)) for rating in Rating}
 
 
 def show_current_card(request: Request, _error: NotTheCurrentCardError) -> Response:
@@ -43,7 +72,12 @@ def render_current_card(request: Request, db: Session, page_template: str = "") 
         question = CurrentQuestion(request, db, quiz, card)
         return render_question(question, load_content(card).first_step(card), page_template)
 
-    context = {"streak": streak_summary(db, current_quiz_day())}
+    # The topics before the button, as on the home page (see today_context in routes/quiz.py).
+    context = {
+        "streak": streak_summary(db, current_quiz_day()),
+        "topics_in_progress": topics_in_progress(db),
+        **quiz_button_context(db),
+    }
     return render_quiz_part(request, "partials/quiz_done.html", context, page_template)
 
 
@@ -55,9 +89,10 @@ def render_question(question: CurrentQuestion, step: dict, page_template: str = 
     return render_quiz_part(question.request, "partials/quiz_question.html", context, page_template)
 
 
-def render_saved_answer(question: CurrentQuestion, rating: int, details: dict) -> Response:
+def render_saved_answer(question: CurrentQuestion, details: dict) -> Response:
     """The answer to a tap question. The app has checked and saved it, so only "Next" is left."""
-    context = answer_context(question.card) | details | {"saved_rating": RATING_LABELS[rating]}
+    days = quiz_days_until(question.card.due, utc_now())
+    context = answer_context(question.card) | details | {"saved_return_time": when_it_comes_back(days)}
     return render_quiz_part(question.request, "partials/quiz_answer.html", context)
 
 
@@ -78,9 +113,10 @@ def render_answer_to_rate(
         "suggested_rating": suggested_rating,
         "notice": notice,
         "rating_labels": RATING_LABELS,
+        "return_times": return_times(question.card, utc_now()),
         # Always empty here: after rating, the next card comes. The grade and the checked guess come with
         # `details`, when there are any.
-        "saved_rating": "",
+        "saved_return_time": "",
         "grade": None,
         "guess_is_right": None,
     }

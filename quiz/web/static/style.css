@@ -553,15 +553,25 @@ progress::-moz-progress-bar {
   gap: 0.5rem;
 }
 
+/* Two rows of two, so that the names are easy to read and tap on a phone. */
 .ratings {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 0.4rem;
 }
 
 .button-rating {
-  padding-left: 0.25rem;
-  padding-right: 0.25rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.3;
+}
+
+.rating-return {
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: normal;
 }
 
 .button-suggested {
@@ -802,4 +812,8 @@ progress::-moz-progress-bar {
 
 .card-done {
   text-align: center;
+}
+
+.card-done form {
+  margin-bottom: 0.75rem;
 }

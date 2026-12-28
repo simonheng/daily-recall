@@ -476,7 +476,7 @@ def test_when_done_a_quiz_in_progress_is_continued(client, web_db):
 
     update = ask_for_update(client, page)
 
-    assert "Continue today's quiz (1 of 1)" in visible_text(update.text)
+    assert "Continue the quiz (1 of 1)" in visible_text(update.text)
 
 
 def test_the_result_is_gone_at_the_next_visit(client, web_db):

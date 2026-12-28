@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
@@ -14,8 +14,11 @@ from quiz import daily_quiz
 from quiz.models import Card, DailyQuiz, NoteSource, Rating, SourceStatus, StudyDay
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
-from quiz.web import current_question, helpers
+from quiz.quiz_days import quiz_day_of
+from quiz.sessions import quiz_days_until, record_review
+from quiz.web import current_question, helpers, quiz_pages
 from quiz.web.helpers import TEMPLATES_DIR
+from quiz.web.quiz_pages import RATING_LABELS, when_it_comes_back
 from quiz.web.routes import quiz as quiz_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.progress_page import ask_for_update, update_urls, visible_text
@@ -251,19 +254,19 @@ def test_an_answer_without_a_started_session_goes_home(client, web_db, saved_rev
 
 
 def test_session_ends_after_its_cards_even_when_one_is_due_again(client, web_db, saved_reviews):
-    """A card rated Again is due again in minutes; it must not be asked again within the same session."""
+    """A card rated "Not at all" is not asked again within the same session."""
     add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
 
     page = start_quiz(client)
     assert "Card 1 of 2" in page.text
-    page = page.tap("I don't know").tap("Again")
+    page = page.tap("I don't know").tap("Not at all")
     assert "Card 2 of 2" in page.text
-    page = page.tap("I don't know").tap("Good")
+    page = page.tap("I don't know").tap("Well")
 
-    assert "Done for today" in page.text
+    assert "Today's quiz is done." in page.text
     assert len(saved_reviews()) == 2
     assert web_db.scalars(select(StudyDay)).one().cards_reviewed == 2
-    assert "Done for today" in client.get("/quiz").text
+    assert "Today's quiz is done." in client.get("/quiz").text
 
 
 def test_rating_must_be_one_to_four(client, web_db, saved_reviews):
@@ -282,10 +285,10 @@ def test_multiple_choice_right_answer_is_rated_good(client, web_db, saved_review
     page = start_quiz(client).tap("Our judgements")
 
     assert "✓ Right!" in page.text
-    assert "Saved as Good." in page.text
+    assert "This card comes back in 2 days." in page.text
     assert "our disturbance comes only from our own judgements" in page.text
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
-    assert "Done for today" in page.tap("Next").text
+    assert "Today's quiz is done." in page.tap("Next").text
 
 
 def test_multiple_choice_wrong_answer_is_rated_again(client, web_db, saved_reviews):
@@ -294,6 +297,7 @@ def test_multiple_choice_wrong_answer_is_rated_again(client, web_db, saved_revie
     page = start_quiz(client).tap("Bad luck")
 
     assert "✗ Not quite. You chose: Bad luck" in page.text
+    assert "This card comes back tomorrow." in page.text
     assert "Answer Our judgements" in page.text
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.AGAIN, "Bad luck")
@@ -448,7 +452,7 @@ def test_an_ignored_answer_still_counts_the_quiz_it_finishes(client, web_db):
 
     page = page.tap("Our judgements")
 
-    assert "Done for today" in page.text
+    assert "Today's quiz is done." in page.text
     assert web_db.scalars(select(StudyDay)).one().cards_reviewed == 1
 
 
@@ -481,7 +485,7 @@ def test_an_error_after_saving_also_undoes_the_progress_of_the_quiz(
         page.tap("Our judgements")
 
     assert saved_reviews() == []
-    assert "Continue today's quiz (1 of 2)" in client.get("/").text
+    assert "Continue the quiz (1 of 2)" in client.get("/").text
 
 
 def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db, saved_reviews, monkeypatch):
@@ -497,27 +501,121 @@ def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db,
     response = client.post("/quiz/choose", data={"card_id": card_id, "choice": "Our judgements"})
 
     assert response.status_code == 500
-    assert "Saved" not in response.text
+    assert "This card comes back" not in response.text
     assert saved_reviews() == []
     assert web_db.scalars(select(DailyQuiz)).one().cards_done == 0
 
 
 def test_home_offers_to_continue_a_started_quiz(client, web_db):
     add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
-    start_quiz(client).tap("I don't know").tap("Good")
+    start_quiz(client).tap("I don't know").tap("Well")
 
-    assert "Continue today's quiz (2 of 2)" in client.get("/").text
+    assert "Continue the quiz (2 of 2)" in client.get("/").text
 
 
-def test_home_offers_a_new_quiz_when_todays_is_done_and_other_cards_are_ready(client, web_db):
+# --- After today's quiz ----------------------------------------------------------------------------
+
+
+def finish_a_quiz_of_one_card(client, web_db) -> QuizPage:
+    """Returns the page at the end of the quiz."""
     add_cards(web_db, Kind.MULTIPLE_CHOICE)
-    start_quiz(client).tap("Our judgements").tap("Next")
+    return start_quiz(client).tap("Our judgements").tap("Next")
+
+
+def home_page(client) -> QuizPage:
+    return QuizPage(client, client.get("/"))
+
+
+@pytest.mark.parametrize(("cards_left", "label"), [(1, "Do 1 more card"), (12, "Do 10 more cards")])
+def test_after_the_quiz_home_offers_more_cards(client, web_db, cards_left, label):
+    finish_a_quiz_of_one_card(client, web_db)
+    add_cards(web_db, *[Kind.FREE_TEXT] * cards_left)
+
+    page = home_page(client)
+
+    assert "Today's quiz is done." in page.text
+    assert page.labels == [label]
+    assert page.find_button(label).attributes["class"] == "button"
+    assert "Start today's quiz" not in page.text
+    assert "nothing more" not in page.text
+
+
+def test_after_the_quiz_home_says_when_there_is_nothing_more(client, web_db):
+    finish_a_quiz_of_one_card(client, web_db)
+
+    page = home_page(client)
+
+    assert "Today's quiz is done. There is nothing more to ask today." in page.text
+    assert page.labels == []
+    assert "Nothing to review" not in page.text
+    assert "Add notes to a topic" not in page.text
+
+
+def test_an_extra_round_is_continued(client, web_db):
+    finish_a_quiz_of_one_card(client, web_db)
     add_cards(web_db, Kind.FREE_TEXT)
 
-    page = client.get("/").text
+    page = home_page(client).tap("Do 1 more card")
 
-    assert "Today's quiz is done. Some cards are ready for another look." in page
-    assert "Start today's quiz &middot; 1 card" in page
+    assert "Card 1 of 1" in page.text
+    assert "Continue the quiz (1 of 1)" in home_page(client).text
+
+
+def test_home_after_the_quiz_offers_the_cards_that_are_being_made(client, web_db):
+    finish_a_quiz_of_one_card(client, web_db)
+    source = make_cards_for(web_db, "Enchiridion")
+    page = client.get("/").text
+    assert "Today's quiz is done." in visible_text(page)
+    assert "nothing more" not in page
+
+    make_card(web_db, source)
+    web_db.commit()
+    update = ask_for_update(client, page).text
+
+    assert "Today's quiz is done. Do 1 more card" in visible_text(update)
+    assert "nothing more" not in update
+
+
+def test_home_after_the_quiz_says_nothing_more_when_no_cards_came_of_it(client, web_db):
+    finish_a_quiz_of_one_card(client, web_db)
+    source = make_cards_for(web_db, "Enchiridion")
+    page = client.get("/").text
+    source.status = SourceStatus.FAILED
+    web_db.commit()
+
+    update = ask_for_update(client, page).text
+
+    assert "Today's quiz is done. There is nothing more to ask today." in visible_text(update)
+    assert "Do " not in visible_text(update)
+
+
+def test_the_end_of_the_quiz_offers_more_cards(client, web_db):
+    add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
+    one_a_day = {"questions_per_day": "1", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"}
+    client.post("/settings", data=one_a_day)
+
+    page = start_quiz(client).tap("Our judgements").tap("Next")
+
+    assert "Today's quiz is done." in page.text
+    assert page.labels == ["Do 1 more card"]
+    assert page.find_button("Do 1 more card").attributes["class"] == "button"
+    assert "Card 1 of 1" in page.tap("Do 1 more card").text
+
+
+def test_the_end_of_the_quiz_says_when_there_is_nothing_more(client, web_db):
+    page = finish_a_quiz_of_one_card(client, web_db)
+
+    assert "There is nothing more to ask today." in page.text
+    assert page.labels == []
+
+
+def test_the_end_of_the_quiz_does_not_say_nothing_more_while_cards_are_made(client, web_db):
+    make_cards_for(web_db, "Enchiridion")
+
+    page = finish_a_quiz_of_one_card(client, web_db)
+
+    assert "Today's quiz is done." in page.text
+    assert "nothing more" not in page.text
 
 
 # --- Two devices, one quiz -------------------------------------------------------------------------
@@ -542,8 +640,8 @@ def test_a_quiz_finished_on_the_mac_is_not_asked_again_on_the_phone(phone, mac, 
 
     phone_page = phone_page.tap("Bad luck")
 
-    assert "Done for today" in phone_page.text
-    assert "Done for today" in phone.get("/quiz").text
+    assert "Today's quiz is done." in phone_page.text
+    assert "Today's quiz is done." in phone.get("/quiz").text
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD, Rating.GOOD]
 
 
@@ -563,7 +661,7 @@ def test_the_mac_shows_how_far_the_phone_is(phone, mac, web_db):
     add_cards(web_db, *[Kind.MULTIPLE_CHOICE] * 3)
     start_quiz(phone).tap("Our judgements")
 
-    assert "Continue today's quiz (2 of 3)" in mac.get("/").text
+    assert "Continue the quiz (2 of 3)" in mac.get("/").text
 
 
 def test_an_old_home_page_that_still_says_start_goes_on_with_the_quiz(phone, mac, web_db):
@@ -596,17 +694,14 @@ def test_two_devices_that_start_at_the_same_moment_get_one_quiz(phone, mac, web_
 
 
 def test_a_second_quiz_is_for_all_devices(phone, mac, web_db):
-    first_id, _second_id = add_cards(web_db, Kind.MULTIPLE_CHOICE, Kind.MULTIPLE_CHOICE)
-    start_quiz(phone).tap("Bad luck").tap("Next").tap("Our judgements")
-    # A card rated Again is due after a few minutes. Don't wait for that here.
-    web_db.expire_all()
-    web_db.get(Card, first_id).due = datetime.now(UTC)
-    web_db.commit()
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    start_quiz(phone).tap("Our judgements")
+    (new_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
 
     assert "Card 1 of 1" in start_quiz(mac).text
 
-    assert "Continue today's quiz (1 of 1)" in phone.get("/").text
-    assert f'name="card_id" value="{first_id}"' in phone.get("/quiz").text
+    assert "Continue the quiz (1 of 1)" in phone.get("/").text
+    assert f'name="card_id" value="{new_id}"' in phone.get("/quiz").text
 
 
 def test_a_change_of_settings_leaves_the_started_quiz_as_it_is_on_every_device(phone, mac, web_db):
@@ -637,9 +732,9 @@ def test_a_puzzle_half_done_on_the_phone_starts_again_on_the_mac(phone, mac, web
 
 @pytest.fixture
 def clock(monkeypatch) -> Clock:
-    """Midday, so that waiting a few minutes never makes it the next day. Works for multiple choice."""
+    """Midday, so that waiting a few minutes never makes it the next day."""
     clock = Clock(now=datetime(2026, 12, 23, 12, 0).astimezone(UTC))
-    for module in (helpers, current_question, quiz_routes):
+    for module in (helpers, current_question, quiz_routes, quiz_pages):
         monkeypatch.setattr(module, "utc_now", lambda: clock.now)
     return clock
 
@@ -652,7 +747,7 @@ def test_a_quiz_finished_after_midnight_counts_for_the_evening_it_began(client, 
     clock.now = datetime(2026, 12, 24, 0, 10).astimezone()
     page = page.tap("Our judgements").tap("Next")
 
-    assert "Done for today" in page.text
+    assert "Today's quiz is done." in page.text
     assert [review.card_id for review in saved_reviews()] == card_ids
     study_day = web_db.scalars(select(StudyDay)).one()
     assert (study_day.day, study_day.cards_reviewed) == (date(2026, 12, 23), 2)
@@ -664,7 +759,7 @@ def test_a_quiz_left_open_until_four_in_the_morning_is_over(client, web_db, cloc
     start_quiz(client)
 
     clock.now = datetime(2026, 12, 24, 3, 59).astimezone()
-    assert "Continue today's quiz" in client.get("/").text
+    assert "Continue the quiz" in client.get("/").text
     clock.now = datetime(2026, 12, 24, 4, 0).astimezone()
     assert "Start today's quiz" in client.get("/").text
 
@@ -675,26 +770,97 @@ def test_a_typed_question_rated_on_the_mac_can_not_be_rated_on_the_phone(
     add_cards(web_db, Kind.FREE_TEXT, Kind.MULTIPLE_CHOICE)
     phone_question = start_quiz(phone)
     phone_answer = phone_question.tap("I don't know")
-    start_quiz(mac).tap("I don't know").tap("Good")
+    start_quiz(mac).tap("I don't know").tap("Well")
 
-    assert "Card 2 of 2" in phone_answer.tap("Again").text
+    assert "Card 2 of 2" in phone_answer.tap("Not at all").text
     assert "Card 2 of 2" in phone_question.tap("Check my answer", answer_text="Too late").text
 
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
     assert fake_provider.calls == []
 
 
-def test_a_second_quiz_on_the_same_day_can_ask_a_card_again(client, web_db, saved_reviews):
+def test_a_second_quiz_does_not_ask_a_card_answered_today(client, web_db, saved_reviews):
     (card_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
     start_quiz(client).tap("Bad luck").tap("Next")
-    # A card rated Again is due after a few minutes. Don't wait for that here.
+    # As after an answer under the old schedule, which had a card back within minutes.
     web_db.expire_all()
     web_db.get(Card, card_id).due = datetime.now(UTC)
     web_db.commit()
 
-    page = start_quiz(client)
-    assert "Card 1 of 1" in page.text
-    page = page.tap("Our judgements")
+    response = client.post("/quiz/start", follow_redirects=False)
 
-    assert "Saved as Good." in page.text
-    assert [review.rating for review in saved_reviews()] == [Rating.AGAIN, Rating.GOOD]
+    assert response.headers["location"] == "/"
+    assert "There is nothing more to ask today." in client.get("/").text
+    assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]
+
+
+# --- When a card comes back -----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("days", "words"),
+    [
+        (1, "tomorrow"),
+        (2, "in 2 days"),
+        (13, "in 13 days"),
+        (14, "in 2 weeks"),
+        (17, "in 2 weeks"),
+        (18, "in 3 weeks"),
+        (59, "in 8 weeks"),
+        (60, "in 2 months"),
+        (76, "in 2 months"),
+        (77, "in 3 months"),
+        (729, "in 24 months"),
+        (730, "in 2 years"),
+        (913, "in 2 years"),
+        (914, "in 3 years"),
+    ],
+)
+def test_when_a_card_comes_back_is_said_in_days_weeks_months_or_years(days, words):
+    assert when_it_comes_back(days) == words
+
+
+def test_the_rating_buttons_say_how_well_and_when_the_card_comes_back(client, web_db, clock):
+    add_cards(web_db, Kind.FREE_TEXT)
+
+    page = start_quiz(client).tap("I don't know")
+
+    buttons = ["Not at all tomorrow", "Partly tomorrow", "Well in 2 days", "Perfectly in 8 days"]
+    assert page.labels == [*buttons, "Edit card", "Remove card"]
+    assert "How well did you know it?" in page.text
+    assert "Suggested: Not at all. Tap another one if you disagree." in page.text
+
+
+@pytest.mark.parametrize("name", RATING_LABELS.values())
+@pytest.mark.parametrize("was_reviewed_before", [False, True])
+def test_the_card_comes_back_when_its_button_said(client, web_db, clock, name, was_reviewed_before):
+    (card_id,) = add_cards(web_db, Kind.FREE_TEXT)
+    if was_reviewed_before:
+        a_little_later_in_the_day = clock.now - timedelta(days=30) + timedelta(minutes=10)
+        record_review(web_db, card_id, Rating.EASY, "", a_little_later_in_the_day)
+        web_db.commit()
+    page = start_quiz(client).tap("I don't know")
+    label = page.find_button(name).label
+
+    clock.now += timedelta(minutes=45)
+    page.tap(name)
+
+    web_db.expire_all()
+    stored_days = quiz_days_until(web_db.get(Card, card_id).due, clock.now)
+    assert label == f"{name} {when_it_comes_back(stored_days)}"
+
+
+def test_not_at_all_means_tomorrow_also_for_a_card_known_for_long(client, web_db, clock):
+    (card_id,) = add_cards(web_db, Kind.FREE_TEXT)
+    for days_ago in [200, 190, 150]:
+        record_review(web_db, card_id, Rating.EASY, "", clock.now - timedelta(days=days_ago))
+    web_db.get(Card, card_id).due = clock.now
+    web_db.commit()
+    page = start_quiz(client).tap("I don't know")
+    assert page.find_button("Not at all").label == "Not at all tomorrow"
+
+    page.tap("Not at all")
+
+    web_db.expire_all()
+    due = web_db.get(Card, card_id).due
+    assert quiz_day_of(due) == quiz_day_of(clock.now) + timedelta(days=1)

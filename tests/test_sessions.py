@@ -5,13 +5,14 @@ import pytest
 from quiz.models import Card, NoteSource, Rating, Review, StudyDay, Topic
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import LONG_KINDS
+from quiz.quiz_days import quiz_day_bounds_in_utc, quiz_day_of
 from quiz.scheduler import new_card_schedule
 from quiz.sessions import (
     StreakSummary,
     build_daily_session,
+    days_until_return,
     mark_session_finished,
-    quiz_day_bounds_in_utc,
-    quiz_day_of,
+    quiz_days_until,
     record_review,
     streak_summary,
 )
@@ -176,6 +177,102 @@ def test_answering_a_short_card_does_not_hold_back_a_long_one(db, source):
     assert build_daily_session(db, NOW) == [long_card]
 
 
+# --- build_daily_session: whole quiz days ----------------------------------------------------------
+
+
+def local_time(day: int, hour: int, minute: int = 0) -> datetime:
+    """A time on this computer's clock, in December 2026."""
+    return datetime(2026, 12, day, hour, minute).astimezone(UTC)
+
+
+def test_a_card_answered_in_the_evening_is_back_the_next_morning(db, source):
+    card_id = add_card(db, source)
+    record_review(db, card_id, Rating.AGAIN, "", local_time(23, 20))
+
+    assert build_daily_session(db, local_time(23, 23)) == []
+    assert build_daily_session(db, local_time(24, 8)) == [card_id]
+
+
+@pytest.mark.parametrize(
+    ("due", "now", "is_asked"),
+    [
+        (local_time(24, 4), local_time(24, 3, 59), False),
+        (local_time(24, 4), local_time(24, 4), True),
+        (local_time(25, 3, 59), local_time(24, 4), True),
+        (local_time(25, 4), local_time(25, 3, 59), False),
+    ],
+)
+def test_a_card_is_due_for_the_whole_quiz_day_of_its_due_time(db, source, due, now, is_asked):
+    card_id = add_card(db, source, review_count=1, due=due)
+
+    assert build_daily_session(db, now) == ([card_id] if is_asked else [])
+
+
+def test_a_card_answered_today_is_not_asked_again_even_when_its_time_has_passed(db, source):
+    card_id = add_card(db, source, review_count=1, due=NOW - timedelta(hours=1))
+    add_review(db, card_id, NOW - timedelta(hours=2))
+
+    assert build_daily_session(db, NOW) == []
+    assert build_daily_session(db, NOW + timedelta(days=1)) == [card_id]
+
+
+def test_a_card_answered_before_four_in_the_morning_can_be_asked_after_it(db, source):
+    card_id = add_card(db, source, review_count=1, due=NOW)
+    day_start, _ = quiz_day_bounds_in_utc(TODAY)
+    add_review(db, card_id, day_start - timedelta(seconds=1))
+
+    assert build_daily_session(db, NOW) == [card_id]
+
+
+@pytest.mark.parametrize("minutes_later_each_day", [-5, 0, 5])
+def test_a_card_is_asked_on_the_same_days_whatever_time_the_quiz_is(
+    db, source, time_zone, minutes_later_each_day
+):
+    """Two months in which the clocks change. Rated "Not at all" the first time and "Well" after that."""
+    card_id = add_card(db, source)
+    asked_on = []
+
+    for day in range(60):
+        noon = datetime(2027, 3, 10, 12, 0) + timedelta(days=day)
+        now = (noon + timedelta(minutes=minutes_later_each_day * day)).astimezone(UTC)
+        if build_daily_session(db, now) == [card_id]:
+            record_review(db, card_id, Rating.GOOD if asked_on else Rating.AGAIN, "", now)
+            asked_on.append(day)
+
+    assert asked_on == [0, 1, 3, 9, 26]
+
+
+# --- quiz_days_until and days_until_return --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("due", "days"),
+    [
+        # A card never comes back on the day it is answered.
+        (local_time(23, 23), 1),
+        (local_time(24, 4), 1),
+        (local_time(25, 3, 59), 1),
+        (local_time(25, 4), 2),
+    ],
+)
+def test_days_are_counted_in_quiz_days(due, days):
+    assert quiz_days_until(due, local_time(23, 12)) == days
+
+
+@pytest.mark.parametrize("rating", Rating)
+def test_days_until_return_is_what_a_review_will_store_and_saves_nothing(db, source, rating):
+    card_id = add_card(db, source)
+    card = db.get(Card, card_id)
+    before = (card.fsrs_state, card.due, card.review_count)
+
+    days = days_until_return(card, rating, NOW)
+
+    assert (card.fsrs_state, card.due, card.review_count) == before
+    assert db.query(Review).count() == 0
+    record_review(db, card_id, rating, "", NOW)
+    assert quiz_days_until(card.due, NOW) == days
+
+
 # --- record_review --------------------------------------------------------------------------------
 
 
@@ -197,9 +294,9 @@ def test_reviewed_new_card_is_no_longer_new(db, source):
     card_id = add_card(db, source)
     record_review(db, card_id, Rating.GOOD, "", NOW)
 
-    # Due again a few minutes later (FSRS learning step), now as a due card rather than a new one.
+    # Rated Good for the first time it comes back in two days, now as a due card rather than a new one.
     assert build_daily_session(db, NOW) == []
-    assert build_daily_session(db, NOW + timedelta(days=1)) == [card_id]
+    assert build_daily_session(db, NOW + timedelta(days=2)) == [card_id]
 
 
 def test_record_review_survives_a_reload_from_the_database(db, source):

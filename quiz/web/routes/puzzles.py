@@ -83,7 +83,7 @@ def check_puzzle(
         "is_retry": puzzle.attempt == RETRY_ATTEMPT,
         "items": solved_items(puzzle),
     }
-    return render_saved_answer(question, rating, details)
+    return render_saved_answer(question, details)
 
 
 @router.post("/quiz/spot")
@@ -114,7 +114,7 @@ def tap_word(
         "tapped_word": tapped_word,
         "passage_parts": content.passage_parts(),
     }
-    return render_saved_answer(question, rating, details)
+    return render_saved_answer(question, details)
 
 
 # --- Helpers --------------------------------------------------------------------------------------

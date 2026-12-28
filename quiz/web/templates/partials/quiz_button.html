@@ -1,12 +1,16 @@
-{# Start today's quiz, or go on with it. Nothing when there is nothing to quiz. #}
+{# Go on with the quiz, start today's, or start an extra round. Nothing when there is nothing to quiz. #}
 {% if quiz_action == "continue" %}
   <a class="button button-primary button-big" href="/quiz">
-    Continue today's quiz ({{ quiz.position }} of {{ quiz.total }})
+    Continue the quiz ({{ quiz.position }} of {{ quiz.total }})
   </a>
 {% elif quiz_action == "start" %}
   <form method="post" action="/quiz/start">
     <button class="button button-primary button-big" type="submit">
       Start today's quiz &middot; {{ cards_for_today }} card{{ "s" if cards_for_today != 1 }}
     </button>
+  </form>
+{% elif quiz_action == "more" %}
+  <form method="post" action="/quiz/start">
+    <button class="button" type="submit">Do {{ cards_for_today }} more card{{ "s" if cards_for_today != 1 }}</button>
   </form>
 {% endif %}

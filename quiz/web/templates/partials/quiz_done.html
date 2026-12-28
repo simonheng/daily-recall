@@ -1,6 +1,7 @@
 <article class="card card-done">
-  <h2>Done for today</h2>
+  <h2>Today's quiz is done.</h2>
   <p class="lead">You reviewed {{ streak.reviewed_today }} card{{ "s" if streak.reviewed_today != 1 }} today.</p>
   <p>Streak: <strong>{{ streak.current }} day{{ "s" if streak.current != 1 }}</strong> (best {{ streak.best }}).</p>
+  {% include "partials/after_quiz.html" %}
   <a class="button button-primary" href="/">Back to home</a>
 </article>

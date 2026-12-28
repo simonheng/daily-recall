@@ -1,12 +1,13 @@
 {# The quiz button on Today, or why there is none. #}
 <div id="today-quiz"{% if is_update %} hx-swap-oob="true"{% endif %}>
-  {# A new quiz although there was one today: that one is done. #}
-  {% if quiz and quiz_action == "start" %}
-    <p class="lead">Today's quiz is done. Some cards are ready for another look.</p>
-  {% endif %}
-  {% include "partials/quiz_button.html" %}
-  {% if not quiz_action and not topics_in_progress %}
-    <p class="lead">Nothing to review right now.</p>
-    <p><a href="/topics">Add notes to a topic</a> to get new cards.</p>
+  {% if quiz and quiz.is_finished %}
+    <p class="lead">Today's quiz is done.</p>
+    {% include "partials/after_quiz.html" %}
+  {% else %}
+    {% include "partials/quiz_button.html" %}
+    {% if not quiz_action and not topics_in_progress %}
+      <p class="lead">Nothing to review right now.</p>
+      <p><a href="/topics">Add notes to a topic</a> to get new cards.</p>
+    {% endif %}
   {% endif %}
 </div>

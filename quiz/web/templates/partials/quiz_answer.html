@@ -5,8 +5,8 @@
 
   {% include "answers/" ~ card.kind ~ ".html" %}
 
-  {% if saved_rating %}
-    <p class="hint">Saved as {{ saved_rating }}.</p>
+  {% if saved_return_time %}
+    <p class="hint">This card comes back {{ saved_return_time }}.</p>
     <button class="button button-primary button-big" hx-get="/quiz/current">Next</button>
   {% else %}
     {% include "partials/rating_form.html" %}

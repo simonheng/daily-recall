@@ -39,19 +39,26 @@ check, so a failed check loses that one card. If the app stops halfway, the note
 ### The daily quiz
 
 [sessions.py](../quiz/sessions.py) chooses the cards: the ones that are due first, then new ones. There is at most one long
-question a day (compare across topics or defend a view), and it comes last.
+question a day (compare across topics or defend a view), and it comes last. A card is due for the whole quiz day in which
+its due time falls, and a card already answered today is not chosen again.
 
 The chosen cards are saved as today's quiz ([daily_quiz.py](../quiz/daily_quiz.py)). All devices share it, so a quiz started
-on the phone goes on at the same card on a computer. The list stays the same until the quiz is done. Otherwise it would never
-end, because a card you got wrong is due again within minutes.
+on the phone goes on at the same card on a computer. The list stays the same until the quiz is done, also when new cards
+are made meanwhile. After it, you can do an extra round with other cards.
 
 Tap questions are checked by the app itself. A typed answer goes to the model ([grading.py](../quiz/llm/grading.py)), which
-suggests a rating: Again, Hard, Good or Easy. You decide. For "Who am I?" the number of clues you needed gives the
-suggestion.
+suggests a rating: how well you knew it, from "Not at all" through "Partly" and "Well" to "Perfectly". You decide. For
+"Who am I?" the number of clues you needed gives the suggestion. In the code these are Again, Hard, Good and Easy.
 
 With the rating, the answer is saved and the quiz moves on to the next card. [scheduler.py](../quiz/scheduler.py) works out
 when the card comes back, with the spaced repetition method FSRS. After the last card, the day counts for your streak. A
 day runs until 4 in the morning.
+
+The schedule is in whole days, because there is one quiz a day: a card that FSRS would show again after some minutes
+would only be seen the next day, and the ratings would seem to do the same. So the learning steps of minutes are off, and
+so is fuzzing, which moves due times a little at random. FSRS counts quiz days, not hours, so it does not matter at what
+time of day you do the quiz. A card you did not know at all comes back the next day. Every rating button says when the
+card would then come back.
 
 ## Architecture
 
@@ -145,7 +152,7 @@ Every route that answers a card gets the current question as a ready-made object
    a second device does no harm.
 3. The route runs. It gets the content of the card and works out what comes next.
 4. Everything the route changed is saved, or undone when it failed.
-5. The page is sent. Because saving comes first, "Saved" on the page is always true.
+5. The page is sent. Because saving comes first, "This card comes back in 2 days." on the page is always true.
 
 ### Language model
 
@@ -211,7 +218,8 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | File | What it does |
 |---|---|
 | [models.py](../quiz/models.py) | The database tables |
-| [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package |
+| [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
+| [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards, saves reviews, counts the streak |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and removing cards |

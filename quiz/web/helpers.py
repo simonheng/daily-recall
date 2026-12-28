@@ -23,7 +23,7 @@ from quiz.models import SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
 from quiz.question_types.registry import KIND_LABELS
-from quiz.sessions import quiz_day_of
+from quiz.quiz_days import quiz_day_of
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
@@ -104,17 +104,20 @@ def current_quiz_day() -> date:
 def quiz_button_context(db: Session) -> dict:
     """What partials/quiz_button.html needs.
 
-    `quiz_action` is what the button does: "continue" today's quiz, "start" a new one, or "" when there is
-    nothing to quiz and so no button.
+    `quiz_action` is what the button does: "continue" the quiz in progress, "start" today's first one, "more"
+    for an extra round after it, or "" when there is nothing to quiz and so no button. `cards_for_today` is
+    how many cards a quiz started now would have.
     """
     quiz = todays_quiz(db, current_quiz_day())
     cards_for_today = len(choose_card_ids(db, utc_now()))
     if quiz is not None and not quiz.is_finished:
         quiz_action = "continue"
-    elif cards_for_today > 0:
+    elif cards_for_today == 0:
+        quiz_action = ""
+    elif quiz is None:
         quiz_action = "start"
     else:
-        quiz_action = ""
+        quiz_action = "more"
     return {"quiz": quiz, "cards_for_today": cards_for_today, "quiz_action": quiz_action}
 
 

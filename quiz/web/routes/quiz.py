@@ -59,7 +59,7 @@ def today_progress(request: Request, shown: str = "") -> Response:
 
 @router.post("/quiz/start")
 def start_todays_quiz(request: Request) -> Response:
-    """Start today's quiz, or go on with the one in progress."""
+    """Start today's quiz or an extra round, or go on with the quiz in progress."""
     try:
         with open_db(request) as db:
             quiz = start_quiz(db, utc_now())
@@ -97,7 +97,7 @@ def choose_option(question: OpenedQuestion, choice: Annotated[str, Form()]) -> R
     rating = Rating.GOOD if is_correct else Rating.AGAIN
     question.save(rating, choice)
     details = {"chosen_option": choice, "is_correct": is_correct}
-    return render_saved_answer(question, rating, details)
+    return render_saved_answer(question, details)
 
 
 @router.post("/quiz/rate")

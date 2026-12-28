@@ -167,7 +167,7 @@ def test_the_app_goes_on_where_it_was(old_database):
 
     home = client.get("/").text
     assert re.search(r'stat-number">2</span>\s*<span class="stat-label">day streak', home)
-    assert "Continue today's quiz (2 of 3)" in home
+    assert "Continue the quiz (2 of 3)" in home
 
     question = client.get("/quiz").text
     assert "Card 2 of 3" in question

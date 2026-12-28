@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from quiz.daily_quiz import answer_current_card, current_card, start_quiz, todays_quiz
 from quiz.models import Card, NoteSource, Rating, Review, StudyDay
-from quiz.sessions import quiz_day_of
+from quiz.question_types.kinds import Kind
+from quiz.quiz_days import quiz_day_of
 from tests.factories import make_card, make_source, make_topic
 
 # Midday on this computer's clock, so that a few minutes or hours earlier is the same day in every time zone.
@@ -53,17 +54,30 @@ def test_starting_again_goes_on_with_the_same_quiz_also_when_there_are_new_cards
     assert current_card(db, quiz_again) == second
 
 
-def test_after_a_finished_quiz_a_second_one_takes_its_place_and_may_ask_a_due_card_again(db, source):
+def test_after_a_finished_quiz_a_second_one_takes_its_place_without_the_cards_answered_today(db, source):
     (first,) = add_cards(db, source, 1)
     answer(db, start_quiz(db, NOW), rating=Rating.AGAIN)
+    # As after an answer under the old schedule, which had a card back within minutes.
+    first.due = NOW
     new_cards = add_cards(db, source, 2)
 
-    # A card rated Again is due again within minutes.
     second_quiz = start_quiz(db, NOW + timedelta(minutes=15))
 
-    assert second_quiz.card_ids == [first.id, *(card.id for card in new_cards)]
+    assert second_quiz.card_ids == [card.id for card in new_cards]
     assert (second_quiz.position, second_quiz.is_finished) == (1, False)
     assert todays_quiz(db, TODAY) == second_quiz
+
+
+def test_a_second_quiz_has_no_long_card_when_one_was_answered_today(db, source):
+    make_card(db, source)
+    make_card(db, source, Kind.DEFEND_VIEW)
+    quiz = start_quiz(db, NOW)
+    answer(db, quiz)
+    answer(db, quiz)
+    make_card(db, source, Kind.DEFEND_VIEW)
+    new_short = make_card(db, source)
+
+    assert start_quiz(db, NOW + timedelta(minutes=5)).card_ids == [new_short.id]
 
 
 def test_the_next_quiz_day_has_a_quiz_of_its_own(db, source):

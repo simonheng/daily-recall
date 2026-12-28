@@ -1,7 +1,8 @@
 """Shared test fixtures: an in-memory database per test, and a web app with a fake LLM."""
 
 import os
-from collections.abc import Callable
+import time
+from collections.abc import Callable, Iterator
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,6 +19,16 @@ from quiz.models import Base, Review
 # database, so tests never touch data/. quiz.web.app is therefore imported only inside the web_app fixture,
 # after these lines have run.
 os.environ["DATABASE_URL"] = "sqlite://"
+
+
+@pytest.fixture(params=["UTC", "Europe/Amsterdam", "Pacific/Auckland", "Pacific/Kiritimati", "Etc/GMT+12"])
+def time_zone(request, monkeypatch) -> Iterator[str]:
+    """Run the test with the computer's clock in this time zone. Make local times inside the test."""
+    monkeypatch.setenv("TZ", request.param)
+    time.tzset()
+    yield request.param
+    monkeypatch.undo()
+    time.tzset()
 
 
 @pytest.fixture

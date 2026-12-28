@@ -7,6 +7,7 @@ from quiz.config import Settings
 from quiz.llm.base import LLMError
 from quiz.models import Card, Rating
 from quiz.question_types.kinds import Kind
+from quiz.web.quiz_pages import RATING_LABELS
 from tests.factories import CONTENT_EXAMPLES, make_card, make_example_card, make_source, make_topic
 from tests.quiz_page import QuizPage, start_quiz
 
@@ -30,7 +31,8 @@ def start_with(client, web_db):
 def suggested_rating(page: QuizPage) -> str | None:
     for button in page.buttons:
         if "button-suggested" in button.attributes.get("class", ""):
-            return button.label
+            # The label also says when the card would come back.
+            return RATING_LABELS[int(button.attributes["value"])]
     return None
 
 
@@ -40,9 +42,9 @@ def suggested_rating(page: QuizPage) -> str | None:
 @pytest.mark.parametrize(
     ("verdict", "shown_verdict", "suggestion"),
     [
-        ("correct", "✓ Correct", "Good"),
-        ("partial", "~ Partly right", "Hard"),
-        ("wrong", "✗ Not quite", "Again"),
+        ("correct", "✓ Correct", "Well"),
+        ("partial", "~ Partly right", "Partly"),
+        ("wrong", "✗ Not quite", "Not at all"),
     ],
 )
 def test_free_text_is_graded_and_the_rating_suggested(
@@ -61,8 +63,8 @@ def test_free_text_is_graded_and_the_rating_suggested(
     assert f"Suggested: {suggestion}." in page.text
     assert saved_reviews() == []
 
-    page = page.tap("Easy")  # overrides the suggestion
-    assert "Done for today" in page.text
+    page = page.tap("Perfectly")  # overrides the suggestion
+    assert "Today's quiz is done." in page.text
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.EASY, "Judgements")
 
@@ -78,7 +80,7 @@ def test_free_text_falls_back_to_self_rating_when_the_llm_fails(start_with, save
     assert "Answer From our own judgements." in page.text
     assert suggested_rating(page) is None
 
-    page.tap("Good")
+    page.tap("Well")
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
 
 
@@ -89,9 +91,9 @@ def test_i_dont_know_never_asks_the_llm(start_with, saved_reviews, fake_provider
     assert fake_provider.calls == []
     assert "Your answer Half an idea" in page.text
     assert "Answer From our own judgements." in page.text
-    assert suggested_rating(page) == "Again"
+    assert suggested_rating(page) == "Not at all"
 
-    page.tap("Again")
+    page.tap("Not at all")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.AGAIN, "Half an idea")
 
@@ -119,9 +121,9 @@ def test_compare_names_both_topics_and_grades_with_both_quotes(start_with, saved
     assert "✓ Correct" in page.text
     assert "our disturbance comes only from our own judgements From your notes on Meditations" in page.text
     assert "the just man is happy even on the rack From your notes on The Republic" in page.text
-    assert suggested_rating(page) == "Good"
+    assert suggested_rating(page) == "Well"
 
-    page.tap("Good")
+    page.tap("Well")
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
 
 
@@ -150,9 +152,9 @@ def test_who_am_i_right_on_the_first_clue_is_easy(start_with, saved_reviews, fak
     assert fake_provider.calls == []  # the same name, so nobody has to be asked
     assert "✓ Right, with 1 of 3 clues!" in page.text
     assert "Answer Marcus Aurelius" in page.text
-    assert suggested_rating(page) == "Easy"
+    assert suggested_rating(page) == "Perfectly"
 
-    page.tap("Good")
+    page.tap("Well")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.GOOD, "marcus aurelius!")
 
@@ -170,7 +172,7 @@ def test_who_am_i_a_wrong_guess_gives_the_next_clue(start_with, saved_reviews, f
 
     page = page.tap("Guess", guess="Emperor Marcus")
     assert "✓ Right, with 2 of 3 clues!" in page.text
-    assert suggested_rating(page) == "Good"
+    assert suggested_rating(page) == "Well"
 
 
 def test_who_am_i_right_on_the_last_clue_is_hard(start_with):
@@ -180,7 +182,7 @@ def test_who_am_i_right_on_the_last_clue_is_hard(start_with):
 
     page = page.tap("Guess", guess="Marcus Aurelius")
 
-    assert suggested_rating(page) == "Hard"
+    assert suggested_rating(page) == "Partly"
 
 
 def test_who_am_i_a_wrong_guess_on_the_last_clue_ends_the_card(start_with, saved_reviews, fake_provider):
@@ -192,9 +194,9 @@ def test_who_am_i_a_wrong_guess_on_the_last_clue_ends_the_card(start_with, saved
     assert "✗ Not quite." in page.text
     assert "Your guess Nero" in page.text
     assert "Answer Marcus Aurelius" in page.text
-    assert suggested_rating(page) == "Again"
+    assert suggested_rating(page) == "Not at all"
 
-    page.tap("Again")
+    page.tap("Not at all")
     assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]
 
 
@@ -229,9 +231,9 @@ def test_who_am_i_i_dont_know_on_every_clue(start_with, saved_reviews, fake_prov
     assert fake_provider.calls == []
     assert "Your guess Nero?" in page.text
     assert "Answer Marcus Aurelius" in page.text
-    assert suggested_rating(page) == "Again"
+    assert suggested_rating(page) == "Not at all"
 
-    page.tap("Again")
+    page.tap("Not at all")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.AGAIN, "Nero?")
 
@@ -319,9 +321,9 @@ def test_defend_view_in_two_rounds(start_with, saved_reviews, fake_provider):
         assert said in page.text
     assert "~ Partly right" in page.text
     assert "You could say more about judgement." in page.text
-    assert suggested_rating(page) == "Hard"
+    assert suggested_rating(page) == "Partly"
 
-    page.tap("Hard")
+    page.tap("Partly")
     (review,) = saved_reviews()
     assert review.rating == Rating.HARD
     assert review.answer_text == f"My case: {ARGUMENT}\n\nObjection: {OBJECTION}\n\nMy reply: {REPLY}"
@@ -338,7 +340,7 @@ def test_defend_view_llm_fails_in_round_one(start_with, saved_reviews, fake_prov
     assert "Answer From our own judgements." in page.text
     assert suggested_rating(page) is None
 
-    page.tap("Good")
+    page.tap("Well")
     assert saved_reviews()[0].answer_text == f"My case: {ARGUMENT}"
 
 
@@ -361,7 +363,7 @@ def test_defend_view_i_dont_know_in_round_one(start_with, fake_provider):
     assert fake_provider.calls == []
     assert "Your case" not in page.text
     assert "Answer From our own judgements." in page.text
-    assert suggested_rating(page) == "Again"
+    assert suggested_rating(page) == "Not at all"
 
 
 def test_defend_view_i_dont_know_in_round_two(start_with, fake_provider):
@@ -373,7 +375,7 @@ def test_defend_view_i_dont_know_in_round_two(start_with, fake_provider):
     assert len(fake_provider.calls) == 1
     for said in ["Only my own judgement can hurt me.", OBJECTION, "Well..."]:
         assert said in page.text
-    assert suggested_rating(page) == "Again"
+    assert suggested_rating(page) == "Not at all"
 
 
 def test_defend_view_blank_texts_are_asked_for_again(start_with, fake_provider):
@@ -489,7 +491,7 @@ def test_a_card_that_was_already_rated_is_ignored(
 
     page = old_page.tap(button, **typed_fields)
 
-    assert "Done for today" in page.text
+    assert "Today's quiz is done." in page.text
     assert len(saved_reviews()) == 1
     assert fake_provider.calls == []
 
@@ -497,11 +499,11 @@ def test_a_card_that_was_already_rated_is_ignored(
 def test_an_old_reply_is_ignored(client, web_db, start_with, saved_reviews, fake_provider):
     fake_provider.queue({"objection": OBJECTION})
     old_page = start_with(Kind.DEFEND_VIEW).tap("Make my case", argument=ARGUMENT)
-    old_page.tap("I don't know", reply="").tap("Again")
+    old_page.tap("I don't know", reply="").tap("Not at all")
 
     page = old_page.tap("Send my reply", reply=REPLY)
 
-    assert "Done for today" in page.text
+    assert "Today's quiz is done." in page.text
     assert len(saved_reviews()) == 1
     assert len(fake_provider.calls) == 1
 
@@ -509,7 +511,7 @@ def test_an_old_reply_is_ignored(client, web_db, start_with, saved_reviews, fake
 def test_rating_twice_saves_one_review(start_with, saved_reviews):
     answer_page = start_with(Kind.FREE_TEXT).tap("I don't know")
 
-    answer_page.tap("Again")
-    answer_page.tap("Good")
+    answer_page.tap("Not at all")
+    answer_page.tap("Well")
 
     assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]

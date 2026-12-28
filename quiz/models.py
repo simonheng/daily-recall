@@ -127,7 +127,7 @@ class Review(Base):
 
 
 class StudyDay(Base):
-    """A quiz day (see quiz/sessions.py) on which the daily session was finished. Streaks count these."""
+    """A quiz day (see quiz/quiz_days.py) on which the daily session was finished. Streaks count these."""
 
     __tablename__ = "study_days"
 
@@ -141,9 +141,9 @@ class DailyQuiz(Base):
     __tablename__ = "daily_quizzes"
 
     day: Mapped[date] = mapped_column(Date, primary_key=True)
-    # In the order they are asked. The list is fixed when the quiz starts, because a card rated Again is due
-    # again within minutes: asking for the next due card after every answer would never end. A card can be
-    # removed or deleted meanwhile; it is skipped then. SQLAlchemy does not notice a change inside the list.
+    # In the order they are asked. The list is fixed when the quiz starts, so cards made or due meanwhile do
+    # not make it longer. A card can be removed or deleted meanwhile; it is skipped then. SQLAlchemy does not
+    # notice a change inside the list.
     card_ids: Mapped[list[int]] = mapped_column(JSON)
     # How many cards are behind us: answered, or skipped.
     cards_done: Mapped[int] = mapped_column(Integer, default=0)

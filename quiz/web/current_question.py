@@ -81,5 +81,5 @@ def open_question(request: Request, card_id: Annotated[int, Form()]) -> Iterator
 
 # The type a route gives its parameter. It tells FastAPI: get this from open_question().
 # scope="function" is what makes step 4 come before step 5. Without it FastAPI sends the page first and saves
-# afterwards, and the user would see "Saved" also when saving fails.
+# afterwards, and the user would read "This card comes back in 2 days." also when saving fails.
 OpenedQuestion = Annotated[CurrentQuestion, Depends(open_question, scope="function")]

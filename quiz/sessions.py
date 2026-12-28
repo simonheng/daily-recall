@@ -3,23 +3,24 @@
 These functions add and change rows but do not commit; the caller owns the transaction
 (see quiz.db.session_scope).
 
-Times are timezone-aware UTC. A quiz day runs from 4 in the morning to 4 in the morning (DAY_STARTS_AT), so a
-quiz that goes on after midnight still counts for the evening it began. `today` is the current quiz day,
-passed in by the caller. The time zone is that of the computer the app runs on; in Docker, what TZ says.
+Times are timezone-aware UTC. `today` is the current quiz day (see quiz/quiz_days.py), passed in by the
+caller.
+
+The schedule is in whole quiz days: a card is due for the whole quiz day in which its due time falls, so a
+card answered in the evening that comes back the next day is also in a quiz early that morning.
 """
 
 from collections.abc import Collection
 from dataclasses import dataclass
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 
 from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
 from quiz.models import Card, Review, StudyDay
 from quiz.question_types.registry import LONG_KINDS
-from quiz.scheduler import apply_rating, as_utc
-
-DAY_STARTS_AT = time(hour=4)
+from quiz.quiz_days import as_utc, quiz_day_bounds_in_utc, quiz_day_of
+from quiz.scheduler import apply_rating
 
 
 @dataclass
@@ -32,7 +33,7 @@ class StreakSummary:
 def build_daily_session(
     db: Session, now: datetime, size: int = 10, switched_off_kinds: Collection[str] = ()
 ) -> list[int]:
-    """Card ids for today's quiz: due reviews first (oldest due first), then new cards; `size` at most.
+    """Card ids for a quiz started now: due reviews first (oldest due first), then new cards; `size` at most.
 
     Cards of the kinds switched off on the settings page are left out. They keep their schedule, so they come
     back when the kind is switched on again.
@@ -53,10 +54,23 @@ def build_daily_session(
 
 
 def find_due_cards(db: Session, now: datetime) -> list[Row]:
-    """Id and kind of the cards reviewed before whose next review time has come, oldest due first."""
+    """Id and kind of the cards reviewed before that are due on the current quiz day, oldest due first.
+
+    A card already answered on this quiz day is left out, whatever its due time says: cards rated under the
+    old schedule are due after minutes.
+    """
+    day_start, day_end = quiz_day_bounds_in_utc(quiz_day_of(now))
+    answered_today = select(Review.card_id).where(
+        Review.reviewed_at >= day_start, Review.reviewed_at < day_end
+    )
     query = (
         select(Card.id, Card.kind)
-        .where(Card.suspended.is_(False), Card.review_count > 0, Card.due <= as_utc(now))
+        .where(
+            Card.suspended.is_(False),
+            Card.review_count > 0,
+            Card.due < day_end,
+            Card.id.not_in(answered_today),
+        )
         .order_by(Card.due, Card.id)
     )
     return list(db.execute(query))
@@ -93,6 +107,19 @@ def record_review(db: Session, card_id: int, rating: int, answer_text: str, now:
     card.review_count += 1
     db.add(Review(card_id=card.id, rating=rating, answer_text=answer_text, reviewed_at=as_utc(now)))
     db.flush()
+
+
+def days_until_return(card: Card, rating: int, now: datetime) -> int:
+    """In how many quiz days the card would come back if it got this rating now. Saves nothing."""
+    _state, due = apply_rating(card.fsrs_state, rating, now)
+    return quiz_days_until(due, now)
+
+
+def quiz_days_until(due: datetime, now: datetime) -> int:
+    """How many quiz days from now a card with this due time comes back. At least 1: a card answered today is
+    not asked again today.
+    """
+    return max(1, (quiz_day_of(due) - quiz_day_of(now)).days)
 
 
 def mark_session_finished(db: Session, today: date) -> None:
@@ -142,22 +169,3 @@ def count_reviews_on(db: Session, quiz_day: date) -> int:
     day_start, day_end = quiz_day_bounds_in_utc(quiz_day)
     query = select(func.count(Review.id)).where(Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
     return db.scalar(query) or 0
-
-
-def quiz_day_of(moment: datetime) -> date:
-    """The quiz day at the given moment. Before 4 in the morning that is still the day before."""
-    local_moment = as_utc(moment).astimezone()
-    if local_moment.time() < DAY_STARTS_AT:
-        return local_moment.date() - timedelta(days=1)
-    return local_moment.date()
-
-
-def quiz_day_bounds_in_utc(quiz_day: date) -> tuple[datetime, datetime]:
-    """Start and end of a quiz day, as UTC times.
-
-    Converted to UTC because SQLite stores times without their offset, and we store everything in UTC.
-    """
-    # astimezone() on a naive datetime treats it as local time in this computer's time zone.
-    local_start = datetime.combine(quiz_day, DAY_STARTS_AT).astimezone()
-    local_end = datetime.combine(quiz_day + timedelta(days=1), DAY_STARTS_AT).astimezone()
-    return local_start.astimezone(UTC), local_end.astimezone(UTC)

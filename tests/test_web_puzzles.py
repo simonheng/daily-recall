@@ -51,7 +51,7 @@ def test_order_right_the_first_time(start_with, saved_reviews):
 
     page = page.tap("Check")
     assert "✓ Right the first time!" in page.text
-    assert "Saved as Good." in page.text
+    assert "This card comes back in 2 days." in page.text
     for event in CONTENT_EXAMPLES[Kind.ORDER_EVENTS]["events"]:
         assert event["quote"] in page.text
     (review,) = saved_reviews()
@@ -93,7 +93,7 @@ def test_order_right_on_the_retry(start_with, saved_reviews):
     page = place_events(page, EVENTS[1], EVENTS[2]).tap("Check")
 
     assert "✓ Right on the second try" in page.text
-    assert "Saved as Hard." in page.text
+    assert "This card comes back tomorrow." in page.text
     assert [review.rating for review in saved_reviews()] == [Rating.HARD]
 
 
@@ -102,7 +102,7 @@ def test_order_wrong_on_the_retry(start_with, saved_reviews):
     page = place_events(page, EVENTS[2], EVENTS[1]).tap("Check")
 
     assert "✗ Not quite" in page.text
-    assert "Saved as Again." in page.text
+    assert "This card comes back tomorrow." in page.text
     assert f"2. {EVENTS[1]} ✗ You chose: {EVENTS[2]}" in page.text
     assert f"1. {EVENTS[0]} ✓ Right" in page.text
     assert page.html.count("solved-item-wrong") == 2
