@@ -13,7 +13,7 @@ MAX_OUTPUT_TOKENS = 4096
 class AnthropicProvider:
     def __init__(self, api_key: str, model: str, client: anthropic.Anthropic | None = None):
         if client is None and not api_key:
-            raise LLMError("ANTHROPIC_API_KEY is not set in .env.")
+            raise LLMError("ANTHROPIC_API_KEY is not set.")
         self.model = model
         self.client = client or anthropic.Anthropic(api_key=api_key)
 
@@ -33,10 +33,12 @@ class AnthropicProvider:
                 tool_choice={"type": "tool", "name": ANSWER_TOOL_NAME},
             )
         except anthropic.AuthenticationError as error:
-            raise LLMError("Claude did not accept the API key. Check ANTHROPIC_API_KEY in .env.") from error
+            raise LLMError(
+                "Claude did not accept the API key. Check the setting ANTHROPIC_API_KEY."
+            ) from error
         except anthropic.NotFoundError as error:
             raise LLMError(
-                f"Claude does not know the model {self.model}. Check ANTHROPIC_MODEL in .env."
+                f"Claude does not know the model {self.model}. Check the setting ANTHROPIC_MODEL."
             ) from error
         except anthropic.APIConnectionError as error:
             raise LLMError("Could not reach the Claude API. Is this computer online?") from error

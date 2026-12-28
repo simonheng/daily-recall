@@ -39,6 +39,15 @@ def test_the_menu_leads_to_a_page_with_the_standard_settings(client):
     assert "Your settings are saved" not in page
 
 
+def test_the_page_says_where_the_llm_is_chosen_without_naming_a_file(client):
+    """The app is installed in different ways, and not every one of them has these files."""
+    page = client.get("/settings").text
+
+    assert "This is chosen where the app is installed, not on this page." in page
+    for file_name in [".env", "docs/", ".md"]:
+        assert file_name not in page
+
+
 def test_saved_settings_are_shown_again(client):
     chosen_kinds = [kind for kind in ALL_KINDS if kind != Kind.DEFEND_VIEW]
     response = client.post(

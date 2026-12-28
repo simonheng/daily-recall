@@ -147,7 +147,7 @@ def test_fails_when_the_provider_cannot_be_created(session_factory):
     source_id = add_source(session_factory)
 
     def provider_without_key():
-        raise LLMError("ANTHROPIC_API_KEY is not set in .env.")
+        raise LLMError("ANTHROPIC_API_KEY is not set.")
 
     run_generation(session_factory, provider_without_key, source_id)
 
@@ -490,7 +490,7 @@ def test_new_notes_do_not_fail_because_the_old_job_got_no_provider(session_facto
 
     def replace_notes_and_fail():
         replace_notes(session_factory, source_id)
-        raise LLMError("ANTHROPIC_API_KEY is not set in .env.")
+        raise LLMError("ANTHROPIC_API_KEY is not set.")
 
     run_generation(session_factory, replace_notes_and_fail, source_id)
 

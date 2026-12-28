@@ -315,8 +315,14 @@ def claude_error(error_class: type[anthropic.APIStatusError], status: int) -> an
             anthropic.APIConnectionError(request=CLAUDE_REQUEST),
             "Could not reach the Claude API.*this computer",
         ),
-        (claude_error(anthropic.AuthenticationError, 401), "ANTHROPIC_API_KEY"),
-        (claude_error(anthropic.NotFoundError, 404), "ANTHROPIC_MODEL"),
+        (
+            claude_error(anthropic.AuthenticationError, 401),
+            r"^Claude did not accept the API key\. Check the setting ANTHROPIC_API_KEY\.$",
+        ),
+        (
+            claude_error(anthropic.NotFoundError, 404),
+            r"^Claude does not know the model \S+\. Check the setting ANTHROPIC_MODEL\.$",
+        ),
         (claude_error(anthropic.RateLimitError, 429), "The Claude API call failed: details"),
     ],
 )
@@ -328,7 +334,7 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
 
 
 def test_anthropic_without_api_key_raises_llm_error():
-    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
+    with pytest.raises(LLMError, match=r"^ANTHROPIC_API_KEY is not set\.$"):
         AnthropicProvider(api_key="", model="claude-haiku-5-5")
 
 
