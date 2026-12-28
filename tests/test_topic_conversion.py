@@ -114,6 +114,12 @@ def add_color_scheme(rows: Rows) -> None:
         preferences["color_scheme"] = "violet"
 
 
+def add_feedback(rows: Rows) -> None:
+    """Answers saved before the LLM's feedback was kept get an empty one."""
+    for review in rows["reviews"]:
+        review["feedback"] = ""
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -136,6 +142,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
 
     expected = converted(before)
     add_color_scheme(expected)
+    add_feedback(expected)
     assert read_rows(old_database) == expected
 
 
@@ -154,6 +161,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
             card["kind"] = "free_text"
     expected.setdefault("preferences", [])
     add_color_scheme(expected)
+    add_feedback(expected)
     expected["daily_quizzes"] = []
     assert read_rows(database_file) == expected
 
@@ -299,6 +307,7 @@ def test_a_failure_between_the_statements_changes_nothing(
 
     expected = converted(before)
     add_color_scheme(expected)
+    add_feedback(expected)
     assert read_rows(old_database) == expected
 
 

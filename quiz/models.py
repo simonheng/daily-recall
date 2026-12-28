@@ -121,6 +121,9 @@ class Review(Base):
     rating: Mapped[int] = mapped_column(Integer)
     # What the user typed or chose. Can be empty.
     answer_text: Mapped[str] = mapped_column(Text, default="")
+    # What the LLM said about a typed answer. Empty for tap questions, and for answers from before this was
+    # saved.
+    feedback: Mapped[str] = mapped_column(Text, default="", server_default="")
     reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     card: Mapped[Card] = relationship(back_populates="reviews")

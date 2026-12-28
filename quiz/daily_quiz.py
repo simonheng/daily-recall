@@ -66,9 +66,11 @@ def current_card(db: Session, quiz: DailyQuiz) -> Card | None:
     return None
 
 
-def answer_current_card(db: Session, quiz: DailyQuiz, rating: int, answer_text: str, now: datetime) -> None:
+def answer_current_card(
+    db: Session, quiz: DailyQuiz, rating: int, answer_text: str, now: datetime, feedback: str = ""
+) -> None:
     """Save the review of the current card and move on."""
-    record_review(db, quiz.current_card_id, rating, answer_text, now)
+    record_review(db, quiz.current_card_id, rating, answer_text, now, feedback)
     go_to_next_card(db, quiz)
 
 

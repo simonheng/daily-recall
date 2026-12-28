@@ -28,6 +28,8 @@ class StreakSummary:
     current: int
     best: int
     reviewed_today: int
+    # The last day of the best streak. None without a streak, and while the best one is still going on.
+    best_ended_on: date | None = None
 
 
 def build_daily_session(
@@ -97,7 +99,9 @@ def long_card_answered_on(db: Session, quiz_day: date) -> bool:
     return db.scalar(query) is not None
 
 
-def record_review(db: Session, card_id: int, rating: int, answer_text: str, now: datetime) -> None:
+def record_review(
+    db: Session, card_id: int, rating: int, answer_text: str, now: datetime, feedback: str = ""
+) -> None:
     """Reschedule the card according to the rating and save the review."""
     card = db.get(Card, card_id)
     if card is None:
@@ -105,7 +109,14 @@ def record_review(db: Session, card_id: int, rating: int, answer_text: str, now:
 
     card.fsrs_state, card.due = apply_rating(card.fsrs_state, rating, now)
     card.review_count += 1
-    db.add(Review(card_id=card.id, rating=rating, answer_text=answer_text, reviewed_at=as_utc(now)))
+    review = Review(
+        card_id=card.id,
+        rating=rating,
+        answer_text=answer_text,
+        feedback=feedback,
+        reviewed_at=as_utc(now),
+    )
+    db.add(review)
     db.flush()
 
 
@@ -129,10 +140,15 @@ def mark_session_finished(db: Session, today: date) -> None:
 def streak_summary(db: Session, today: date) -> StreakSummary:
     """Current streak, best streak ever, and how many cards were reviewed today."""
     study_days = set(db.scalars(select(StudyDay.day)))
+    current = current_streak(study_days, today)
+    best, best_last_day = best_streak(study_days)
+    # A streak as long as the best one counts as the best one, also when an older one was just as long.
+    is_best_going_on = current == best
     return StreakSummary(
-        current=current_streak(study_days, today),
-        best=longest_streak(study_days),
+        current=current,
+        best=best,
         reviewed_today=count_reviews_on(db, today),
+        best_ended_on=None if is_best_going_on else best_last_day,
     )
 
 
@@ -146,17 +162,19 @@ def current_streak(study_days: set[date], today: date) -> int:
     return streak
 
 
-def longest_streak(study_days: set[date]) -> int:
-    longest = 0
-    for day in study_days:
-        is_first_day_of_a_run = day - timedelta(days=1) not in study_days
-        if not is_first_day_of_a_run:
-            continue
-        run_length = 0
-        while day + timedelta(days=run_length) in study_days:
-            run_length += 1
-        longest = max(longest, run_length)
-    return longest
+def best_streak(study_days: set[date]) -> tuple[int, date | None]:
+    """Length and last day of the longest run of study days. Of two equally long runs, the later one.
+    (0, None) without any study day.
+    """
+    best_length, best_last_day = 0, None
+    run_length, previous_day = 0, None
+    for day in sorted(study_days):
+        follows_previous = day - timedelta(days=1) == previous_day
+        run_length = run_length + 1 if follows_previous else 1
+        if run_length >= best_length:
+            best_length, best_last_day = run_length, day
+        previous_day = day
+    return best_length, best_last_day
 
 
 def count_reviews_on(db: Session, quiz_day: date) -> int:

@@ -12,6 +12,7 @@ Every answer page goes on with "Next": after a tap question it asks for the next
 typed one it sends the rating.
 """
 
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
@@ -24,13 +25,14 @@ from quiz.library import remove_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.multiple_choice import MultipleChoice
-from quiz.sessions import streak_summary
+from quiz.sessions import StreakSummary, streak_summary
 from quiz.web.current_question import OpenedQuestion, refuse
 from quiz.web.helpers import (
     current_quiz_day,
     fingerprint,
     open_db,
     quiz_button_context,
+    short_date,
     templates,
     unchanged,
     utc_now,
@@ -42,8 +44,10 @@ router = APIRouter()
 
 @router.get("/")
 def home(request: Request) -> Response:
+    today = current_quiz_day()
     with open_db(request) as db:
-        context = {"streak": streak_summary(db, current_quiz_day()), **today_context(db)}
+        streak = streak_summary(db, today)
+        context = {"streak": streak, "best_note": best_streak_note(streak, today), **today_context(db)}
         return templates.TemplateResponse(request, "home.html", context)
 
 
@@ -106,12 +110,13 @@ def rate_card(
     question: OpenedQuestion,
     rating: Annotated[Rating | None, Form()] = None,
     answer_text: Annotated[str, Form()] = "",
+    feedback: Annotated[str, Form()] = "",
 ) -> Response:
     """Save the user's rating of a typed question and show the next card."""
     question.must_be(TypedQuestion)
     if rating is None:
         return ask_for_rating(question.request)
-    question.save(rating, answer_text)
+    question.save(rating, answer_text, feedback)
     return render_current_card(question.request, question.db)
 
 
@@ -123,6 +128,15 @@ def remove_card_during_quiz(request: Request, card_id: Annotated[int, Form()]) -
         if card is not None:
             remove_card(db, card)
         return render_current_card(request, db)
+
+
+def best_streak_note(streak: StreakSummary, today: date) -> str:
+    """What the tile of the best streak says about when it was. "" without a streak."""
+    if streak.best == 0:
+        return ""
+    if streak.best_ended_on is None:
+        return "current"
+    return f"ended {short_date(streak.best_ended_on, today)}"
 
 
 def today_context(db: Session) -> dict:

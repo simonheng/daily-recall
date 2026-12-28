@@ -530,3 +530,60 @@ def test_rating_twice_saves_one_review(start_with, saved_reviews):
     answer_page.rate("Well")
 
     assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]
+
+
+# --- The feedback is saved for the history ---------------------------------------------------------
+
+
+@pytest.mark.parametrize("kind", [Kind.FREE_TEXT, Kind.COMPARE_TOPICS])
+def test_the_feedback_on_a_graded_answer_is_saved(start_with, saved_reviews, fake_provider, kind):
+    page = start_with(kind)
+    fake_provider.queue({"verdict": "partial", "feedback": 'You said "half" of it.\nThe rest is missing.'})
+
+    page.tap("Check my answer", answer_text="Half").rate("Partly")
+
+    (review,) = saved_reviews()
+    assert review.feedback == 'You said "half" of it.\nThe rest is missing.'
+
+
+def test_the_feedback_on_a_debate_is_saved(start_with, saved_reviews, fake_provider):
+    page = start_with(Kind.DEFEND_VIEW)
+    fake_provider.queue({"objection": "And pain?"})
+    fake_provider.queue({"verdict": "correct", "feedback": "A strong reply."})
+
+    answer_page = page.tap("Make my case", argument="Harm is a judgement.").tap(
+        "Send my reply", reply="Pain is not harm."
+    )
+    answer_page.rate("Well")
+
+    (review,) = saved_reviews()
+    assert review.feedback == "A strong reply."
+
+
+def test_the_feedback_is_kept_when_next_was_tapped_without_a_rating(start_with, saved_reviews, fake_provider):
+    page = start_with(Kind.FREE_TEXT)
+    fake_provider.queue({"verdict": "partial", "feedback": "Almost."})
+    answer_page = page.tap("Check my answer", answer_text="Half")
+    for radio in answer_page.radios:
+        radio.is_checked = False
+
+    answer_page.tap("Next")
+    answer_page.rate("Partly")
+
+    (review,) = saved_reviews()
+    assert review.feedback == "Almost."
+
+
+def test_no_feedback_is_saved_when_the_llm_fails(start_with, saved_reviews, fake_provider):
+    page = start_with(Kind.FREE_TEXT)
+    fake_provider.queue(LLM_FAILURE)
+
+    page.tap("Check my answer", answer_text="Judgements").rate("Well")
+
+    assert [review.feedback for review in saved_reviews()] == [""]
+
+
+def test_no_feedback_is_saved_after_i_dont_know(start_with, saved_reviews):
+    start_with(Kind.FREE_TEXT).tap("I don't know", answer_text="").rate("Not at all")
+
+    assert [(review.answer_text, review.feedback) for review in saved_reviews()] == [("", "")]

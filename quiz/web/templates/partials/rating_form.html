@@ -1,6 +1,7 @@
 <form hx-post="/quiz/rate">
   <input type="hidden" name="card_id" value="{{ card.id }}">
   <input type="hidden" name="answer_text" value="{{ answer_text }}">
+  <input type="hidden" name="feedback" value="{{ grade.feedback if grade else "" }}">
   <fieldset class="rating-field">
     <legend class="label">How well did you know it?</legend>
     <div class="ratings">

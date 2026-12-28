@@ -5,6 +5,6 @@
     <button class="button button-small" hx-get="/topics/{{ topic.id }}/edit"
             hx-target="#topic-header" hx-swap="outerHTML">Edit topic</button>
     <button class="button button-small button-danger" hx-post="/topics/{{ topic.id }}/delete"
-            hx-confirm="Delete &quot;{{ topic.title }}&quot; with all its notes and cards? This can't be undone.">Delete topic</button>
+            hx-confirm="Delete &quot;{{ topic.title }}&quot; with all its notes and cards? Your answers to those cards also leave the history. This can't be undone.">Delete topic</button>
   </div>
 </div>

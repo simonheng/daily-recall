@@ -120,7 +120,16 @@ chosen on the settings page, so no route has to. A new scheme is a block there a
 HTMX replaces.
 
 A half-finished puzzle, the clues seen so far or a debate exist only in the open page, in hidden form fields that go along
-with every tap. The database holds finished answers only. On another device, such a question starts from its beginning.
+with every tap. So do a typed answer and the model's feedback on it, until you tap "Next". The database holds finished
+answers only. On another device, such a question starts from its beginning.
+
+### History
+
+`/history` lists the quiz days with answers, and `/history/2026-12-27` shows the answers of one day. Both only read
+([history.py](../quiz/history.py)). They are made from the saved reviews, so their count for today is the number on the
+home page. A removed card is only hidden from quizzes, so its answers stay. Deleting a topic or notes, or "Regenerate
+cards", deletes the cards and with them their answers. What a typed answer got as feedback from the model is saved with
+the review.
 
 ### Question types
 
@@ -187,7 +196,7 @@ The model is never simply believed. Its cards are checked, and its grades are su
 | `Topic` | What notes are about, such as a book, an article or a course |
 | `NoteSource` | One paste or uploaded file, with its text and how far making cards is |
 | `Card` | One question, with its schedule |
-| `Review` | One answer, with its rating |
+| `Review` | One answer, with its rating and, for a typed answer, the model's feedback |
 | `StudyDay` | A day on which the quiz was finished |
 | `DailyQuiz` | The quiz of one day: its cards and how many are done |
 | `Preferences` | The settings: questions a day, question types and colour scheme. There is one row at most |
@@ -235,6 +244,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards, saves reviews, counts the streak |
+| [history.py](../quiz/history.py) | The answers of every quiz day, to look back at |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and removing cards |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
@@ -299,10 +309,10 @@ From notes to saved cards, in `quiz/generation/`:
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the model |
-| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type) |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
-| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/` |
+| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history shows with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests

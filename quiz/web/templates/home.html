@@ -9,11 +9,12 @@
   <div class="stat">
     <span class="stat-number">{{ streak.best }}</span>
     <span class="stat-label">best streak</span>
+    {% if best_note %}<span class="stat-label">{{ best_note }}</span>{% endif %}
   </div>
-  <div class="stat">
+  <a class="stat stat-link" href="/history">
     <span class="stat-number">{{ streak.reviewed_today }}</span>
     <span class="stat-label">reviewed today</span>
-  </div>
+  </a>
 </section>
 
 {% include "partials/today_quiz.html" %}

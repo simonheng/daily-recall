@@ -352,6 +352,36 @@ def test_best_streak_is_the_longest_run_ever(db):
     assert summary.best == 4
 
 
+def test_without_a_finished_day_the_best_streak_has_no_end(db):
+    summary = streak_summary(db, TODAY)
+
+    assert (summary.best, summary.best_ended_on) == (0, None)
+
+
+@pytest.mark.parametrize(
+    "days_ago",
+    [(0, 1), (0, 1, 10, 11), (1, 2), (1, 2, 10, 11)],
+    ids=["the only one", "equals an older one", "today not done yet", "today not done, equals an older one"],
+)
+def test_the_best_streak_has_no_end_while_it_goes_on(db, days_ago):
+    mark_days(db, *days_ago)
+
+    summary = streak_summary(db, TODAY)
+
+    assert (summary.best, summary.best_ended_on) == (2, None)
+
+
+@pytest.mark.parametrize(
+    ("days_ago", "ended_days_ago"),
+    [((10, 11, 12, 0), 10), ((2, 3), 2), ((5, 6, 10, 11), 5), ((0, 5, 6, 10, 11), 5)],
+    ids=["a new one is shorter", "a day was missed", "the later of two", "the later of two, with a new one"],
+)
+def test_a_best_streak_that_is_over_ended_on_its_last_day(db, days_ago, ended_days_ago):
+    mark_days(db, *days_ago)
+
+    assert streak_summary(db, TODAY).best_ended_on == TODAY - timedelta(days=ended_days_ago)
+
+
 def test_reviewed_today_counts_reviews_in_the_quiz_day(db, source):
     card_id = add_card(db, source)
     day_start, day_end = quiz_day_bounds_in_utc(TODAY)

@@ -70,7 +70,8 @@ def test_review_history_and_study_days_are_kept(first_version_engine):
     init_db(first_version_engine)
 
     after = all_rows(first_version_engine)
-    assert after["reviews"] == before["reviews"]
+    # Reviews from before the feedback was saved get an empty one.
+    assert after["reviews"] == [(*review, "") for review in before["reviews"]]
     assert after["study_days"] == before["study_days"]
     with make_session_factory(first_version_engine)() as db:
         assert [review.rating for review in db.get(Card, 1).reviews] == [1, 3]
@@ -123,6 +124,38 @@ def test_settings_from_before_the_colour_schemes_are_kept_and_get_violet(empty_e
         preferences = load_preferences(db)
         assert (preferences.questions_per_day, preferences.switched_off_kinds) == (7, [Kind.DEFEND_VIEW])
         assert preferences.color_scheme == "violet"
+
+
+def test_reviews_from_before_the_feedback_are_kept_however_often_the_app_starts(empty_engine):
+    reviews = [
+        (number, 1, 1 + number % 4, f"Answer {number}", f"2026-12-{number:02} 08:00:00.000000")
+        for number in range(1, 25)
+    ]
+    reviews_table = next(sql for sql in BEFORE_TOPICS_TABLES if "CREATE TABLE reviews" in sql)
+    with empty_engine.begin() as connection:
+        connection.execute(text(reviews_table))
+        for review in reviews:
+            connection.execute(text(f"INSERT INTO reviews VALUES {review}"))
+
+    init_db(empty_engine)
+    init_db(empty_engine)
+
+    assert all_rows(empty_engine)["reviews"] == [(*review, "") for review in reviews]
+
+
+def test_an_older_version_of_the_app_can_still_save_answers(first_version_engine):
+    init_db(first_version_engine)
+
+    with first_version_engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO reviews (card_id, rating, answer_text, reviewed_at) "
+                "VALUES (1, 3, 'Ashur', '2026-12-06 08:00:00.000000')"
+            )
+        )
+
+    with make_session_factory(first_version_engine)() as db:
+        assert db.get(Card, 1).reviews[-1].feedback == ""
 
 
 def test_updated_database_can_store_and_delete_a_comparison(first_version_engine):

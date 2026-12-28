@@ -9,7 +9,7 @@ from quiz.web.helpers import STATIC_DIR, file_version, templates
 from tests.factories import make_example_card
 
 
-@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/settings"])
+@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/history", "/settings"])
 def test_pages_load_nothing_from_the_internet(client, web_db, url):
     """At home the app must also work when the internet is down."""
     make_example_card(web_db, Kind.FREE_TEXT)
@@ -26,7 +26,7 @@ def test_pages_load_nothing_from_the_internet(client, web_db, url):
         assert client.get(file).status_code == 200
 
 
-@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/settings"])
+@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/history", "/settings"])
 def test_every_page_is_titled_with_the_name_of_the_app(client, web_db, url):
     make_example_card(web_db, Kind.FREE_TEXT)
     web_db.commit()
@@ -39,7 +39,7 @@ def test_every_page_is_titled_with_the_name_of_the_app(client, web_db, url):
     assert client.app.title == "Daily Recall"
 
 
-@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/settings"])
+@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/history", "/settings"])
 def test_every_page_has_the_chosen_colour_scheme(client, web_db, url):
     make_example_card(web_db, Kind.FREE_TEXT)
     web_db.commit()

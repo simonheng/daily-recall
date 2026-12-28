@@ -1,3 +1,4 @@
+import html
 import re
 from datetime import date
 
@@ -54,6 +55,24 @@ def test_the_topic_page_speaks_of_topics(client, web_db):
     assert "Delete topic" in page
     assert page.count("with comparisons to other topics") == 2
     assert "Author (optional)" in client.get(f"/topics/{topic.id}/edit").text
+
+
+def test_every_question_before_deleting_cards_says_that_their_answers_leave_the_history(client, web_db):
+    topic = make_topic(web_db)
+    make_source(web_db, topic)
+    web_db.commit()
+
+    page = client.get(f"/topics/{topic.id}").text
+
+    questions = [html.unescape(question) for question in re.findall(r'hx-confirm="([^"]*)"', page)]
+    assert questions == [
+        'Delete "Meditations" with all its notes and cards? '
+        "Your answers to those cards also leave the history. This can't be undone.",
+        "Delete the cards of these notes, with comparisons to other topics, and make new ones? "
+        "Your answers to those cards also leave the history.",
+        "Delete these notes and all their cards, with comparisons to other topics? "
+        "Your answers to those cards also leave the history.",
+    ]
 
 
 def test_the_old_books_address_is_gone(client):

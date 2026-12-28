@@ -210,10 +210,12 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
 - `Card.answer`: for the four item types (order, match, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage.
+- `Review.answer_text`: what the user answered, as the history shows it, without a template of the type.
+- `Review.feedback`: what the LLM said about a typed answer; otherwise empty.
 
 `quiz/migrations.py`, called by `init_db()`, brings an existing database up to date. First, before missing tables are
 created, a database that still says "book" is converted to "topic" (`compare_books` becomes `compare_topics`, also in the
-switched off types). Then the two missing columns are added and `flashcard` cards become `free_text`. Running it again
+switched off types). Then missing columns are added, such as `Review.feedback`, and `flashcard` cards become `free_text`. Running it again
 changes nothing.
 
 ## How to add a question type
@@ -236,6 +238,9 @@ changes nothing.
    - With a text that is graded like free text: add the class to `must_be` in `/quiz/grade`
      (`quiz/web/routes/typed_answers.py`). Without it the answer is refused, and no test notices.
    - In a new way: add a route in `quiz/web/routes/`.
+
+   The answer text it saves must be readable on its own: the history shows it as it is. When the question and that
+   answer don't say what was asked, such as the clues of "Who am I?", show it in `templates/asked/<name>.html`.
 8. Update the tests with a fixed list of types: `tests/test_kinds.py`, `tests/test_question_types.py` and, for a type that
    the demo can make from one sentence, `tests/test_llm_mock.py`.
 9. Describe it above, in "The types", and play it once in the demo.
@@ -527,7 +532,7 @@ def start_quiz(db, now) -> DailyQuiz | None                    # the one in prog
                                                                # first quiz at the same moment
 def choose_card_ids(db, now) -> list[int]                      # build_daily_session with the settings
 def current_card(db, quiz) -> Card | None                      # skips removed and deleted cards; None when done
-def answer_current_card(db, quiz, rating, answer_text, now) -> None
+def answer_current_card(db, quiz, rating, answer_text, now, feedback="") -> None
 def go_to_next_card(db, quiz) -> None                          # after the last card the day counts toward the streak
 ```
 
@@ -649,7 +654,7 @@ all get the same kind. After the last section: up to 2 comparisons with sections
 | `/quiz/guess`, `/quiz/next-clue` | who am I | `clues_shown`, `guess` |
 | `/quiz/argue`, `/quiz/reply` | defend a view, rounds 1 and 2 | `argument`, `objection`, `reply` |
 | `/quiz/dont-know` | all typed questions | what was typed so far, under the names above |
-| `/quiz/rate` | all typed questions, at the end: **Next** | `rating`, `answer_text` |
+| `/quiz/rate` | all typed questions, at the end: **Next** | `rating`, `answer_text`, `feedback` |
 
 ## Using Ollama
 

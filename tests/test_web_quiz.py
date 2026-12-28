@@ -867,3 +867,20 @@ def test_not_at_all_means_tomorrow_also_for_a_card_known_for_long(client, web_db
     web_db.expire_all()
     due = web_db.get(Card, card_id).due
     assert quiz_day_of(due) == quiz_day_of(clock.now) + timedelta(days=1)
+
+
+@pytest.mark.parametrize(
+    ("study_days", "tiles"),
+    [
+        ([], "0 day streak 0 best streak 0 reviewed today"),
+        ([date(2026, 12, 22), date(2026, 12, 23)], "2 day streak 2 best streak current 0 reviewed today"),
+        ([date(2026, 12, 2), date(2026, 12, 3)], "0 day streak 2 best streak ended 3 Dec 0 reviewed today"),
+        ([date(2025, 12, 3)], "0 day streak 1 best streak ended 3 Dec 2025 0 reviewed today"),
+    ],
+    ids=["none", "current", "over", "another year"],
+)
+def test_the_best_streak_says_when_it_was(client, web_db, clock, study_days, tiles):
+    web_db.add_all(StudyDay(day=day) for day in study_days)
+    web_db.commit()
+
+    assert tiles in visible_text(client.get("/").text)

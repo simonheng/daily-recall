@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "macros.html" import labelled_text, source_quote %}
+
+{% block title %}{{ title }} &middot; Daily Recall{% endblock %}
+
+{% block content %}
+<p><a href="/history">All days</a></p>
+<h1>{{ title }}</h1>
+
+{% set rating_colors = {1: "wrong", 2: "partial", 3: "correct", 4: "correct"} %}
+{% for answer in answers %}
+  {% set card, content, review = answer.card, answer.content, answer.review %}
+  <section class="panel">
+    <p class="card-meta">{{ answer.topic_titles | join(" and ") }}</p>
+    <h2 class="question">{{ card.question }}</h2>
+    {# Only the types whose question and answer don't show what was asked have a template here. #}
+    {% include "asked/" ~ card.kind ~ ".html" ignore missing %}
+
+    {% if review.answer_text | trim %}
+      {{ labelled_text("Your answer", review.answer_text) }}
+    {% elif not review.feedback %}
+      <p class="hint">You gave no answer.</p>
+    {% endif %}
+    {% if review.feedback %}{{ labelled_text("Feedback", review.feedback) }}{% endif %}
+    <p>
+      How well you knew it: <span class="verdict verdict-{{ rating_colors[review.rating] }}">{{ rating_labels[review.rating] }}</span>
+    </p>
+
+    <details class="right-answer">
+      <summary>Right answer and your notes</summary>
+      {% include "partials/right_answer.html" %}
+      {% for quote in content.other_quotes() %}
+        {{ source_quote(quote, card.other_source.topic.title) }}
+      {% endfor %}
+    </details>
+  </section>
+{% else %}
+  <p class="lead">No answers on this day.</p>
+{% endfor %}
+{% endblock %}

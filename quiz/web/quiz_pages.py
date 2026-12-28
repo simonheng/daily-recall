@@ -67,6 +67,7 @@ def render_current_card(request: Request, db: Session, page_template: str = "") 
 
     # The topics before the button, as on the home page (see today_context in routes/quiz.py).
     context = {
+        "today": quiz.day,
         "streak": streak_summary(db, current_quiz_day()),
         "topics_in_progress": topics_in_progress(db),
         **quiz_button_context(db),

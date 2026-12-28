@@ -10,7 +10,7 @@ from quiz.llm.base import LLMProvider
 from quiz.web.current_question import NotTheCurrentCardError
 from quiz.web.helpers import STATIC_DIR
 from quiz.web.quiz_pages import show_current_card
-from quiz.web.routes import cards, puzzles, quiz, settings_page, topics, typed_answers
+from quiz.web.routes import cards, history, puzzles, quiz, settings_page, topics, typed_answers
 
 
 def create_app(
@@ -41,6 +41,7 @@ def create_app(
     app.include_router(typed_answers.router)
     app.include_router(topics.router)
     app.include_router(cards.router)
+    app.include_router(history.router)
     app.include_router(settings_page.router)
     return app
 

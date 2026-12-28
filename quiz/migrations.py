@@ -23,6 +23,10 @@ ADD_CARD_COLUMN_STATEMENTS = {
 ADD_PREFERENCES_COLUMN_STATEMENTS = {
     "color_scheme": "ALTER TABLE preferences ADD COLUMN color_scheme VARCHAR(20) NOT NULL DEFAULT 'violet'",
 }
+# The same for `reviews`.
+ADD_REVIEW_COLUMN_STATEMENTS = {
+    "feedback": "ALTER TABLE reviews ADD COLUMN feedback TEXT NOT NULL DEFAULT ''",
+}
 
 # How long to wait while something else is writing to the database.
 BUSY_TIMEOUT_SECONDS = 5.0
@@ -145,6 +149,7 @@ def update_database(engine: Engine) -> None:
     with engine.begin() as connection:
         add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
         add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)
+        add_missing_columns(connection, "reviews", ADD_REVIEW_COLUMN_STATEMENTS)
         turn_flashcards_into_free_text(connection)
 
 

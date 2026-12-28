@@ -332,6 +332,30 @@ input[type="file"] {
   text-align: center;
 }
 
+/* A tile that leads somewhere: its label looks like a link. */
+.stat-link {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.stat-link .stat-label {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+/* --- History ----------------------------------------------------------------------------------------- */
+
+/* Folded under an answer. The padding makes the line easy to tap. */
+.right-answer summary {
+  padding: 0.6rem 0;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.right-answer > :last-child {
+  margin-bottom: 0;
+}
+
 /* --- Panels, topics, notes ---------------------------------------------------------------------------- */
 
 .panel {

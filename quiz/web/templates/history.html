@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+
+{% block title %}History &middot; Daily Recall{% endblock %}
+
+{% block content %}
+<h1>History</h1>
+
+{% if days %}
+  <ul class="topic-list">
+    {% for day_name, history_day in days %}
+      <li>
+        <a class="topic-link" href="/history/{{ history_day.day }}">
+          <span class="topic-title">{{ day_name }}</span>
+          <span class="topic-count">
+            {{ history_day.answer_count }} answer{{ "s" if history_day.answer_count != 1 }} &middot;
+            {{ history_day.topic_titles | join(", ") }}
+          </span>
+        </a>
+      </li>
+    {% endfor %}
+  </ul>
+{% elif until %}
+  <p class="lead">No older days.</p>
+{% else %}
+  <p class="lead">No answers yet. After your first quiz you will find them here.</p>
+{% endif %}
+
+{% if older_until %}
+  <p><a href="/history?until={{ older_until }}">Older days</a></p>
+{% endif %}
+{% if until %}
+  <p><a href="/history">Newest days</a></p>
+{% endif %}
+{% endblock %}

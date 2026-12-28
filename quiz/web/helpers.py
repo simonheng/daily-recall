@@ -36,6 +36,26 @@ def file_version(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
+def day_in_words(day: date, today: date) -> str:
+    """A quiz day as the history names it: "Today", "Yesterday", "Saturday 26 December", with the year when
+    that is not this year's.
+    """
+    days_back = (today - day).days
+    if days_back == 0:
+        return "Today"
+    if days_back == 1:
+        return "Yesterday"
+    # day.day, because strftime has no day without a leading zero that works everywhere.
+    words = f"{day:%A} {day.day} {day:%B}"
+    return words if day.year == today.year else f"{words} {day.year}"
+
+
+def short_date(day: date, today: date) -> str:
+    """ "3 Dec", or "3 Dec 2025" for another year than this one."""
+    words = f"{day.day} {day:%b}"
+    return words if day.year == today.year else f"{words} {day.year}"
+
+
 def color_scheme_context(request: Request) -> dict:
     """What base.html needs on every page. A function, so that pieces of a page don't read the database."""
 

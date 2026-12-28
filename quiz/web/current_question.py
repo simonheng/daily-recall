@@ -47,12 +47,12 @@ class CurrentQuestion:
             raise refuse("This question is not answered this way.")
         return content
 
-    def save(self, rating: int, answer_text: str) -> None:
+    def save(self, rating: int, answer_text: str, feedback: str = "") -> None:
         """Save the rating and move the quiz on to the next card.
 
         It is in the database for good once the route is done (see open_question).
         """
-        answer_current_card(self.db, self.quiz, rating, answer_text, utc_now())
+        answer_current_card(self.db, self.quiz, rating, answer_text, utc_now(), feedback)
 
 
 def open_question(request: Request, card_id: Annotated[int, Form()]) -> Iterator[CurrentQuestion]:

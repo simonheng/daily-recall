@@ -12,6 +12,7 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with the
   Claude API if you prefer that.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.
+- **Look back.** For every day: the questions you got, what you answered and how well you knew it.
 - **Light.** One container with one small database file.
 
 ## Home Assistant
