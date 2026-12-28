@@ -77,6 +77,8 @@ against them. So:
   something else, leave that out.
 - It really answers the question: a "why" gets the reason, a "how did it change" gets the change. If the
   notes do not say it, ask another question.
+- Ask "why" or "what caused" only when the notes themselves give the cause. What something was like, or what
+  happened during it, is not its cause: then ask what happened.
 
 Ask about ideas, arguments, causes and consequences, not about small details. "source_quote" is the passage
 of the notes that has the answer.

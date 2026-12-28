@@ -90,7 +90,9 @@ What the user types is compared with the card's answer, and everything that is m
 answer must hold what the question asks for and nothing more.
 
 - The prompt says so: a whole sentence of the notes that also tells something else is shortened, and a "why" gets the
-  reason. When the notes don't say it, the model asks another question.
+  reason. When the notes don't say it, the model asks another question. It asks "why" or "what caused" only when the
+  notes give the cause: from "It was the bakery's hardest winter: the oven broke twice and the bread was gone by noon"
+  it may ask what happened that winter, not what caused it.
 - A card that passes the app's checks is judged by the LLM in a second request. It gets the question and the answer, but
   **not** the section, on purpose: with the notes in view the model finds everything in the same sentence fitting, and
   missed the bad cards. It says what in the answer was not asked for and whether the answer answers the question. So

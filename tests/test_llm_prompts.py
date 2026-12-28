@@ -163,6 +163,14 @@ def test_the_model_thinks_about_a_view_before_it_writes_and_judges_it():
     ]
 
 
+def test_the_card_prompt_asks_why_only_when_the_notes_give_the_cause():
+    assert (
+        '- Ask "why" or "what caused" only when the notes themselves give the cause. '
+        "What something was like, or what\n"
+        "  happened during it, is not its cause: then ask what happened.\n"
+    ) in GENERATION_PROMPT.system
+
+
 @pytest.mark.parametrize("prompt_text", INSTRUCTIONS_AND_TEMPLATES)
 def test_no_prompt_assumes_that_the_notes_are_on_a_book_or_on_philosophy(prompt_text):
     # One line names a book as one of the things notes can be on.
