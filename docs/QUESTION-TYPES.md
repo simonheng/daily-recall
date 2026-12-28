@@ -20,8 +20,8 @@ say this (`RATING_LABELS` in `quiz/web/quiz_pages.py`), and this document uses t
 
 **The schedule is in whole days**, because there is one quiz a day. With the learning steps of minutes that FSRS has by
 default, Again, Hard and Good on a new card would all just mean "tomorrow". So the scheduler has no learning or
-relearning steps, and no fuzzing, which moves due times a little at random: the day shown for a rating is the day the
-card really comes back.
+relearning steps, and no fuzzing, which moves due times a little at random: the same answer always brings a card back
+on the same day.
 
 - FSRS counts quiz days, not hours: it is given the same time of day for every quiz day. So a quiz a few minutes earlier
   or later than the last one makes no difference. A card is due at noon of the quiz day it comes back.
@@ -30,9 +30,12 @@ card really comes back.
 - A card is due for the whole quiz day in which its due time falls. A card answered in the evening that comes back
   "tomorrow" is also in a quiz early the next morning.
 - A card answered on the current quiz day is never asked again that day, also not in an extra round.
-- Each rating button says when the card would come back: "tomorrow", "in 2 days", from 14 days "in 2 weeks", from 60
-  days "in 2 months" and from 2 years "in 2 years", rounded to the nearest whole number. The days are quiz days.
-- For the types the app rates itself, the answer page says "This card comes back in 2 days." instead.
+- For the types the app rates itself, the answer page says when the card comes back: "This card comes back tomorrow.",
+  "in 2 days", from 14 days "in 2 weeks", from 60 days "in 2 months" and from 2 years "in 2 years", rounded to the
+  nearest whole number. The days are quiz days.
+- For typed questions, the four ratings are radio buttons that show only their name. The suggested one is selected, and
+  **Next** saves the selected one and shows the next card. Without a suggestion none is selected. **Next** then saves
+  nothing, and the app says "Choose how well you knew it first." above it and leaves the answer on the page.
 
 ## Decisions
 
@@ -79,7 +82,7 @@ Rules for all types:
 - **Edit** and **Remove** work for every type. For types with several items, the edit form has one field per text.
 - During the quiz the edit form opens below the question or answer. Opening it and **Cancel** keep what was typed there.
   Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
-  the answer and the rating buttons as they are.
+  the answer and the chosen rating as they are.
 
 ### Free text
 
@@ -477,11 +480,10 @@ ones first, then new ones), the last place is kept for it, so there is a long qu
 are any.
 
 A card reviewed before is due when its due time falls on the current quiz day or earlier, and it was not answered on
-that day yet (see "Ratings and when a card comes back"). Two functions say when a card comes back, in quiz days from
+that day yet (see "Ratings and when a card comes back"). One function says when a card comes back, in quiz days from
 today and at least 1:
 
 ```python
-def days_until_return(card, rating, now) -> int                # if it got this rating now; saves nothing
 def quiz_days_until(due, now) -> int                           # for the due time a card has
 ```
 
@@ -621,7 +623,7 @@ section: up to 2 comparisons with sections from other topics.
 | `/quiz/guess`, `/quiz/next-clue` | who am I | `clues_shown`, `guess` |
 | `/quiz/argue`, `/quiz/reply` | defend a view, rounds 1 and 2 | `argument`, `objection`, `reply` |
 | `/quiz/dont-know` | all typed questions | what was typed so far, under the names above |
-| `/quiz/rate` | all typed questions, at the end | `rating`, `answer_text` |
+| `/quiz/rate` | all typed questions, at the end: **Next** | `rating`, `answer_text` |
 
 ## Using Ollama
 

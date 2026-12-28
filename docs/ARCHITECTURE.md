@@ -55,18 +55,19 @@ on the phone goes on at the same card on a computer. The list stays the same unt
 are made meanwhile. After it, you can do an extra round with other cards.
 
 Tap questions are checked by the app itself. A typed answer goes to the model ([grading.py](../quiz/llm/grading.py)), which
-suggests a rating: how well you knew it, from "Not at all" through "Partly" and "Well" to "Perfectly". You decide. For
-"Who am I?" the number of clues you needed gives the suggestion. In the code these are Again, Hard, Good and Easy.
+suggests a rating: how well you knew it, from "Not at all" through "Partly" and "Well" to "Perfectly". You decide: the
+suggested one is selected, and you can select another. For "Who am I?" the number of clues you needed gives the
+suggestion. In the code these are Again, Hard, Good and Easy.
 
-With the rating, the answer is saved and the quiz moves on to the next card. [scheduler.py](../quiz/scheduler.py) works out
+"Next" saves the answer with the selected rating and moves on to the next card. [scheduler.py](../quiz/scheduler.py) works out
 when the card comes back, with the spaced repetition method FSRS. After the last card, the day counts for your streak. A
 day runs until 4 in the morning.
 
 The schedule is in whole days, because there is one quiz a day: a card that FSRS would show again after some minutes
 would only be seen the next day, and the ratings would seem to do the same. So the learning steps of minutes are off, and
 so is fuzzing, which moves due times a little at random. FSRS counts quiz days, not hours, so it does not matter at what
-time of day you do the quiz. A card you did not know at all comes back the next day. Every rating button says when the
-card would then come back.
+time of day you do the quiz. A card you did not know at all comes back the next day. For the questions the app checks
+itself, the answer page says when the card comes back.
 
 ## Architecture
 
@@ -308,8 +309,8 @@ uv run pytest -q
 No test uses the internet or a real model. There are two kinds:
 
 - **Per module:** for example, does `build_daily_session()` choose the right cards?
-- **Through the pages:** [tests/quiz_page.py](../tests/quiz_page.py) reads a page as a user would and taps buttons by their
-  label: `page.tap("Check").tap("Next")`. These tests break when a page offers a wrong next step. They don't run HTMX
+- **Through the pages:** [tests/quiz_page.py](../tests/quiz_page.py) reads a page as a user would, chooses radio buttons and taps
+  buttons by their label: `page.choose("Well").tap("Next")`. These tests break when a page offers a wrong next step. They don't run HTMX
   itself.
 
 `uv run ruff check .` and `uv run ruff format .` keep the style the same everywhere.

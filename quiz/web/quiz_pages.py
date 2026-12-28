@@ -3,8 +3,6 @@
 How a route that answers a card starts is in quiz/web/current_question.py.
 """
 
-from datetime import datetime
-
 from fastapi import Request
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
@@ -13,7 +11,7 @@ from quiz.daily_quiz import current_card, todays_quiz
 from quiz.library import topic_titles_of_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.registry import load_content
-from quiz.sessions import days_until_return, quiz_days_until, streak_summary
+from quiz.sessions import quiz_days_until, streak_summary
 from quiz.web.current_question import CurrentQuestion, NotTheCurrentCardError
 from quiz.web.helpers import (
     current_quiz_day,
@@ -45,11 +43,6 @@ def when_it_comes_back(days: int) -> str:
     if days < 2 * 365:
         return f"in {round(days / AVERAGE_DAYS_PER_MONTH)} months"
     return f"in {round(days / 365.25)} years"
-
-
-def return_times(card: Card, now: datetime) -> dict[Rating, str]:
-    """For every rating, when the card would come back if it got that one now."""
-    return {rating: when_it_comes_back(days_until_return(card, rating, now)) for rating in Rating}
 
 
 def show_current_card(request: Request, _error: NotTheCurrentCardError) -> Response:
@@ -103,7 +96,7 @@ def render_answer_to_rate(
     notice: str = "",
     details: dict | None = None,
 ) -> Response:
-    """The answer to a typed question, with the four rating buttons.
+    """The answer to a typed question, with the four ratings to choose from.
 
     `answer_text` is saved with the review. `details` are extra values for the type's template in
     templates/answers/.
@@ -113,15 +106,20 @@ def render_answer_to_rate(
         "suggested_rating": suggested_rating,
         "notice": notice,
         "rating_labels": RATING_LABELS,
-        "return_times": return_times(question.card, utc_now()),
-        # Always empty here: after rating, the next card comes. The grade and the checked guess come with
-        # `details`, when there are any.
+        # Always empty here: the answer is not saved yet. The grade and the checked guess come with `details`,
+        # when there are any.
         "saved_return_time": "",
         "grade": None,
         "guess_is_right": None,
     }
     context.update(details or {})
     return render_quiz_part(question.request, "partials/quiz_answer.html", context)
+
+
+def ask_for_rating(request: Request) -> Response:
+    """Says that no rating was chosen. Only that message is put on the page, so the answer on it stays."""
+    headers = {"HX-Retarget": "#rating-notice", "HX-Reswap": "innerHTML"}
+    return templates.TemplateResponse(request, "partials/rating_missing.html", headers=headers)
 
 
 def answer_context(card: Card) -> dict:

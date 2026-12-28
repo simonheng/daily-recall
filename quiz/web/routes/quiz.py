@@ -5,10 +5,11 @@ The cards are shown one at a time, swapped in place by HTMX. How a question is a
 
 - multiple choice: tap an option (/quiz/choose). Right or wrong decides the rating, which is saved at once.
 - order, match, sort, spot the mistake: see routes/puzzles.py. Also saved at once, after at most one retry.
-- typed questions: see routes/typed_answers.py. They end with a suggested rating and the four rating buttons,
-  which come back here (/quiz/rate).
+- typed questions: see routes/typed_answers.py. They end with a choice of four ratings, the suggested one
+  selected, which comes back here (/quiz/rate).
 
-After a tap question, "Next" asks for the next card (/quiz/current); after a typed one, rating it does.
+Every answer page goes on with "Next": after a tap question it asks for the next card (/quiz/current), after a
+typed one it sends the rating.
 """
 
 from typing import Annotated
@@ -34,7 +35,7 @@ from quiz.web.helpers import (
     unchanged,
     utc_now,
 )
-from quiz.web.quiz_pages import render_current_card, render_saved_answer
+from quiz.web.quiz_pages import ask_for_rating, render_current_card, render_saved_answer
 
 router = APIRouter()
 
@@ -103,11 +104,13 @@ def choose_option(question: OpenedQuestion, choice: Annotated[str, Form()]) -> R
 @router.post("/quiz/rate")
 def rate_card(
     question: OpenedQuestion,
-    rating: Annotated[Rating, Form()],
+    rating: Annotated[Rating | None, Form()] = None,
     answer_text: Annotated[str, Form()] = "",
 ) -> Response:
     """Save the user's rating of a typed question and show the next card."""
     question.must_be(TypedQuestion)
+    if rating is None:
+        return ask_for_rating(question.request)
     question.save(rating, answer_text)
     return render_current_card(question.request, question.db)
 

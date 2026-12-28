@@ -15,10 +15,10 @@ from quiz.models import Card, DailyQuiz, NoteSource, Rating, SourceStatus, Study
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.quiz_days import quiz_day_of
-from quiz.sessions import quiz_days_until, record_review
+from quiz.sessions import record_review
 from quiz.web import current_question, helpers, quiz_pages
 from quiz.web.helpers import TEMPLATES_DIR
-from quiz.web.quiz_pages import RATING_LABELS, when_it_comes_back
+from quiz.web.quiz_pages import when_it_comes_back
 from quiz.web.routes import quiz as quiz_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.progress_page import ask_for_update, update_urls, visible_text
@@ -259,9 +259,9 @@ def test_session_ends_after_its_cards_even_when_one_is_due_again(client, web_db,
 
     page = start_quiz(client)
     assert "Card 1 of 2" in page.text
-    page = page.tap("I don't know").tap("Not at all")
+    page = page.tap("I don't know").rate("Not at all")
     assert "Card 2 of 2" in page.text
-    page = page.tap("I don't know").tap("Well")
+    page = page.tap("I don't know").rate("Well")
 
     assert "Today's quiz is done." in page.text
     assert len(saved_reviews()) == 2
@@ -508,7 +508,7 @@ def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db,
 
 def test_home_offers_to_continue_a_started_quiz(client, web_db):
     add_cards(web_db, Kind.FREE_TEXT, Kind.FREE_TEXT)
-    start_quiz(client).tap("I don't know").tap("Well")
+    start_quiz(client).tap("I don't know").rate("Well")
 
     assert "Continue the quiz (2 of 2)" in client.get("/").text
 
@@ -770,9 +770,9 @@ def test_a_typed_question_rated_on_the_mac_can_not_be_rated_on_the_phone(
     add_cards(web_db, Kind.FREE_TEXT, Kind.MULTIPLE_CHOICE)
     phone_question = start_quiz(phone)
     phone_answer = phone_question.tap("I don't know")
-    start_quiz(mac).tap("I don't know").tap("Well")
+    start_quiz(mac).tap("I don't know").rate("Well")
 
-    assert "Card 2 of 2" in phone_answer.tap("Not at all").text
+    assert "Card 2 of 2" in phone_answer.rate("Not at all").text
     assert "Card 2 of 2" in phone_question.tap("Check my answer", answer_text="Too late").text
 
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
@@ -820,34 +820,38 @@ def test_when_a_card_comes_back_is_said_in_days_weeks_months_or_years(days, word
     assert when_it_comes_back(days) == words
 
 
-def test_the_rating_buttons_say_how_well_and_when_the_card_comes_back(client, web_db, clock):
+# --- Rating a typed question ----------------------------------------------------------------------
+
+
+def test_the_suggested_rating_is_selected_and_next_saves_it(client, web_db, saved_reviews):
     add_cards(web_db, Kind.FREE_TEXT)
 
     page = start_quiz(client).tap("I don't know")
 
-    buttons = ["Not at all tomorrow", "Partly tomorrow", "Well in 2 days", "Perfectly in 8 days"]
-    assert page.labels == [*buttons, "Edit card", "Remove card"]
+    # The ratings are a choice, so the only way to go on is "Next".
+    assert page.radio_labels == ["Not at all", "Partly", "Well", "Perfectly"]
+    assert page.labels == ["Next", "Edit card", "Remove card"]
+    assert page.chosen == ["Not at all"]
     assert "How well did you know it?" in page.text
     assert "Suggested: Not at all. Tap another one if you disagree." in page.text
 
+    assert "Today's quiz is done." in page.tap("Next").text
+    assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]
 
-@pytest.mark.parametrize("name", RATING_LABELS.values())
-@pytest.mark.parametrize("was_reviewed_before", [False, True])
-def test_the_card_comes_back_when_its_button_said(client, web_db, clock, name, was_reviewed_before):
-    (card_id,) = add_cards(web_db, Kind.FREE_TEXT)
-    if was_reviewed_before:
-        a_little_later_in_the_day = clock.now - timedelta(days=30) + timedelta(minutes=10)
-        record_review(web_db, card_id, Rating.EASY, "", a_little_later_in_the_day)
-        web_db.commit()
+
+@pytest.mark.parametrize("kind", [Kind.FREE_TEXT, Kind.COMPARE_TOPICS, Kind.WHO_AM_I, Kind.DEFEND_VIEW])
+def test_every_typed_question_goes_on_the_same_way(client, web_db, saved_reviews, kind):
+    make_example_card(web_db, kind)
+    web_db.commit()
+
     page = start_quiz(client).tap("I don't know")
-    label = page.find_button(name).label
 
-    clock.now += timedelta(minutes=45)
-    page.tap(name)
-
-    web_db.expire_all()
-    stored_days = quiz_days_until(web_db.get(Card, card_id).due, clock.now)
-    assert label == f"{name} {when_it_comes_back(stored_days)}"
+    assert page.radio_labels == ["Not at all", "Partly", "Well", "Perfectly"]
+    # The form is always sent, so the server asks for a missing rating in every browser.
+    assert not any("required" in radio.attributes for radio in page.radios)
+    assert "button-primary button-big" in page.find_button("Next").attributes["class"]
+    page.rate("Partly")
+    assert [review.rating for review in saved_reviews()] == [Rating.HARD]
 
 
 def test_not_at_all_means_tomorrow_also_for_a_card_known_for_long(client, web_db, clock):
@@ -857,9 +861,8 @@ def test_not_at_all_means_tomorrow_also_for_a_card_known_for_long(client, web_db
     web_db.get(Card, card_id).due = clock.now
     web_db.commit()
     page = start_quiz(client).tap("I don't know")
-    assert page.find_button("Not at all").label == "Not at all tomorrow"
 
-    page.tap("Not at all")
+    page.rate("Not at all")
 
     web_db.expire_all()
     due = web_db.get(Card, card_id).due

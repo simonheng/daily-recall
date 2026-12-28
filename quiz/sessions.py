@@ -109,12 +109,6 @@ def record_review(db: Session, card_id: int, rating: int, answer_text: str, now:
     db.flush()
 
 
-def days_until_return(card: Card, rating: int, now: datetime) -> int:
-    """In how many quiz days the card would come back if it got this rating now. Saves nothing."""
-    _state, due = apply_rating(card.fsrs_state, rating, now)
-    return quiz_days_until(due, now)
-
-
 def quiz_days_until(due: datetime, now: datetime) -> int:
     """How many quiz days from now a card with this due time comes back. At least 1: a card answered today is
     not asked again today.

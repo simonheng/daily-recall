@@ -7,7 +7,6 @@ from quiz.config import Settings
 from quiz.llm.base import LLMError
 from quiz.models import Card, Rating
 from quiz.question_types.kinds import Kind
-from quiz.web.quiz_pages import RATING_LABELS
 from tests.factories import CONTENT_EXAMPLES, make_card, make_example_card, make_source, make_topic
 from tests.quiz_page import QuizPage, start_quiz
 
@@ -29,11 +28,9 @@ def start_with(client, web_db):
 
 
 def suggested_rating(page: QuizPage) -> str | None:
-    for button in page.buttons:
-        if "button-suggested" in button.attributes.get("class", ""):
-            # The label also says when the card would come back.
-            return RATING_LABELS[int(button.attributes["value"])]
-    return None
+    """The rating that is selected before the user touches anything."""
+    assert len(page.chosen) <= 1
+    return page.chosen[0] if page.chosen else None
 
 
 # --- Free text ------------------------------------------------------------------------------------
@@ -63,7 +60,7 @@ def test_free_text_is_graded_and_the_rating_suggested(
     assert f"Suggested: {suggestion}." in page.text
     assert saved_reviews() == []
 
-    page = page.tap("Perfectly")  # overrides the suggestion
+    page = page.rate("Perfectly")  # overrides the suggestion
     assert "Today's quiz is done." in page.text
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.EASY, "Judgements")
@@ -80,8 +77,26 @@ def test_free_text_falls_back_to_self_rating_when_the_llm_fails(start_with, save
     assert "Answer From our own judgements." in page.text
     assert suggested_rating(page) is None
 
-    page.tap("Well")
+    page.rate("Well")
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
+
+
+def test_next_without_a_rating_asks_for_one_and_keeps_the_answer(start_with, saved_reviews, fake_provider):
+    fake_provider.queue(LLM_FAILURE)
+    answer_page = start_with(Kind.FREE_TEXT).tap("Check my answer", answer_text="Judgements")
+
+    reply = answer_page.tap("Next")
+
+    assert reply.text == "Choose how well you knew it first."
+    # Only the place for this message is replaced, so the answer on the page stays.
+    assert reply.headers["HX-Retarget"] == "#rating-notice"
+    assert reply.headers["HX-Reswap"] == "innerHTML"
+    assert 'id="rating-notice"' in answer_page.html
+    assert saved_reviews() == []
+
+    answer_page.rate("Well")
+    (review,) = saved_reviews()
+    assert (review.rating, review.answer_text) == (Rating.GOOD, "Judgements")
 
 
 @pytest.mark.parametrize("kind", [Kind.FREE_TEXT, Kind.COMPARE_TOPICS])
@@ -93,7 +108,7 @@ def test_i_dont_know_never_asks_the_llm(start_with, saved_reviews, fake_provider
     assert "Answer From our own judgements." in page.text
     assert suggested_rating(page) == "Not at all"
 
-    page.tap("Not at all")
+    page.rate("Not at all")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.AGAIN, "Half an idea")
 
@@ -123,7 +138,7 @@ def test_compare_names_both_topics_and_grades_with_both_quotes(start_with, saved
     assert "the just man is happy even on the rack From your notes on The Republic" in page.text
     assert suggested_rating(page) == "Well"
 
-    page.tap("Well")
+    page.rate("Well")
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
 
 
@@ -154,7 +169,7 @@ def test_who_am_i_right_on_the_first_clue_is_easy(start_with, saved_reviews, fak
     assert "Answer Marcus Aurelius" in page.text
     assert suggested_rating(page) == "Perfectly"
 
-    page.tap("Well")
+    page.rate("Well")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.GOOD, "marcus aurelius!")
 
@@ -196,7 +211,7 @@ def test_who_am_i_a_wrong_guess_on_the_last_clue_ends_the_card(start_with, saved
     assert "Answer Marcus Aurelius" in page.text
     assert suggested_rating(page) == "Not at all"
 
-    page.tap("Not at all")
+    page.rate("Not at all")
     assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]
 
 
@@ -233,7 +248,7 @@ def test_who_am_i_i_dont_know_on_every_clue(start_with, saved_reviews, fake_prov
     assert "Answer Marcus Aurelius" in page.text
     assert suggested_rating(page) == "Not at all"
 
-    page.tap("Not at all")
+    page.rate("Not at all")
     (review,) = saved_reviews()
     assert (review.rating, review.answer_text) == (Rating.AGAIN, "Nero?")
 
@@ -323,7 +338,7 @@ def test_defend_view_in_two_rounds(start_with, saved_reviews, fake_provider):
     assert "You could say more about judgement." in page.text
     assert suggested_rating(page) == "Partly"
 
-    page.tap("Partly")
+    page.rate("Partly")
     (review,) = saved_reviews()
     assert review.rating == Rating.HARD
     assert review.answer_text == f"My case: {ARGUMENT}\n\nObjection: {OBJECTION}\n\nMy reply: {REPLY}"
@@ -340,7 +355,7 @@ def test_defend_view_llm_fails_in_round_one(start_with, saved_reviews, fake_prov
     assert "Answer From our own judgements." in page.text
     assert suggested_rating(page) is None
 
-    page.tap("Well")
+    page.rate("Well")
     assert saved_reviews()[0].answer_text == f"My case: {ARGUMENT}"
 
 
@@ -499,7 +514,7 @@ def test_a_card_that_was_already_rated_is_ignored(
 def test_an_old_reply_is_ignored(client, web_db, start_with, saved_reviews, fake_provider):
     fake_provider.queue({"objection": OBJECTION})
     old_page = start_with(Kind.DEFEND_VIEW).tap("Make my case", argument=ARGUMENT)
-    old_page.tap("I don't know", reply="").tap("Not at all")
+    old_page.tap("I don't know", reply="").rate("Not at all")
 
     page = old_page.tap("Send my reply", reply=REPLY)
 
@@ -511,7 +526,7 @@ def test_an_old_reply_is_ignored(client, web_db, start_with, saved_reviews, fake
 def test_rating_twice_saves_one_review(start_with, saved_reviews):
     answer_page = start_with(Kind.FREE_TEXT).tap("I don't know")
 
-    answer_page.tap("Not at all")
-    answer_page.tap("Well")
+    answer_page.rate("Not at all")
+    answer_page.rate("Well")
 
     assert [review.rating for review in saved_reviews()] == [Rating.AGAIN]

@@ -10,7 +10,6 @@ from quiz.scheduler import new_card_schedule
 from quiz.sessions import (
     StreakSummary,
     build_daily_session,
-    days_until_return,
     mark_session_finished,
     quiz_days_until,
     record_review,
@@ -242,7 +241,7 @@ def test_a_card_is_asked_on_the_same_days_whatever_time_the_quiz_is(
     assert asked_on == [0, 1, 3, 9, 26]
 
 
-# --- quiz_days_until and days_until_return --------------------------------------------------------
+# --- quiz_days_until ------------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -257,20 +256,6 @@ def test_a_card_is_asked_on_the_same_days_whatever_time_the_quiz_is(
 )
 def test_days_are_counted_in_quiz_days(due, days):
     assert quiz_days_until(due, local_time(23, 12)) == days
-
-
-@pytest.mark.parametrize("rating", Rating)
-def test_days_until_return_is_what_a_review_will_store_and_saves_nothing(db, source, rating):
-    card_id = add_card(db, source)
-    card = db.get(Card, card_id)
-    before = (card.fsrs_state, card.due, card.review_count)
-
-    days = days_until_return(card, rating, NOW)
-
-    assert (card.fsrs_state, card.due, card.review_count) == before
-    assert db.query(Review).count() == 0
-    record_review(db, card_id, rating, "", NOW)
-    assert quiz_days_until(card.due, NOW) == days
 
 
 # --- record_review --------------------------------------------------------------------------------

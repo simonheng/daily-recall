@@ -322,7 +322,7 @@ def test_saving_below_an_answer_leaves_the_rating_to_do(client, web_db, saved_re
     assert tools.text.startswith("Your change is saved.")
     assert tools.labels == ["Edit card", "Remove card"]
     assert reload(web_db, card.id).question == "New question?"
-    assert "Today's quiz is done." in answer_page.tap("Well").text
+    assert "Today's quiz is done." in answer_page.rate("Well").text
     assert [review.answer_text for review in saved_reviews()] == ["My own words"]
 
 

@@ -1,15 +1,20 @@
-<p class="label">How well did you know it?</p>
-<form class="ratings" hx-post="/quiz/rate">
+<form hx-post="/quiz/rate">
   <input type="hidden" name="card_id" value="{{ card.id }}">
   <input type="hidden" name="answer_text" value="{{ answer_text }}">
-  {% for rating, rating_label in rating_labels.items() %}
-    <button class="button button-rating{% if rating == suggested_rating %} button-suggested{% endif %}"
-            type="submit" name="rating" value="{{ rating }}">
-      <span>{{ rating_label }}</span>
-      <span class="rating-return">{{ return_times[rating] }}</span>
-    </button>
-  {% endfor %}
+  <fieldset class="rating-field">
+    <legend class="label">How well did you know it?</legend>
+    <div class="ratings">
+      {% for rating, rating_label in rating_labels.items() %}
+        <label class="button rating">
+          <input type="radio" name="rating" value="{{ rating }}"{% if rating == suggested_rating %} checked{% endif %}>
+          <span>{{ rating_label }}</span>
+        </label>
+      {% endfor %}
+    </div>
+  </fieldset>
+  {% if suggested_rating %}
+    <p class="hint">Suggested: {{ rating_labels[suggested_rating] }}. Tap another one if you disagree.</p>
+  {% endif %}
+  <div id="rating-notice" role="alert"></div>
+  <button class="button button-primary button-big" type="submit">Next</button>
 </form>
-{% if suggested_rating %}
-  <p class="hint">Suggested: {{ rating_labels[suggested_rating] }}. Tap another one if you disagree.</p>
-{% endif %}

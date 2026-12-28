@@ -20,8 +20,8 @@ from quiz.models import Rating
 from quiz.quiz_days import as_utc, noon_of_quiz_day, quiz_day_of
 
 # One scheduler with the package's default parameters (90% desired retention). It holds no per-card state.
-# No learning steps (they are minutes) and no fuzzing, which moves a due time a little at random: the day
-# shown on a rating button has to be the day the card really comes back.
+# No learning steps (they are minutes) and no fuzzing, which moves a due time a little at random: the same
+# answer should always bring a card back on the same day, which the answer page of a tap question names.
 _scheduler = fsrs.Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 
 
