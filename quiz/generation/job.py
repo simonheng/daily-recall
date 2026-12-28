@@ -139,12 +139,13 @@ def make_section_cards(job: GenerationJob, section_index: int) -> None:
     """The normal cards and one special card. The normal ones are saved first, so a later failure can't lose
     them. A card that the LLM checks is saved only after its check."""
     section = job.sections[section_index]
+    previous_section = job.sections[section_index - 1] if section_index > 0 else ""
     # Starting at the source's id gives short notes, which have only one section, different kinds too.
     special_kind = SPECIAL_KINDS[(job.source_key.id + section_index) % len(SPECIAL_KINDS)]
 
     try:
         # Saving also stops the job when the notes were deleted meanwhile, so no more is asked then.
-        for ready_cards in generate_cards(job.provider, job.topic_title, section):
+        for ready_cards in generate_cards(job.provider, job.topic_title, section, previous_section):
             save_cards(job, ready_cards)
     except LLMError as error:
         remember_error(job, error)

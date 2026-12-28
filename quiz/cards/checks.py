@@ -74,7 +74,8 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
 
     choices = None
     if kind == Kind.MULTIPLE_CHOICE:
-        choices = _checked_choices(raw_card.get("choices"), answer)
+        choices = _checked_choices(raw_card.get("choices"))
+        answer = _choice_meant(answer, choices)
 
     passages = _passages_in(section, quotes, "the notes")
     other_passages = _passages_in(other_section, content.other_quotes(), "the other topic's notes")
@@ -124,14 +125,25 @@ def _problem_with_place(error: ValidationError) -> str:
     return f"{place}: {problem}" if place else problem
 
 
-def _checked_choices(raw_choices: object, answer: str) -> list[str]:
+def _checked_choices(raw_choices: object) -> list[str]:
     choices = [_clean_text(choice) for choice in raw_choices] if isinstance(raw_choices, list) else []
-    different_choices = {choice.lower() for choice in choices if choice}
+    different_choices = {_comparable_choice(choice) for choice in choices} - {""}
     if len(choices) != MULTIPLE_CHOICE_COUNT or len(different_choices) != MULTIPLE_CHOICE_COUNT:
         raise InvalidCardError(f"multiple choice needs exactly {MULTIPLE_CHOICE_COUNT} different choices")
-    if answer not in choices:
-        raise InvalidCardError("the answer is not one of the choices")
     return choices
+
+
+def _choice_meant(answer: str, choices: list[str]) -> str:
+    """The choice that is the answer, in its own words: the app compares the tapped choice with the answer."""
+    for choice in choices:
+        if _comparable_choice(choice) == _comparable_choice(answer):
+            return choice
+    raise InvalidCardError("the answer is not one of the choices")
+
+
+def _comparable_choice(choice: str) -> str:
+    """Models often end the answer with a full stop and not the choice, or the other way round."""
+    return choice.casefold().removesuffix(".").strip()
 
 
 def _required_text(raw_card: dict, field: str) -> str:

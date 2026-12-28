@@ -5,7 +5,11 @@ import pytest
 
 from quiz.cards.checks import validate_generated_card
 from quiz.llm.answer_prompts import GRADING_SCHEMA, GRADING_SYSTEM_PROMPT, GRADING_USER_PROMPT
-from quiz.llm.card_prompts import GENERATION_PROMPT, SECTION_USER_PROMPT
+from quiz.llm.card_prompts import (
+    GENERATION_PROMPT,
+    SECTION_AFTER_ANOTHER_USER_PROMPT,
+    SECTION_USER_PROMPT,
+)
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fake import FakeProvider
 from quiz.llm.grading import grade_answer
@@ -59,6 +63,7 @@ INSTRUCTIONS_AND_TEMPLATES = [
     *[check.system for check in PUZZLE_CHECKS.values()],
     PUZZLE_CHECK_USER_PROMPT,
     SECTION_USER_PROMPT,
+    SECTION_AFTER_ANOTHER_USER_PROMPT,
     COMPARISON_USER_PROMPT,
     GRADING_USER_PROMPT,
     GUESS_USER_PROMPT,
@@ -171,6 +176,11 @@ def test_the_card_prompt_asks_why_only_when_the_notes_give_the_cause():
     ) in GENERATION_PROMPT.system
 
 
+def test_the_card_prompt_asks_for_a_card_per_idea_up_to_ten():
+    assert "Make a card for every idea in the notes that is worth remembering" in GENERATION_PROMPT.system
+    assert GENERATION_PROMPT.schema["properties"]["cards"]["maxItems"] == 10
+
+
 @pytest.mark.parametrize("prompt_text", INSTRUCTIONS_AND_TEMPLATES)
 def test_no_prompt_assumes_that_the_notes_are_on_a_book_or_on_philosophy(prompt_text):
     # One line names a book as one of the things notes can be on.
@@ -196,6 +206,14 @@ def test_braces_in_the_readers_texts_are_sent_unchanged():
 
     texts_per_call = [call.user.count(BRACES) for call in provider.calls]
     assert texts_per_call == [2, 2, 4, 4, 1, 3, 6]
+
+
+def test_braces_in_the_section_before_are_sent_unchanged():
+    provider = FakeProvider([{"cards": []}])
+
+    list(generate_cards(provider, BRACES, BRACES, BRACES))
+
+    assert provider.calls[0].user.count(BRACES) == 3
 
 
 def test_braces_in_a_free_text_card_are_sent_unchanged_to_its_check():

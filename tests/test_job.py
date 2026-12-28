@@ -424,7 +424,8 @@ def test_a_dropped_free_text_card_leaves_no_card(session_factory):
 def test_a_free_text_card_is_saved_with_its_shortened_answer(session_factory):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
     card = cards_response("Things themselves do not touch the soul")
-    extra = {"not_asked": "themselves", "answers": True, "good": False}
+    card["cards"][0]["answer"] = "Things do not touch the soul, and the Stoic knows it"
+    extra = {"not_asked": "and the Stoic knows it", "answers": True, "good": False}
     shorter = {"answer": "Things do not touch the soul"}
     provider = FakeProvider([card, extra, shorter, NOTHING_SUITABLE])
 
@@ -434,6 +435,19 @@ def test_a_free_text_card_is_saved_with_its_shortened_answer(session_factory):
         saved = db.scalars(select(Card)).one()
         assert saved.answer == "Things do not touch the soul"
         assert saved.source_quote == "Things themselves do not touch the soul"
+
+
+def test_the_normal_cards_are_asked_with_the_section_before(session_factory):
+    source_id = add_source(session_factory)
+    provider = FakeProvider([NOTHING_SUITABLE] * 4)
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    first, first_special, second, second_special = [call.user for call in provider.calls]
+    assert "<before>" not in first
+    assert f"<before>\n{FIRST_PARAGRAPH.strip()}\n</before>" in second
+    assert f"<section>\n{SECOND_PARAGRAPH.strip()}\n</section>" in second
+    assert "<before>" not in first_special + second_special
 
 
 class ProgressRecorder(FakeProvider):

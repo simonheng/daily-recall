@@ -49,7 +49,7 @@ on the same day.
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
-| Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra. Better no card than a bad one |
+| Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
 | LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
 
 ## The types
@@ -84,6 +84,21 @@ Rules for all types:
   Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
   the answer and the chosen rating as they are.
 
+### Multiple choice and free text
+
+These are the normal cards. One request per section makes both kinds.
+
+- The LLM is asked for a card for every idea worth remembering: usually 6 to 10, and never more than 10. Every
+  question must be clear on its own, ask one thing and not hold its answer.
+- The request also gets the section before this one, only to know who the notes are about: a section often says "he"
+  where the one before it has the name. The first section has none. Quotes are still only looked for in the section
+  itself, so a card about the one before is dropped.
+- More cards take longer to make: on a small home computer about 1.5 minutes per section for the normal cards (with
+  2 to 4 cards it was about 45 seconds), not counting the check of each free-text card.
+- A multiple-choice card has 4 choices, with the answer among them. Models often end the answer with a full stop and
+  not the choice, so an answer and a choice that differ only in case or in a full stop at the end are the same. The
+  card stores the choice's text as its answer. The 4 choices must differ by that same comparison.
+
 ### Free text
 
 What the user types is compared with the card's answer, and everything that is missing counts against them. So the
@@ -100,12 +115,19 @@ answer must hold what the question asks for and nothing more.
 - A card that does not answer its question is dropped. A card that does, with nothing extra and a good verdict, is
   saved as it is. Without a good verdict and without the model naming something extra, it is dropped. "nothing", "none"
   and "n/a" name nothing.
-- A card that answers its question but holds something extra gets a shorter answer, in a third request, also when the
-  verdict calls it good: such a reply contradicts itself. The question and the quote stay the same. The app does not trust the reply blindly: it must have fewer words than the old answer,
-  and only words that were in it (ignoring case and punctuation). Otherwise the card is dropped. So nothing can get into
+- For a card that answers its question but holds something extra, a third request asks for a shorter answer, also
+  when the verdict calls it good: such a reply contradicts itself. The question and the quote stay the same.
+- The app only takes a clean cut. Comparing words without case and punctuation, what was left out must be one piece
+  that starts at a comma, a semicolon or the word "and", does not pass the end of a sentence, runs to the end of the
+  answer or to the next comma, and is not the start of the answer. So "The oven broke twice, which cost a week of
+  sales" may become "The oven broke twice", but "The old miller and the baker both retired" may not become "The old
+  miller retired". A sentence ends at a full stop, "!", "?" or "…" with a space after it, also the full stop of an
+  abbreviation such as "c. 1050". A comma without a space after it, as in "10,000", does not count. "and" is English
+  only: in other languages just commas and semicolons count, so fewer answers are shortened there.
+- Without a clean cut the card keeps its whole answer: something extra is better than no card. So nothing can get into
   a card that was not in its answer before.
-- A shortened answer is logged, old and new, and a dropped card with what was wrong.
-  `scripts/eval_generation.py` prints both, and is where you see them.
+- A shortened answer is logged, old and new, as are a kept whole answer and a dropped card with what was wrong.
+  `scripts/eval_generation.py` prints all three, and is where you see them.
 - As with puzzles, only new cards from the LLM are judged: not imported, saved or edited ones, and not comparisons.
 - Multiple-choice cards are not judged: their answer is tapped, not typed.
 
@@ -396,7 +418,7 @@ question template.
 # free_text.py
 class AnswerCheck: good: bool; answers: bool; not_asked: str   # also can_be_shortened and problem (for the log)
 def check_answer(provider, question: str, answer: str) -> AnswerCheck
-def shorten_answer(provider, question: str, answer: str, not_asked: str) -> str | None   # None: can't be trusted
+def shorten_answer(provider, question: str, answer: str, not_asked: str) -> str | None   # None: keep the answer
 
 # spot_mistake.py
 class SpotMistake(QuestionType):
@@ -444,7 +466,9 @@ def validate_generated_card(raw_card, section, other_section="") -> CardCheck  #
   before a list item or a heading.
 - A card that shows its own answer is dropped: a clue with the answer in it, a statement with the name of a group, or a
   match with the name of an item.
-- The four options of `multiple_choice` are checked here, not by the type: they are not part of its content.
+- The four options of `multiple_choice` are checked here, not by the type: they are not part of its content. The
+  answer of the card is the text of the option it means (see "Multiple choice and free text"). The edit form is
+  stricter: there the answer must be exactly one of the options.
 
 ### `quiz/cards/editing.py` (core)
 
@@ -518,7 +542,7 @@ asks is its type's `puzzle_check`, instructions and a schema with the verdict `g
 
 ```python
 # card_requests.py
-def generate_cards(provider, topic_title, section) -> Iterator[list[GeneratedCard]]
+def generate_cards(provider, topic_title, section, previous_section="") -> Iterator[list[GeneratedCard]]
                                                                # multiple_choice and free_text, in lists of
                                                                # cards that are ready to save
 def generate_special_card(provider, kind, topic_title, section) -> GeneratedCard | None
@@ -560,7 +584,7 @@ How the functions behave:
   short, focused requests than with one schema that covers everything.
 - `generate_cards` first yields the cards that need no more calls. Then, for every free-text card that passed the
   checks, it calls `check_answer`, and `shorten_answer` when the answer only holds something extra. It yields `[card]`,
-  with the shorter answer where there is one, or `[]` when the card is dropped. An LLMError in either call is passed on,
+  with the shorter answer where there is a clean cut, or `[]` when the card is dropped. An LLMError in either call is passed on,
   after what was ready before it has been yielded.
 - For order, match, sort and defend a view, `generate_special_card` makes a second call, `check_puzzle`, when the card
   passed the checks. It gives None unless `good` is exactly true. An LLMError there is passed on, so the card is not
@@ -572,9 +596,9 @@ How the functions behave:
 
 ### `quiz/generation/job.py` (core)
 
-For each section: `generate_cards`, then one special card, taking the next kind from `SPECIAL_KINDS` each time. The first
-kind depends on the id of the note source, so that several short notes don't all get the same kind. After the last
-section: up to 2 comparisons with sections from other topics.
+For each section: `generate_cards`, which also gets the section before it, then one special card, taking the next kind
+from `SPECIAL_KINDS` each time. The first kind depends on the id of the note source, so that several short notes don't
+all get the same kind. After the last section: up to 2 comparisons with sections from other topics.
 
 - Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A free-text
   card, a puzzle or a view is ready only after its check. A card that the check refuses drops only that card. When the

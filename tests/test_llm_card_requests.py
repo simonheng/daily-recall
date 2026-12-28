@@ -16,6 +16,7 @@ from quiz.question_types.free_text import (
     ANSWER_CHECK_SYSTEM_PROMPT,
     SHORTEN_SCHEMA,
     SHORTEN_SYSTEM_PROMPT,
+    shorten_answer,
 )
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
@@ -55,6 +56,40 @@ def test_returns_grounded_cards_and_sends_section_in_prompt():
     assert call.user.startswith("Title: Meditations\n")
     assert SECTION in call.user
     assert call.schema == GENERATION_PROMPT.schema
+
+
+def test_the_first_section_is_sent_without_a_section_before_it():
+    provider = FakeProvider([{"cards": []}])
+
+    all_cards(provider, "Meditations", SECTION)
+
+    assert provider.calls[0].user == (
+        f"Title: Meditations\n\nNotes:\n<section>\n{SECTION}\n</section>\n\n"
+        "Make the card or cards for these notes."
+    )
+
+
+def test_the_section_before_is_sent_to_say_who_the_notes_are_about():
+    provider = FakeProvider([{"cards": []}])
+
+    list(generate_cards(provider, "Meditations", SECTION, OTHER_SECTION))
+
+    assert provider.calls[0].user == (
+        "Title: Meditations\n\n"
+        "The notes just before these, only to know who or what these notes are about. "
+        "Make no cards about them:\n"
+        f"<before>\n{OTHER_SECTION}\n</before>\n\n"
+        f"Notes:\n<section>\n{SECTION}\n</section>\n\n"
+        "Make the card or cards for these notes."
+    )
+
+
+def test_drops_a_card_about_the_section_before():
+    about_the_section_before = free_text(quote="Rome gave conquered peoples citizenship")
+    provider = FakeProvider([{"cards": [about_the_section_before]}])
+
+    assert list(generate_cards(provider, "Meditations", SECTION, OTHER_SECTION)) == [[]]
+    assert len(provider.calls) == 1
 
 
 def test_drops_card_whose_quote_is_not_in_section():
@@ -175,13 +210,19 @@ def test_a_free_text_card_is_dropped_when_there_is_nothing_to_leave_out(verdict,
 
 # --- Shortening an answer that holds more than was asked for ---
 
-SOMETHING_EXTRA = {"not_asked": "about things", "answers": True, "good": False}
+SOMETHING_EXTRA = {"not_asked": "not from things", "answers": True, "good": False}
+# An answer that can be shortened: what was not asked for is a part after a comma.
+LONG_ANSWER = "From our own judgements, not from things themselves."
+
+
+def long_free_text() -> dict:
+    return free_text() | {"answer": LONG_ANSWER}
 
 
 def test_an_answer_with_something_extra_is_shortened(caplog):
     caplog.set_level(logging.INFO)
     shorter = {"answer": " From our own\njudgements. "}
-    provider = FakeProvider([{"cards": [free_text()]}, SOMETHING_EXTRA, shorter])
+    provider = FakeProvider([{"cards": [long_free_text()]}, SOMETHING_EXTRA, shorter])
 
     (card,) = all_cards(provider, "Meditations", SECTION)
 
@@ -193,20 +234,21 @@ def test_an_answer_with_something_extra_is_shortened(caplog):
     assert request.schema == SHORTEN_SCHEMA
     assert request.user == (
         "Question: Where does our disturbance come from?\n"
-        "Answer: From our own judgements about things.\n"
-        "Leave out: about things"
+        "Answer: From our own judgements, not from things themselves.\n"
+        "Leave out: not from things"
     )
     (message,) = caplog.messages
     assert message == (
-        "Shortened the answer of a card from 'From our own judgements about things.' "
+        "Shortened the answer of a card from 'From our own judgements, not from things themselves.' "
         "to 'From our own judgements.'"
     )
 
 
 def test_something_extra_is_left_out_also_when_the_llm_says_the_card_is_good():
     """Such a reply contradicts itself, so its "good" is not trusted."""
-    contradiction = {"not_asked": "about things", "answers": True, "good": True}
-    provider = FakeProvider([{"cards": [free_text()]}, contradiction, {"answer": "From our own judgements."}])
+    contradiction = SOMETHING_EXTRA | {"good": True}
+    shorter = {"answer": "From our own judgements."}
+    provider = FakeProvider([{"cards": [long_free_text()]}, contradiction, shorter])
 
     (card,) = all_cards(provider, "Meditations", SECTION)
 
@@ -225,38 +267,108 @@ def test_a_good_card_stays_as_it_is_however_the_llm_says_that_nothing_is_extra(n
 
 
 def test_a_shorter_answer_may_differ_in_case_and_punctuation():
-    shorter = {"answer": "Our own judgements!"}
-    provider = FakeProvider([{"cards": [free_text()]}, SOMETHING_EXTRA, shorter])
+    shorter = {"answer": "from our own judgements!"}
+    provider = FakeProvider([{"cards": [long_free_text()]}, SOMETHING_EXTRA, shorter])
 
     (card,) = all_cards(provider, "Meditations", SECTION)
 
-    assert card.answer == "Our own judgements!"
+    assert card.answer == "from our own judgements!"
 
 
 @pytest.mark.parametrize(
     "response",
-    [
-        {},
-        {"answer": None},
-        {"answer": ["From our own judgements."]},
-        {"answer": "  "},
-        {"answer": "..."},
-        {"answer": "From our own judgements about things."},
-        {"answer": "from our own judgements, about things!"},  # no word less
-        {"answer": "From our own opinions."},  # a word that was not there
-        {"answer": "Our judgement."},
-    ],
+    [{}, {"answer": None}, {"answer": ["From our own judgements."]}, {"answer": "From our judgements."}],
 )
-def test_a_card_is_dropped_when_the_shorter_answer_can_not_be_trusted(response, caplog):
+def test_a_card_keeps_its_whole_answer_when_there_is_no_clean_cut(response, caplog):
     caplog.set_level(logging.INFO)
-    provider = FakeProvider([{"cards": [free_text()]}, SOMETHING_EXTRA, response])
+    provider = FakeProvider([{"cards": [long_free_text()]}, SOMETHING_EXTRA, response])
 
-    assert all_cards(provider, "Meditations", SECTION) == []
+    (card,) = all_cards(provider, "Meditations", SECTION)
 
+    assert card.answer == LONG_ANSWER
     (message,) = caplog.messages
     assert message.startswith(
-        "Dropped card (answer does not fit: not asked for: about things, and no usable shorter answer): "
+        "Kept the whole answer of a card (not asked for: not from things, but no clean cut): "
     )
+
+
+def shortened(answer: str, reply: str) -> str | None:
+    provider = FakeProvider([{"answer": reply}])
+    return shorten_answer(provider, "What happened?", answer, "the rest")
+
+
+@pytest.mark.parametrize(
+    "answer, shorter",
+    [
+        # From a comma, a semicolon or "and" to the end.
+        ("The oven broke twice, which cost a week of sales.", "The oven broke twice."),
+        ("The bridge was closed; a ferry took over.", "The bridge was closed."),
+        ("The baker raised the price and hired a helper.", "The baker raised the price."),
+        ("The baker raised the price, and hired a helper.", "The baker raised the price."),
+        # From a comma to the next one.
+        ("The mayor, tired of the noise, closed the square.", "The mayor closed the square."),
+        ("The mayor, tired of the noise, closed the square.", "The mayor, closed the square."),
+        # The words that are left can be matched with the answer in more than one way.
+        ("She grew beans, and peas, and leeks.", "She grew beans, and leeks."),
+        # A comma in quote marks still ends its part.
+        ('He fixed it, "for good," the same day.', "He fixed it the same day."),
+        ("The fair drew 10,000 people, more than ever.", "The fair drew 10,000 people."),
+    ],
+)
+def test_an_answer_is_shortened_by_a_clean_cut(answer, shorter):
+    assert shortened(answer, shorter) == shorter
+
+
+@pytest.mark.parametrize(
+    "answer, shorter",
+    [
+        # No comma and no "and" where the cut starts.
+        ("The town had quarrels with several mill owners.", "The town had quarrels."),
+        ("The fair drew 10,000 people.", "The fair drew 10."),
+        ("The band played rock-and-roll.", "The band played rock."),
+        # A piece from the middle that does not end at a comma.
+        ("The old miller and the baker both retired.", "The old miller retired."),
+        ("The mill closed, the baker left town.", "The mill closed town."),
+        # More than up to the next comma.
+        ("The mill, built of stone, painted white, burned down.", "The mill burned down."),
+        # The start left out.
+        ("After the flood, the mill closed.", "The mill closed."),
+        ("Bread and butter sold well.", "Butter sold well."),
+        # Not a shorter answer with only words left out.
+        ("The oven broke, twice.", "The oven broke, twice."),
+        ("The oven broke, twice.", "the oven broke twice"),
+        ("The oven broke, twice.", "The stove broke."),
+        ("The oven broke, twice.", "Broke the oven."),
+        ("The oven broke, twice.", "The oven broke, twice, and then again."),
+        ("The oven broke, twice.", ""),
+        ("The oven broke, twice.", "  "),
+        ("The oven broke, twice.", "..."),
+        # Past the end of a sentence.
+        (
+            "Steering a ship takes knowledge, so nobody would put it to a vote. He thought the same of "
+            "ruling a state.",
+            "Steering a ship takes knowledge.",
+        ),
+        # Nor to the end of a sentence in the middle of the answer.
+        (
+            "Steering a ship takes knowledge, so nobody would put it to a vote. He thought the same of "
+            "ruling a state.",
+            "Steering a ship takes knowledge. He thought the same of ruling a state.",
+        ),
+        ("The oven broke, so we closed! Trade fell.", "The oven broke."),
+        ("The oven broke, can you believe it? Trade fell.", "The oven broke."),
+        ("The mill closed. And the baker left town.", "The mill closed."),
+        ("The oven broke, so we closed… Trade fell.", "The oven broke."),
+        # A full stop of an abbreviation counts too: better a whole answer than a spoiled one.
+        ("The city fell, sacked by raiders c. 1050.", "The city fell 1050."),
+        ("The city fell, sacked by raiders approx. 1050.", "The city fell 1050."),
+        ("The shrine was rebuilt, as told by St. Peter.", "The shrine was rebuilt Peter."),
+        # So this good cut is refused.
+        ("The city fell, sacked by raiders c. 1050.", "The city fell."),
+    ],
+)
+def test_an_answer_is_not_shortened_without_a_clean_cut(answer, shorter):
+    assert shortened(answer, shorter) is None
 
 
 def test_a_failed_request_to_shorten_is_passed_on():

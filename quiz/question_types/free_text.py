@@ -4,7 +4,8 @@ The class is empty because this is the normal card: a question, an answer and a 
 The prompt also makes the multiple-choice cards: GENERATION_PROMPT in quiz/llm/card_prompts.py.
 
 What the user types is compared with the card's answer, so the LLM judges the answer of a new card, and
-shortens one that holds more than the question asks for.
+shortens one that holds more than the question asks for. The app only takes the shorter answer when it is a
+clean cut of the old one.
 """
 
 import re
@@ -52,6 +53,8 @@ SHORTEN_SCHEMA = object_with(answer=TEXT)
 # The ways the model says in "not_asked" that nothing is extra, as _words() reads them: "", "nothing", "none"
 # and "n/a".
 NOTHING_EXTRA = ([], ["nothing"], ["none"], ["n", "a"])
+
+SENTENCE_END_MARKS = ".!?…"
 
 
 class FreeText(TypedQuestion):
@@ -101,22 +104,62 @@ def check_answer(provider: LLMProvider, question: str, answer: str) -> AnswerChe
 
 
 def shorten_answer(provider: LLMProvider, question: str, answer: str, not_asked: str) -> str | None:
-    """Ask the LLM for the answer without what was not asked for. None when its reply can't be trusted.
+    """Ask the LLM for the answer without what was not asked for.
+
+    None when its reply is not a clean cut of the answer, which the card then keeps as it is.
 
     Raises LLMError when the LLM fails.
     """
     user_prompt = SHORTEN_USER_PROMPT.format(question=question, answer=answer, not_asked=not_asked)
     response = provider.complete_json(SHORTEN_SYSTEM_PROMPT, user_prompt, SHORTEN_SCHEMA)
     shorter = response.get("answer")
-    if not isinstance(shorter, str) or not _is_shorter_without_new_words(answer, shorter):
+    if not isinstance(shorter, str) or not _is_clean_cut(answer, shorter):
         return None
     return " ".join(shorter.split())
 
 
-def _is_shorter_without_new_words(answer: str, shorter: str) -> bool:
-    """So that nothing can get into a card that was not in its answer before."""
-    old_words, new_words = _words(answer), _words(shorter)
-    return 0 < len(new_words) < len(old_words) and set(new_words) <= set(old_words)
+def _is_clean_cut(answer: str, shorter: str) -> bool:
+    """Is `shorter` the answer with just one whole part left out, and not its start?
+
+    A model that cuts elsewhere leaves a broken sentence, or loses half of what was asked for.
+    """
+    words, kept_words = _words(answer), _words(shorter)
+    cut_length = len(words) - len(kept_words)
+    if not kept_words or cut_length <= 0:
+        return False
+    # When words are repeated, the words left out can be in more than one place. Any of them will do.
+    return any(
+        words[:start] + words[start + cut_length :] == kept_words
+        and _is_whole_part(answer, start, start + cut_length)
+        for start in range(1, len(kept_words) + 1)
+    )
+
+
+def _is_whole_part(answer: str, start: int, end: int) -> bool:
+    """Do the words from number `start` up to `end` start at a comma, a semicolon or "and", stay within one
+    sentence, and run to the end of the answer or to the next comma?
+
+    "and" is English only: in other languages only commas and semicolons count, so fewer answers are cut.
+    """
+    words = _words(answer)
+    # What stands before each word, and after the last one.
+    gaps = re.split(r"\w+", answer.casefold())
+
+    starts_at_and = words[start] == "and" and gaps[start][-1].isspace()
+    if not starts_at_and and not _is_break(gaps[start], ",;"):
+        return False
+    # Any full stop may end a sentence here, also one of an abbreviation: then the answer just stays whole.
+    if any(_is_break(gap, SENTENCE_END_MARKS) for gap in gaps[start:end]):
+        return False
+    if end == len(words):
+        return True
+    passes_a_comma = any(_is_break(gap, ",") for gap in gaps[start + 1 : end])
+    return _is_break(gaps[end], ",") and not passes_a_comma
+
+
+def _is_break(gap: str, marks: str) -> bool:
+    """A mark without a space breaks nothing, as in "10,000"."""
+    return any(mark in gap for mark in marks) and any(character.isspace() for character in gap)
 
 
 def _words(text: str) -> list[str]:

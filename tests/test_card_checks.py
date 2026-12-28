@@ -127,6 +127,40 @@ def test_a_passage_with_a_mistake_stays_as_the_model_wrote_it(notes, passage, or
     assert check.card.source_quote == passage
 
 
+@pytest.mark.parametrize(
+    "answer, choice",
+    [
+        ("Our judgements.", "Our judgements"),
+        ("Our judgements", "Our judgements."),
+        ("our JUDGEMENTS", "Our judgements"),
+    ],
+)
+def test_the_answer_is_stored_as_the_choice_it_means(answer, choice):
+    choices = [choice, "Other people", "Bad luck", "The gods"]
+
+    check = validate_generated_card(multiple_choice(choices, answer), SECTION)
+
+    assert check.problem == ""
+    # The app compares the tapped choice with the answer.
+    assert check.card.answer == choice
+    assert check.card.choices == choices
+
+
+@pytest.mark.parametrize("twin", ["Other people.", "OTHER PEOPLE", "other people.", "."])
+def test_choices_must_differ_in_more_than_case_and_a_full_stop(twin):
+    choices = ["Our judgements", "Other people", twin, "The gods"]
+
+    check = validate_generated_card(multiple_choice(choices), SECTION)
+
+    assert check.problem == "multiple choice needs exactly 4 different choices"
+
+
+def test_an_answer_with_other_words_than_every_choice_is_refused():
+    check = validate_generated_card(multiple_choice(GOOD_CHOICES, "Our judgements?"), SECTION)
+
+    assert check.problem == "the answer is not one of the choices"
+
+
 def test_item_kinds_get_answer_and_quote_from_their_content():
     raw_card = special_card(Kind.MATCH_PAIRS) | {"answer": "made up", "source_quote": "made up"}
 

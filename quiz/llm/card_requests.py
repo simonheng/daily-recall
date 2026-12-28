@@ -14,7 +14,11 @@ from dataclasses import replace
 
 from quiz.cards.checks import GeneratedCard, validate_generated_card
 from quiz.llm.base import LLMProvider
-from quiz.llm.card_prompts import GENERATION_PROMPT, SECTION_USER_PROMPT
+from quiz.llm.card_prompts import (
+    GENERATION_PROMPT,
+    SECTION_AFTER_ANOTHER_USER_PROMPT,
+    SECTION_USER_PROMPT,
+)
 from quiz.llm.puzzle_checks import check_puzzle
 from quiz.question_types.compare_topics import COMPARISON_PROMPT, COMPARISON_USER_PROMPT
 from quiz.question_types.free_text import check_answer, shorten_answer
@@ -24,8 +28,13 @@ from quiz.question_types.registry import SPECIAL_PROMPTS, TYPES_BY_KIND
 logger = logging.getLogger(__name__)
 
 
-def generate_cards(provider: LLMProvider, topic_title: str, section: str) -> Iterator[list[GeneratedCard]]:
+def generate_cards(
+    provider: LLMProvider, topic_title: str, section: str, previous_section: str = ""
+) -> Iterator[list[GeneratedCard]]:
     """Ask the LLM for multiple-choice and free-text cards on one section, and yield the good ones.
+
+    `previous_section` is the one before it in the same notes, only to know who the notes are about. Quotes
+    are looked for in `section` alone, so a card about the previous one is dropped.
 
     They come in lists of cards that are ready to save, not in one list, because every free-text card costs
     requests of its own: the caller can save what is ready before a later request fails, and stop asking.
@@ -34,7 +43,7 @@ def generate_cards(provider: LLMProvider, topic_title: str, section: str) -> Ite
 
     Raises LLMError when the LLM fails. Individual bad cards are dropped, not raised.
     """
-    user_prompt = SECTION_USER_PROMPT.format(topic_title=topic_title, section=section)
+    user_prompt = _normal_cards_user_prompt(topic_title, section, previous_section)
     response = provider.complete_json(GENERATION_PROMPT.system, user_prompt, GENERATION_PROMPT.schema)
     cards = _valid_cards(_raw_cards(response), section)
 
@@ -80,8 +89,16 @@ def generate_comparison(
     return cards[0] if cards else None
 
 
+def _normal_cards_user_prompt(topic_title: str, section: str, previous_section: str) -> str:
+    if not previous_section:
+        return SECTION_USER_PROMPT.format(topic_title=topic_title, section=section)
+    return SECTION_AFTER_ANOTHER_USER_PROMPT.format(
+        topic_title=topic_title, before=previous_section, section=section
+    )
+
+
 def _with_fitting_answer(provider: LLMProvider, card: GeneratedCard) -> GeneratedCard | None:
-    """The free-text card with an answer that holds only what its question asks for, or None."""
+    """The free-text card, with a shorter answer when that can be done well. None when it is no good."""
     check = check_answer(provider, card.question, card.answer)
     if check.fits_as_it_is:
         return card
@@ -91,10 +108,11 @@ def _with_fitting_answer(provider: LLMProvider, card: GeneratedCard) -> Generate
 
     shorter = shorten_answer(provider, card.question, card.answer, check.not_asked)
     if shorter is None:
+        # Something extra in an answer is better than no card.
         logger.info(
-            "Dropped card (answer does not fit: %s, and no usable shorter answer): %r", check.problem, card
+            "Kept the whole answer of a card (not asked for: %s, but no clean cut): %r", check.not_asked, card
         )
-        return None
+        return card
     logger.info("Shortened the answer of a card from %r to %r", card.answer, shorter)
     return replace(card, answer=shorter)
 

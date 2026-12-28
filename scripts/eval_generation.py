@@ -7,8 +7,8 @@ cards, and one card of a special kind, taking the next kind each time as the app
 section gets a card of every special kind, which takes much longer. With two or more files it also makes a
 card that compares the first two.
 
-Prints the cards, every answer that was shortened, and how many cards the checks dropped, so prompt changes
-can be compared by eye.
+Prints the cards, every answer that was shortened or could not be, and how many cards the checks dropped, so
+prompt changes can be compared by eye.
 """
 
 import argparse
@@ -33,7 +33,7 @@ SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
 
 class DropCounter(logging.Handler):
-    """Prints what card_requests.py logs about rejected and shortened cards, and counts the rejected ones."""
+    """Prints what card_requests.py logs about rejected cards and long answers, and counts the rejected."""
 
     def __init__(self):
         super().__init__()
@@ -46,6 +46,8 @@ class DropCounter(logging.Handler):
             print(f"  DROPPED: {message}")
         elif message.startswith("Shortened"):
             print(f"  SHORTENED: {message}")
+        elif message.startswith("Kept the whole answer"):
+            print(f"  NOT SHORTENED: {message}")
 
 
 def print_card(card: GeneratedCard) -> None:
@@ -77,10 +79,10 @@ def print_indented(label: str, text: str) -> None:
 
 
 def evaluate_section(
-    provider: LLMProvider, topic_title: str, section: str, special_kinds: list[str]
+    provider: LLMProvider, topic_title: str, section: str, previous_section: str, special_kinds: list[str]
 ) -> list[GeneratedCard]:
     """Make and print the cards for one section, and return them."""
-    cards = list(chain.from_iterable(generate_cards(provider, topic_title, section)))
+    cards = list(chain.from_iterable(generate_cards(provider, topic_title, section, previous_section)))
     for card in cards:
         print_card(card)
 
@@ -104,7 +106,9 @@ def evaluate_file(provider: LLMProvider, path: Path, all_kinds: bool) -> int:
         print(f"\n--- Section {index + 1} ({len(section)} chars) ---")
         next_kind = SPECIAL_KINDS[index % len(SPECIAL_KINDS)]
         special_kinds = SPECIAL_KINDS if all_kinds else [next_kind]
-        kept_total += len(evaluate_section(provider, topic_title_of(path), section, special_kinds))
+        previous_section = sections[index - 1] if index > 0 else ""
+        cards = evaluate_section(provider, topic_title_of(path), section, previous_section, special_kinds)
+        kept_total += len(cards)
     return kept_total
 
 

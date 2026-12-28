@@ -174,3 +174,39 @@ def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
     printed = capsys.readouterr().out
     assert "SHORTENED: Shortened the answer of a card from 'The soul, in any way.' to 'The soul.'" in printed
     assert "Kept 1 cards, dropped 0 because of a problem." in printed
+
+
+def test_evaluation_sends_each_section_with_the_one_before_it(tmp_path):
+    notes = tmp_path / "notes.md"
+    first, second = "The oven broke. " * 80, "The mill closed. " * 80
+    notes.write_text(f"{first}\n\n{second}", encoding="utf-8")
+    provider = FakeProvider([{"cards": []}] * 4)
+
+    eval_generation.evaluate_file(provider, notes, all_kinds=False)
+
+    assert "<before>" not in provider.calls[0].user
+    assert f"<before>\n{first.strip()}\n</before>" in provider.calls[2].user
+
+
+def test_evaluation_shows_an_answer_that_could_not_be_shortened(
+    monkeypatch, capsys, tmp_path, restore_card_logger
+):
+    notes = tmp_path / "notes.md"
+    notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
+    card = {
+        "kind": "free_text",
+        "question": "What do things not touch?",
+        "answer": "The soul in any way.",
+        "source_quote": "Things themselves do not touch the soul.",
+    }
+    extra = {"not_asked": "in any way", "answers": True, "good": False}
+    provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: settings_for("mock"))
+    monkeypatch.setattr(eval_generation, "get_provider", lambda settings: provider)
+    monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
+
+    assert eval_generation.main() == 0
+
+    printed = capsys.readouterr().out
+    assert "NOT SHORTENED: Kept the whole answer of a card" in printed
+    assert "Kept 1 cards, dropped 0 because of a problem." in printed

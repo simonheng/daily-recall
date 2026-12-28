@@ -14,8 +14,13 @@ The cards are then made in the background by [job.py](../quiz/generation/job.py)
 the notes into sections of about 1,500 characters ([chunking.py](../quiz/notes/chunking.py)) and asks the model for cards
 twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
 
-- once for 2 to 4 multiple-choice and free-text cards,
+- once for multiple-choice and free-text cards, one for every idea worth remembering: usually 6 to 10, and never
+  more than 10. A section often says "he" where the one before it has the name, so that one is sent along, only to
+  say who the notes are about. A card about it is dropped, because its quote is not in the section.
 - once for one card of a special type, such as sort into groups. The special types take turns.
+
+With this many cards, making them takes a while: on a small home computer about 1.5 minutes per section for the
+normal cards (with 2 to 4 cards it was about 45 seconds), not counting the checks below.
 
 Some cards cost one request more: the model is asked whether the card is good.
 
@@ -23,8 +28,8 @@ Some cards cost one request more: the model is asked whether the card is good.
 - Every free-text card ([free_text.py](../quiz/question_types/free_text.py)). What you type is compared with its
   answer, so that answer must hold what the question asks for and nothing more. The model does not get the notes
   here: with them in view it finds everything in the same sentence fitting. A card that does not answer its question
-  is dropped. A card with something extra gets a shorter answer, in one more request, and the app only accepts it when
-  it is shorter and has no word that was not in the old answer.
+  is dropped. For a card with something extra it is asked for a shorter answer, in one more request. The app only
+  takes it when it is a clean cut of the old one, from a comma, a semicolon or "and". Otherwise the card keeps its whole answer.
 
 Every card is checked before it is saved ([checks.py](../quiz/cards/checks.py)). It must be complete, and all its quotes
 must be in the notes. A quote has the words of the notes: models slip when they copy, and when one changed a word, the

@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from quiz.llm.schemas import TEXT, list_of, object_with, one_of
 from quiz.question_types.kinds import Kind
 
-MAX_CARDS_PER_SECTION = 4
+MAX_CARDS_PER_SECTION = 10
 
 
 @dataclass(frozen=True)
@@ -61,11 +61,28 @@ Notes:
 
 Make the card or cards for these notes."""
 
+# A section often says "he" where the section before it has the name. Only for multiple choice and free text.
+SECTION_AFTER_ANOTHER_USER_PROMPT = """\
+Title: {topic_title}
+
+The notes just before these, only to know who or what these notes are about. Make no cards about them:
+<before>
+{before}
+</before>
+
+Notes:
+<section>
+{section}
+</section>
+
+Make the card or cards for these notes."""
+
 # --- Multiple choice and free text ----------------------------------------------------------------
 
 GENERATION_PROMPT = CardPrompt(
     instructions="""\
-Make 2 to 4 cards, of both kinds:
+Make a card for every idea in the notes that is worth remembering: usually 6 to 10 cards, each about
+something else, and of both kinds:
 - "multiple_choice": a question with exactly 4 different "choices". One of them is the "answer", copied
   exactly. The other three are believable but wrong according to the notes.
 - "free_text": a question the reader answers in one or two sentences, such as "Why ..." or "How ...". Its
@@ -80,10 +97,17 @@ against them. So:
 - Ask "why" or "what caused" only when the notes themselves give the cause. What something was like, or what
   happened during it, is not its cause: then ask what happened.
 
+The reader sees a question weeks later, without the notes. So every question:
+- is clear on its own: it names the person or the thing, and never says only "he" or "it". When the notes do
+  not say who "he" is, make no card about it;
+- asks one thing, not two;
+- does not already hold its answer.
+
 Ask about ideas, arguments, causes and consequences, not about small details. "source_quote" is the passage
 of the notes that has the answer.
 
-Make fewer cards when the notes are short. If they have nothing worth remembering, answer {"cards": []}.
+Go through the notes from the first sentence to the last, so that no part is left out. Make fewer cards
+when the notes are short. If they have nothing worth remembering, answer {"cards": []}.
 """,
     example_notes=(
         "Plato distrusted democracy. He compared the state to a ship: nobody would let the passengers vote "
