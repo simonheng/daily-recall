@@ -3,7 +3,8 @@
 from pydantic import BaseModel, Field, model_validator
 
 from quiz.llm.card_prompts import CardPrompt
-from quiz.llm.schemas import TEXT, list_of, object_with
+from quiz.llm.puzzle_checks import PuzzleCheckPrompt
+from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.notes.texts import contains_words
 from quiz.question_types.base import CleanText, require_all_different
 from quiz.question_types.kinds import Kind
@@ -11,17 +12,18 @@ from quiz.question_types.placement import PlacementQuestion
 
 SORT_GROUPS_PROMPT = CardPrompt(
     instructions="""\
-Make one card with 4 to 6 statements that the reader sorts into 2 or 3 groups, such as two schools, two
-peoples, or causes and consequences.
-- "question": says what to sort.
+Make one card with 4 to 6 statements that the reader sorts into 2 or 3 groups.
+
+First look for 2 or 3 things of the same sort that the notes compare or set against each other, such as two
+schools, two peoples, two kings, or causes and consequences. The notes must say at least 2 things about each.
+Most notes do not have this. Then answer {"cards": []}.
+- "groups_are": what every group is, such as "school of thought". It must be true of each group.
+- "question": asks which group each statement belongs to.
 - "groups": the names of the groups.
 - "statements": each statement has:
   - "text": the statement in a few words, without the name of any group.
-  - "group": the group it belongs to, copied exactly from "groups". It fits only this group.
+  - "group": the group it belongs to, copied exactly from "groups". It is clearly wrong for the other groups.
   - "quote": the sentence of the notes that says so.
-
-Every group has at least one statement. If the notes do not describe 2 groups with 4 statements in total,
-answer {"cards": []}.
 """,
     example_notes=(
         "The Epicureans saw pleasure as the goal of life and stayed out of politics. The Stoics held that "
@@ -29,6 +31,7 @@ answer {"cards": []}.
     ),
     example_cards=[
         {
+            "groups_are": "school of philosophy",
             "question": "Who thought this: the Epicureans or the Stoics?",
             "content": {
                 "groups": ["Epicureans", "Stoics"],
@@ -57,12 +60,32 @@ answer {"cards": []}.
             },
         }
     ],
+    # "groups_are" is never stored: writing it first makes the model think about what the groups are.
     card_schema=object_with(
+        groups_are=TEXT,
         question=TEXT,
         content=object_with(
             groups=list_of(TEXT, max_items=3),
             statements=list_of(object_with(text=TEXT, group=TEXT, quote=TEXT), max_items=6),
         ),
+    ),
+)
+
+SORT_GROUPS_CHECK = PuzzleCheckPrompt(
+    instructions="""\
+The reader sees the statements and puts each one in the right group.
+- "groups_are": for each group, what it is, in one or two words, such as "king", "people", "school" or
+  "period".
+- "also_fit": the statements that the notes, or common sense, also make true of another group than the
+  intended one.
+- "reason": one short sentence.
+- "good": true only if the groups are of the same sort and clearly different, and each statement fits one
+  group only.""",
+    schema=object_with(
+        groups_are=list_of(TEXT, max_items=3),
+        also_fit=list_of(TEXT, max_items=6),
+        reason=TEXT,
+        good=YES_OR_NO,
     ),
 )
 
@@ -78,6 +101,7 @@ class SortGroups(PlacementQuestion):
     kind = Kind.SORT_GROUPS
     label = "Sort into groups"
     special_prompt = SORT_GROUPS_PROMPT
+    puzzle_check = SORT_GROUPS_CHECK
     # Several statements can go into one group.
     choices_can_repeat = True
 
@@ -119,6 +143,11 @@ class SortGroups(PlacementQuestion):
             if any(contains_words(statement.text, group) for group in self.groups):
                 return "a statement contains the name of a group"
         return ""
+
+    def puzzle_text(self) -> str:
+        groups = ", ".join(self.groups)
+        statements = "\n".join(f"- {statement.text} -> {statement.group}" for statement in self.statements)
+        return f"Groups: {groups}\nStatements and their intended group:\n{statements}"
 
     def editable_texts(self) -> dict[str, str]:
         groups = {f"Group {number}": group for number, group in enumerate(self.groups, start=1)}

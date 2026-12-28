@@ -17,7 +17,7 @@ from quiz.llm.mock_cards import (
 )
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import DEBATE_VERDICT_SYSTEM_PROMPT, OBJECTION_SYSTEM_PROMPT
-from quiz.question_types.registry import SPECIAL_PROMPTS
+from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_PROMPTS
 from quiz.question_types.who_am_i import GUESS_SYSTEM_PROMPT
 
 MIN_GRADING_WORD_LENGTH = 3
@@ -35,6 +35,8 @@ class MockProvider:
         for kind, prompt in SPECIAL_PROMPTS.items():
             if system == prompt.system:
                 return {"cards": make_mock_special_cards(kind, _text_in_tag(user, "section"))}
+        if system in [check.system for check in PUZZLE_CHECKS.values()]:
+            return {"reason": "Mock check (no LLM).", "good": True}
         if system == COMPARISON_PROMPT.system:
             section, other_section = _text_in_tag(user, "section"), _text_in_tag(user, "other_section")
             return {"cards": make_mock_comparison(section, other_section)}

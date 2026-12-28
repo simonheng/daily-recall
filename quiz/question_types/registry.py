@@ -1,6 +1,7 @@
 """The list of all question types, and how the app gets from `Card.kind` to the type."""
 
 from quiz.llm.card_prompts import CardPrompt
+from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.models import Card
 from quiz.question_types.base import QuestionType
 from quiz.question_types.compare_topics import CompareTopics
@@ -49,6 +50,10 @@ SPECIAL_PROMPTS: dict[str, CardPrompt] = {
     each.kind: each.special_prompt for each in QUESTION_TYPES if each.special_prompt
 }
 SPECIAL_KINDS: list[str] = list(SPECIAL_PROMPTS)
+# The types whose new cards the LLM judges before they are saved.
+PUZZLE_CHECKS: dict[str, PuzzleCheckPrompt] = {
+    each.kind: each.puzzle_check for each in QUESTION_TYPES if each.puzzle_check
+}
 
 
 def load_content(card: Card) -> QuestionType:

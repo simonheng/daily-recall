@@ -18,6 +18,7 @@ from quiz.models import Card, NoteSource, SourceStatus
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND, load_content
 from tests.factories import make_source, make_topic
+from tests.raw_cards import GOOD_PUZZLE
 
 # Two paragraphs of about 1,000 characters each, so the notes are split into two sections.
 FIRST_PARAGRAPH = "Things themselves do not touch the soul. " + "The Stoic examines each impression. " * 27
@@ -291,6 +292,56 @@ def test_a_failed_special_request_keeps_the_normal_cards(session_factory):
     source = load_source(session_factory, source_id)
     assert (source.status, source.error) == (SourceStatus.DONE, "Ollama timed out")
     assert count_cards(session_factory) == 1
+
+
+MATCHES = [("Things", "Stay outside"), ("Soul", "Is left alone"), ("Sage", "Looks")]
+# Match pairs about the first paragraph, with the fields that only make the model think.
+MATCH_PAIRS_RESPONSE = {
+    "cards": [
+        {
+            "items_are": "thing",
+            "matches_are": "what is said of it",
+            "question": "Match each thing with what is said of it.",
+            "content": {
+                "pairs": [
+                    {"left": left, "right": right, "quote": "Things themselves do not touch the soul."}
+                    for left, right in MATCHES
+                ]
+            },
+        }
+    ]
+}
+
+
+def run_with_match_pairs(session_factory, *check_answers) -> int:
+    """Generate cards for one section that gets "match pairs" as its special card."""
+    source_id = SPECIAL_KINDS.index(Kind.MATCH_PAIRS)
+    with session_factory() as db:
+        topic = make_topic(db)
+        db.add(NoteSource(id=source_id, topic_id=topic.id, name="Pasted notes", text=FIRST_PARAGRAPH))
+        db.commit()
+    normal_cards = cards_response("Things themselves do not touch the soul")
+    provider = FakeProvider([normal_cards, MATCH_PAIRS_RESPONSE, *check_answers])
+    run_generation(session_factory, lambda: provider, source_id)
+    return source_id
+
+
+def test_a_puzzle_is_saved_without_the_fields_that_only_make_the_model_think(session_factory):
+    run_with_match_pairs(session_factory, GOOD_PUZZLE)
+
+    with session_factory() as db:
+        card = db.scalars(select(Card).where(Card.kind == Kind.MATCH_PAIRS)).one()
+        assert list(card.content) == ["pairs"]
+        assert list(card.content["pairs"][0]) == ["left", "right", "quote"]
+
+
+def test_a_failed_puzzle_check_keeps_the_other_cards_of_the_section(session_factory):
+    source_id = run_with_match_pairs(session_factory, LLMError("Ollama timed out"))
+
+    source = load_source(session_factory, source_id)
+    assert (source.status, source.error, source.sections_done) == (SourceStatus.DONE, "Ollama timed out", 1)
+    with session_factory() as db:
+        assert [card.kind for card in db.scalars(select(Card))] == [Kind.FREE_TEXT]
 
 
 class ProgressRecorder(FakeProvider):

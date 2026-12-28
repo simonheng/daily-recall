@@ -5,8 +5,8 @@ type. After the last section: up to two comparisons with other topics (compariso
 
 Progress is written to the NoteSource row after every section (sections_done / sections_total), and the topic
 page and the home page ask for it while cards are being made. All sections done but still generating means
-that comparisons are being made. Cards are saved after every request to the LLM, so a failing request never
-loses the cards made before it.
+that comparisons are being made. Cards are saved as soon as they are ready, so a failing request never loses
+the cards saved before it. A puzzle is ready only after its check, so a failing check loses that one puzzle.
 """
 
 import logging
@@ -134,7 +134,8 @@ def finish_job(job: GenerationJob) -> None:
 
 
 def make_section_cards(job: GenerationJob, section_index: int) -> None:
-    """The normal cards and one special card. Each is saved right away, so a later failure can't lose it."""
+    """The normal cards and one special card. The normal ones are saved first, so a later failure can't lose
+    them. A puzzle is saved only after its check."""
     section = job.sections[section_index]
     # Starting at the source's id gives short notes, which have only one section, different kinds too.
     special_kind = SPECIAL_KINDS[(job.source_key.id + section_index) % len(SPECIAL_KINDS)]

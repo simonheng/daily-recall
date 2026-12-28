@@ -24,6 +24,7 @@ from typing import Annotated, ClassVar, Self
 from pydantic import AfterValidator, BaseModel, ValidationError
 
 from quiz.llm.card_prompts import CardPrompt
+from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.models import Card
 from quiz.notes.texts import simplified_text
 from quiz.question_types.kinds import Kind
@@ -41,6 +42,9 @@ class QuestionType(BaseModel):
     # Is it made one card at a time, with a prompt of its own? Order events is. These types take turns, one
     # per section of the notes.
     special_prompt: ClassVar[CardPrompt | None] = None
+    # Does the LLM judge a new card before it is saved? Match pairs does: the app's own checks can't tell
+    # whether a puzzle makes sense.
+    puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None
     # Does it take a while to answer, as defend a view does? At most one a day, as the last card of the quiz.
     is_long: ClassVar[bool] = False
     # Would the topic's title give the answer away? For who am I it can, so it is only shown with the answer.
@@ -73,7 +77,12 @@ class QuestionType(BaseModel):
 
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
         """Why can't a card from the LLM or a file be used? "" when it is fine.
-        Match pairs: a match contains the item it belongs to."""
+        Match pairs: a match contains the name of an item."""
+        return ""
+
+    def puzzle_text(self) -> str:
+        """How does the LLM read the card when it judges it with `puzzle_check`? Without the question.
+        Match pairs: each item with its match."""
         return ""
 
     # --- Editing a card ---

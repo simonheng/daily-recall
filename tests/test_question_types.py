@@ -9,6 +9,7 @@ from quiz.models import Card
 from quiz.question_types.base import QuestionType, first_problem
 from quiz.question_types.compare_topics import CompareTopics
 from quiz.question_types.kinds import Kind
+from quiz.question_types.order_events import OrderEvents
 from quiz.question_types.placement import PlacementQuestion
 from quiz.question_types.registry import (
     QUESTION_TYPES,
@@ -311,15 +312,78 @@ def test_statement_names_a_group(statement, problem):
 @pytest.mark.parametrize(
     ("right", "problem"),
     [
-        ("The city of SARGON-II!", "a match contains the item it belongs to"),
+        ("The city of SARGON-II!", "a match contains the name of an item"),
         ("The city of Sargon", ""),
-        ("Successor of Sennacherib", ""),  # another item, not its own
+        ("Successor of Sennacherib", "a match contains the name of an item"),  # another item, not its own
     ],
 )
-def test_match_names_its_item(right, problem):
+def test_match_names_an_item(right, problem):
     content = match_pairs(("Sennacherib", "Nineveh"), ("Sargon II", right), ("Ashurnasirpal II", "Nimrud"))
 
     assert content.problem_in_new_card("", "", "") == problem
+
+
+ORDER_NOTES = "Ashur was founded first. In 612 BC Nineveh fell. Two years later Harran fell too."
+
+
+@pytest.mark.parametrize(
+    ("whens", "problem"),
+    [
+        (["first", "In 612 BC", "Two years later"], ""),
+        (["FIRST", "in 612 BC.", "two years later"], ""),
+        # Cards that were saved before, or written by hand, don't say when.
+        ([None, None, None], ""),
+        (["first", "in 614 BC", None], "the notes don't say when an event happened"),
+        (["first", "", None], "the notes don't say when an event happened"),
+        (["first", "In 612 BC", "in 612 BC"], "two events happened at the same date"),
+        # Without a number, the same words can point to different moments.
+        (["Two years later", "Two years later", None], ""),
+    ],
+)
+def test_when_the_events_happened(whens, problem):
+    events = [
+        {"text": f"Event {number}", "quote": "q"} | ({} if when is None else {"when": when})
+        for number, when in enumerate(whens)
+    ]
+
+    assert OrderEvents(events=events).problem_in_new_card("", ORDER_NOTES, "") == problem
+
+
+@pytest.mark.parametrize(
+    ("notes", "whens", "problem"),
+    [
+        # The model writes a date its own way, so only its numbers must be in the notes.
+        ("He was born in 356 and died in 323 BC.", ["in 356 BC", "in 323 BC"], ""),
+        ("Athens was freed in 510 B.C.", ["510 BC"], ""),
+        ("He lived in the 4th century.", ["4th century BC"], ""),
+        ("He was born in 356.", ["in 35"], "the notes don't say when an event happened"),
+        ("He was born in 356.", ["from 356 to 323"], "the notes don't say when an event happened"),
+        # A number may stick to letters in one of the two.
+        ("He won in 490BC.", ["in 490 BC"], ""),
+        ("He won in 490 BC.", ["490BC"], ""),
+        ("It was May 4th, 1940.", ["4 May 1940"], ""),
+        # The same date with other small words before it.
+        ("In 490 BC they won.", ["In 490 BC", "490 BC"], "two events happened at the same date"),
+        ("In 490 BC they won.", ["in the year 490 BC", "on 490 BC"], "two events happened at the same date"),
+        ("In 490 BC they won.", ["at 490 BC", "The year 490 BC"], "two events happened at the same date"),
+        # One date inside another can still be another date.
+        ("It fell in 510 BC.", ["510 BC", "two years after 510 BC"], ""),
+        ("In May 1940 and June 1940.", ["May 1940", "June 1940"], ""),
+    ],
+)
+def test_the_date_of_an_event(notes, whens, problem):
+    whens = whens + [None] * (3 - len(whens))
+    events = [{"when": when, "text": f"Event {number}", "quote": "q"} for number, when in enumerate(whens)]
+
+    assert OrderEvents(events=events).problem_in_new_card("", notes, "") == problem
+
+
+def test_when_an_event_happened_is_not_stored():
+    events = [{"when": "first", "text": text, "quote": "q"} for text in ["a", "b", "c"]]
+
+    assert OrderEvents(events=events).model_dump() == {
+        "events": [{"text": text, "quote": "q"} for text in ["a", "b", "c"]]
+    }
 
 
 def test_first_problem_leaves_out_technical_details():

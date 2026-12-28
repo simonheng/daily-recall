@@ -9,6 +9,7 @@ from quiz.llm.card_prompts import GENERATION_PROMPT, SECTION_USER_PROMPT
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fake import FakeProvider
 from quiz.llm.grading import grade_answer
+from quiz.llm.puzzle_checks import PUZZLE_CHECK_USER_PROMPT, check_puzzle
 from quiz.question_types.compare_topics import (
     COMPARISON_PROMPT,
     COMPARISON_USER_PROMPT,
@@ -25,7 +26,7 @@ from quiz.question_types.defend_view import (
     raise_objection,
 )
 from quiz.question_types.kinds import Kind
-from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
+from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_KINDS, TYPES_BY_KIND
 from quiz.question_types.who_am_i import (
     GUESS_SCHEMA,
     GUESS_SYSTEM_PROMPT,
@@ -43,6 +44,8 @@ INSTRUCTIONS_AND_TEMPLATES = [
     GUESS_SYSTEM_PROMPT,
     OBJECTION_SYSTEM_PROMPT,
     DEBATE_VERDICT_SYSTEM_PROMPT,
+    *[check.system for check in PUZZLE_CHECKS.values()],
+    PUZZLE_CHECK_USER_PROMPT,
     SECTION_USER_PROMPT,
     COMPARISON_USER_PROMPT,
     GRADING_USER_PROMPT,
@@ -114,6 +117,21 @@ def test_schemas_of_the_answers_while_quizzing_are_small_objects():
     assert OBJECTION_SCHEMA["required"] == ["objection"]
 
 
+def test_the_three_puzzles_are_checked_a_second_time():
+    assert list(PUZZLE_CHECKS) == [Kind.ORDER_EVENTS, Kind.MATCH_PAIRS, Kind.SORT_GROUPS]
+
+
+@pytest.mark.parametrize("check", PUZZLE_CHECKS.values())
+def test_a_puzzle_check_explains_every_field_and_gives_its_verdict_last(check):
+    fields = list(check.schema["properties"])
+
+    assert fields[-2:] == ["reason", "good"]
+    assert check.schema["required"] == fields
+    assert check.schema["properties"]["good"] == {"type": "boolean"}
+    for field in fields:
+        assert f'"{field}"' in check.system
+
+
 @pytest.mark.parametrize("prompt_text", INSTRUCTIONS_AND_TEMPLATES)
 def test_no_prompt_assumes_that_the_notes_are_on_a_book_or_on_philosophy(prompt_text):
     # One line names a book as one of the things notes can be on.
@@ -139,3 +157,11 @@ def test_braces_in_the_readers_texts_are_sent_unchanged():
 
     texts_per_call = [call.user.count(BRACES) for call in provider.calls]
     assert texts_per_call == [2, 2, 4, 4, 1, 3, 6]
+
+
+def test_braces_in_notes_and_puzzles_are_sent_unchanged_to_the_check():
+    provider = FakeProvider([{"reason": "", "good": True}])
+
+    check_puzzle(provider, PUZZLE_CHECKS[Kind.MATCH_PAIRS], BRACES, BRACES, BRACES)
+
+    assert provider.calls[0].user.count(BRACES) == 3

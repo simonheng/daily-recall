@@ -17,17 +17,24 @@ twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
 - once for 2 to 4 multiple-choice and free-text cards,
 - once for one card of a special type, such as sort into groups. The special types take turns.
 
+An order, match or sort card costs a third request: the model is asked whether the puzzle is good
+([puzzle_checks.py](../quiz/llm/puzzle_checks.py)), and only a yes keeps it.
+
 Every card is checked before it is saved ([checks.py](../quiz/cards/checks.py)). It must be complete, and all its quotes
 must be in the notes. A quote has the words of the notes: models slip when they copy, and when one changed a word, the
 card gets the whole sentence from the notes instead ([texts.py](../quiz/notes/texts.py)). Some types have a rule of their
 own: a clue of "Who am I?" can't contain the answer. Cards that fail are dropped.
 
+The checks only see the form of a puzzle, not whether it makes sense. That is what the third request is for. So a section
+often gives no puzzle, on purpose.
+
 After the last section, [comparisons.py](../quiz/generation/comparisons.py) looks for sections of your other topics that go
 well with the new notes. They become up to two questions that compare two topics.
 
 Meanwhile the topic page shows how far it is, and the home page says which topics cards are being made for. Cards are
-saved after every request to the model, so a later problem does not lose them. If the app stops halfway, the notes are
-marked as failed at the next start, and "Regenerate cards" starts again.
+saved as soon as they are ready, so a later problem does not lose them. A puzzle is ready only after its check, so a
+failed check loses that one puzzle. If the app stops halfway, the notes are marked as failed at the next start, and
+"Regenerate cards" starts again.
 
 ### The daily quiz
 
@@ -256,6 +263,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [answer_prompts.py](../quiz/llm/answer_prompts.py) | The prompt that grades what you typed. Checking a guess and the debate are with their type |
 | [schemas.py](../quiz/llm/schemas.py) | Small helpers to describe the form of the model's answers |
 | [card_requests.py](../quiz/llm/card_requests.py) | Asks the model for cards |
+| [puzzle_checks.py](../quiz/llm/puzzle_checks.py) | Asks the model whether a new order, match or sort puzzle is good. What it asks about each is with its type |
 | [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
 
 **3. Web: `quiz/web/`**

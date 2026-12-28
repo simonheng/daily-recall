@@ -18,6 +18,7 @@ Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
+| Puzzles that make sense | A second request lets the LLM judge each new order, match and sort card. Better no puzzle than a bad one |
 | LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
 
 ## The types
@@ -59,6 +60,24 @@ Rules for all types:
 - Tapping fills the next empty place. Tapping something already placed takes it out again.
 - **Check** appears once everything is placed.
 - After a wrong first try, the right ones are marked and locked, and the user redoes only the others.
+
+#### Which puzzles are kept
+
+A puzzle can have a correct form and real quotes and still be nonsense, such as a period, a god and a king matched with
+loose facts. So a section often gives no puzzle, on purpose: most notes do not have what one needs.
+
+- The prompts ask for one sort of thing (match and sort) and for events that happened at a moment (order). The model
+  first writes what the items, matches or groups are, and when each event happened. These fields only make it think:
+  they are never stored or shown, and a card without them is valid.
+- The app checks what it can: no match names an item, and no statement names a group. Of the time the model gives for an
+  event (`when`), every run of digits must be a whole run of digits in the notes: "490 BC" fits "490BC" and "4 May" fits
+  "May 4th", but "35" does not fit "356". A `when` without digits must have all its words in the notes, in that order.
+  No two events have the same date: two `when` with a digit that are equal once "in", "on", "at", "the" and "year" are
+  dropped from their start.
+- A card that passes is judged by the LLM in a second request, which gets the section and the puzzle. It is saved only
+  when the answer says it is good. So each checked puzzle costs one extra request. A dropped one is logged with the
+  LLM's reason.
+- Only new cards from the LLM are judged, not cards from `scripts/import_cards.py`, saved ones or edited ones.
 
 ### Spot the mistake
 
@@ -116,7 +135,8 @@ changes nothing.
    get the `card`. The question also gets what `first_step()` returns, and the answer what the route adds. A name that is
    not there is an error.
 5. Does it have a prompt of its own? Then add a rule for the demo in `quiz/llm/mock_cards.py`, and an example of what the
-   model answers to `SPECIAL_CARDS` in `tests/raw_cards.py`.
+   model answers to `SPECIAL_CARDS` in `tests/raw_cards.py`. Should the LLM also judge its cards? Then give the class a
+   `puzzle_check` and a `puzzle_text`.
 6. Does it store something? Then add an example to `CONTENT_EXAMPLES` in `tests/factories.py`.
 7. How is it answered?
    - By putting things in places: nothing to do.
@@ -144,7 +164,7 @@ One file per type. A question type is a class, and an object of it is the conten
 models for `Card.content`, which also check that the content makes sense:
 
 ```python
-class Event(BaseModel): text: str; quote: str
+class Event(BaseModel): text: str; quote: str; when: str | None    # when: only for a new card, never stored
 class OrderEvents(PlacementQuestion): events: list[Event]      # 3-5, in the right order, all different
 
 class Pair(BaseModel): left: str; right: str; quote: str
@@ -179,6 +199,7 @@ class QuestionType(BaseModel):
     label: ClassVar[str]                                       # the name on the pages
     standard_question: ClassVar[str] = ""                      # for a type that always asks the same
     special_prompt: ClassVar[CardPrompt | None] = None         # for a type made one card at a time
+    puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None    # order, match, sort: the LLM judges a new card
     is_long: ClassVar[bool] = False                            # at most one a day, as the last card
     hides_topic_title: ClassVar[bool] = False                  # who_am_i: the title only comes with the answer
 
@@ -192,6 +213,7 @@ class QuestionType(BaseModel):
                                                                # item; None when the card has an answer of its own
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str
                                                                # why a card from the LLM or a file is dropped, or ""
+    def puzzle_text(self) -> str                               # the card without its question, for puzzle_check
     def editable_texts(self) -> dict[str, str]                 # field label -> text, for the edit form
     def with_texts(self, texts: dict[str, str]) -> Self        # a copy with these texts, one for every label
     def fixed_texts(self) -> dict[str, str]                    # label -> text the edit form only shows
@@ -220,6 +242,8 @@ SPECIAL_PROMPTS: dict[str, CardPrompt]                         # only the types 
                                                                # match_pairs, sort_groups, spot_mistake, who_am_i,
                                                                # defend_view; the order in which sections get them
 SPECIAL_KINDS: list[str]                                       # the kinds in SPECIAL_PROMPTS
+PUZZLE_CHECKS: dict[str, PuzzleCheckPrompt]                    # only the types with a puzzle_check: order_events,
+                                                               # match_pairs, sort_groups
 def load_content(card) -> QuestionType                         # an object for every kind, never None
 ```
 
@@ -230,13 +254,14 @@ What is checked later, because it needs the notes or the answer, or only holds f
 | `spot_mistake` | the passage is not word for word in the notes | - |
 | `who_am_i` | a clue contains the answer | the same |
 | `sort_groups` | a statement contains the name of a group | - |
-| `match_pairs` | a match contains the item it belongs to | - |
+| `match_pairs` | a match contains the name of an item, its own or another one | - |
+| `order_events` | the notes don't say a `when`, or two events have the same date (both explained under "Which puzzles are kept") | - |
 
 In the edit form the user may write anything, except a clue with the answer. `WhoAmI.reveals_answer(answer)` says whether
 a clue's text has it; the quotes of the clues may. The answer is not part of the content, so both methods get it.
 
-The checks of `sort_groups` and `match_pairs` only look at the content, but they must stay out of the model validator:
-they only hold for new cards, and cards edited that way would no longer load.
+These checks must stay out of the model validator: they only hold for new cards. Cards edited that way would no longer
+load, and `order_events` needs the notes. An event without a `when` is not checked for it.
 
 "All different" and "differs from it" compare texts with `simplified_text` from `quiz/notes/texts.py`, which ignores case,
 accents, punctuation and a leading "the". The models put every text on one line.
@@ -340,7 +365,7 @@ def validate_generated_card(raw_card, section, other_section="") -> CardCheck  #
   whole sentences of the notes that the quote comes from. A sentence ends after `.`, `!` or `?`, at a blank line, and
   before a list item or a heading.
 - A card that shows its own answer is dropped: a clue with the answer in it, a statement with the name of a group, or a
-  match with the name of its own item.
+  match with the name of an item.
 - The four options of `multiple_choice` are checked here, not by the type: they are not part of its content.
 
 ### `quiz/cards/editing.py` (core)
@@ -401,13 +426,17 @@ A card prompt is a `CardPrompt`: instructions, an example and a schema. The prom
 `special_prompt`, and `COMPARISON_PROMPT` is in `quiz/question_types/compare_topics.py`. `card_prompts.py` has
 `CardPrompt`, the rules all card prompts share, and `GENERATION_PROMPT` for multiple choice and free text.
 `answer_prompts.py` has the prompt that grades a typed answer; the prompts that check a guess and run the debate
-are with their type.
+are with their type. `puzzle_checks.py` has what all puzzle checks share; what one of them asks is its type's
+`puzzle_check`, instructions and a schema with the verdict `good` last.
 
 ```python
 # card_requests.py
 def generate_cards(provider, topic_title, section) -> list[GeneratedCard]       # multiple_choice and free_text
 def generate_special_card(provider, kind, topic_title, section) -> GeneratedCard | None
 def generate_comparison(provider, topic_title, section, other_topic_title, other_section) -> GeneratedCard | None
+
+# puzzle_checks.py
+def check_puzzle(provider, prompt: PuzzleCheckPrompt, question, puzzle, section) -> Verdict    # Verdict(good, reason)
 
 # grading.py
 def grade_answer(provider, question, expected_answer, source_quote, user_answer) -> Grade
@@ -430,12 +459,17 @@ out:
 - `spot_mistake` and `who_am_i` need no `question`: they get a standard one.
 - The LLM answers every card request with `{"cards": [raw card, ...]}`. For special cards and comparisons the app fills in
   `kind` itself. The other answers are `{"verdict": ..., "feedback": ...}` for `grade_answer` and `judge_debate`,
-  `{"same": true}` for `is_right_guess` and `{"objection": ...}` for `raise_objection`.
+  `{"same": true}` for `is_right_guess`, `{"objection": ...}` for `raise_objection` and `{..., "reason": ..., "good": true}`
+  for `check_puzzle`.
+- The raw cards of the three puzzles may have `items_are` and `matches_are` (match), `groups_are` (sort), and a `when`
+  per event (order). Of these the app only reads `when`, to check it.
 
 How the functions behave:
 
 - One LLM call makes one kind of special card, with a schema for just that kind. Small local models do much better with
   short, focused requests than with one schema that covers everything.
+- For order, match and sort, `generate_special_card` makes a second call, `check_puzzle`, when the card passed the
+  checks. It gives None unless `good` is exactly true. An LLMError there is passed on, so the puzzle is not saved.
 - "Nothing suitable in this section" is a normal answer (an empty list), not an error.
 - Blank messages never reach the LLM. A blank guess is not right, a debate with a blank argument or a blank reply is
   judged wrong, and `raise_objection` answers a blank argument with a fixed request to make a case.
@@ -447,8 +481,9 @@ For each section: `generate_cards`, then one special card, taking the next kind 
 kind depends on the id of the note source, so that several short notes don't all get the same kind. After the last
 section: up to 2 comparisons with sections from other topics.
 
-- Cards are saved after every LLM call, so a failing call never loses the cards made before it. A section counts as
-  done after its last call. All sections done but still generating means that comparisons are being made.
+- Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A puzzle is
+  ready only after its check, so a failing check loses that one puzzle. A section counts as done after its last call.
+  All sections done but still generating means that comparisons are being made.
 - Notes are recognised by their id and creation time, because SQLite gives the id of deleted notes to new ones.
 - A section of another topic that is already in a comparison with this topic is not used again. Regenerating a note source
   also deletes the comparisons that other topics made with it, because the new run makes new ones.

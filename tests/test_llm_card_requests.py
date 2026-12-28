@@ -1,6 +1,7 @@
 """Tests for quiz/llm/card_requests.py: what is asked of the model, and what comes back."""
 
 import copy
+import logging
 
 import pytest
 
@@ -15,11 +16,13 @@ from tests.raw_cards import (
     ASSYRIA,
     COMPARISON,
     GOOD_CHOICES,
+    GOOD_PUZZLE,
     OTHER_SECTION,
     SECTION,
     SPECIAL_CARDS,
     free_text,
     multiple_choice,
+    special_card,
 )
 
 # --- generate_cards ---
@@ -104,7 +107,7 @@ def test_llm_error_is_passed_on():
 @pytest.mark.parametrize("kind", SPECIAL_KINDS)
 def test_makes_one_special_card_with_the_prompt_of_its_kind(kind):
     # The LLM is not asked for the kind, so its answer does not have one.
-    provider = FakeProvider([{"cards": [copy.deepcopy(SPECIAL_CARDS[kind])]}])
+    provider = FakeProvider([{"cards": [copy.deepcopy(SPECIAL_CARDS[kind])]}, GOOD_PUZZLE])
 
     card = generate_special_card(provider, kind, "Assyria", ASSYRIA)
 
@@ -123,7 +126,8 @@ def test_makes_one_special_card_with_the_prompt_of_its_kind(kind):
 
 def test_takes_the_first_valid_special_card():
     invalid = {"question": "Put these in order.", "content": {"events": []}}
-    provider = FakeProvider([{"cards": [invalid, "nonsense", SPECIAL_CARDS[Kind.ORDER_EVENTS]]}])
+    cards = [invalid, "nonsense", SPECIAL_CARDS[Kind.ORDER_EVENTS]]
+    provider = FakeProvider([{"cards": cards}, GOOD_PUZZLE])
 
     card = generate_special_card(provider, Kind.ORDER_EVENTS, "Assyria", ASSYRIA)
 
@@ -135,6 +139,92 @@ def test_special_card_is_none_when_the_card_is_invalid():
     provider = FakeProvider([{"cards": [invalid]}])
 
     assert generate_special_card(provider, Kind.ORDER_EVENTS, "Assyria", ASSYRIA) is None
+
+
+# --- The second check of a puzzle ---
+
+# Each puzzle as the LLM reads it when it is asked whether it is good.
+PUZZLES_AS_TEXT = {
+    Kind.ORDER_EVENTS: """\
+Question: Put the deeds of these kings in order.
+Events in the intended order:
+1. The army is reformed
+2. Samaria falls
+3. Nineveh becomes the capital""",
+    Kind.MATCH_PAIRS: """\
+Question: Match each king with his deed.
+Items and their intended matches:
+- Tiglath-Pileser III -> Reformed the army
+- Sargon II -> Took Samaria
+- Sennacherib -> Moved the capital""",
+    Kind.SORT_GROUPS: """\
+Question: Before or after the fall of Samaria?
+Groups: Before, After
+Statements and their intended group:
+- The army reform -> Before
+- The new capital -> After
+- The end of Nineveh -> After
+- The library -> After""",
+}
+
+
+@pytest.mark.parametrize("kind", PUZZLES_AS_TEXT)
+def test_a_puzzle_is_kept_when_the_llm_finds_it_good(kind):
+    provider = FakeProvider([{"cards": [special_card(kind)]}, GOOD_PUZZLE])
+
+    card = generate_special_card(provider, kind, "Assyria", ASSYRIA)
+
+    assert card.kind == kind
+    check = provider.calls[1]
+    assert check.system == TYPES_BY_KIND[kind].puzzle_check.system
+    assert check.schema == TYPES_BY_KIND[kind].puzzle_check.schema
+    assert check.user == (
+        f"Notes:\n<section>\n{ASSYRIA}\n</section>\n\nPuzzle:\n{PUZZLES_AS_TEXT[kind]}\n\nCheck this puzzle."
+    )
+
+
+@pytest.mark.parametrize("kind", PUZZLES_AS_TEXT)
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"reason": "Loose facts.", "good": False},
+        {"reason": "Loose facts."},
+        {"reason": "Loose facts.", "good": "true"},
+        {"reason": "Loose facts.", "good": 1},
+    ],
+)
+def test_a_puzzle_is_dropped_unless_the_llm_says_it_is_good(kind, answer, caplog):
+    caplog.set_level(logging.INFO)
+    provider = FakeProvider([{"cards": [special_card(kind)]}, answer])
+
+    assert generate_special_card(provider, kind, "Assyria", ASSYRIA) is None
+
+    (message,) = caplog.messages
+    assert message.startswith("Dropped card (")
+    assert "Loose facts." in message
+
+
+def test_a_failed_puzzle_check_is_passed_on():
+    provider = FakeProvider([{"cards": [special_card(Kind.MATCH_PAIRS)]}, LLMError("down")])
+
+    with pytest.raises(LLMError):
+        generate_special_card(provider, Kind.MATCH_PAIRS, "Assyria", ASSYRIA)
+
+
+@pytest.mark.parametrize("kind", [kind for kind in SPECIAL_KINDS if kind not in PUZZLES_AS_TEXT])
+def test_other_special_cards_are_not_checked_a_second_time(kind):
+    provider = FakeProvider([{"cards": [special_card(kind)]}])
+
+    assert generate_special_card(provider, kind, "Assyria", ASSYRIA) is not None
+    assert len(provider.calls) == 1
+
+
+def test_a_puzzle_that_fails_the_apps_own_checks_is_not_sent_to_the_llm():
+    invalid = {"question": "Put these in order.", "content": {"events": []}}
+    provider = FakeProvider([{"cards": [invalid]}])
+
+    assert generate_special_card(provider, Kind.ORDER_EVENTS, "Assyria", ASSYRIA) is None
+    assert len(provider.calls) == 1
 
 
 # --- generate_comparison ---

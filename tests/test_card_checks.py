@@ -232,7 +232,50 @@ def test_a_match_must_not_contain_its_own_item():
     raw_card = special_card(Kind.MATCH_PAIRS)
     raw_card["content"]["pairs"][1]["right"] = "Samaria, taken by Sargon II"
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "a match contains the item it belongs to"
+    assert validate_generated_card(raw_card, ASSYRIA).problem == "a match contains the name of an item"
+
+
+def test_a_match_must_not_contain_another_item():
+    raw_card = special_card(Kind.MATCH_PAIRS)
+    raw_card["content"]["pairs"][2]["right"] = "Followed Sargon II"
+
+    assert validate_generated_card(raw_card, ASSYRIA).problem == "a match contains the name of an item"
+
+
+@pytest.mark.parametrize(
+    "whens, problem",
+    [
+        (["in 745 BC", "After him", "Then"], ""),
+        (["in 745 BC", "in 722 BC", "Then"], "the notes don't say when an event happened"),
+        (["in 745 BC", "in 745 BC", "Then"], "two events happened at the same date"),
+    ],
+)
+def test_the_events_of_a_new_card_happen_when_the_notes_say(whens, problem):
+    raw_card = special_card(Kind.ORDER_EVENTS)
+    for event, when in zip(raw_card["content"]["events"], whens, strict=True):
+        event["when"] = when
+
+    assert validate_generated_card(raw_card, ASSYRIA).problem == problem
+
+
+@pytest.mark.parametrize(
+    "kind, extra_fields",
+    [
+        (Kind.MATCH_PAIRS, {"items_are": "king", "matches_are": "his deed"}),
+        (Kind.SORT_GROUPS, {"groups_are": "time"}),
+        (Kind.ORDER_EVENTS, {}),
+    ],
+)
+def test_the_fields_that_only_make_the_model_think_are_not_kept(kind, extra_fields):
+    raw_card = special_card(kind) | extra_fields
+    if kind == Kind.ORDER_EVENTS:
+        raw_card["content"]["events"][0]["when"] = "in 745 BC"
+
+    card = validate_generated_card(raw_card, ASSYRIA).card
+
+    # The same as for a card without them, as saved before or written by hand.
+    assert card == validate_generated_card(special_card(kind), ASSYRIA).card
+    assert card.content == SPECIAL_CARDS[kind]["content"]
 
 
 ODD_VALUES = [None, 7, True, "", [], {}, [None], [[]], [{}], {"events": None}, {"clues": [1, 2, 3]}]
