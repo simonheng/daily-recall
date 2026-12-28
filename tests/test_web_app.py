@@ -39,6 +39,18 @@ def test_every_page_is_titled_with_the_name_of_the_app(client, web_db, url):
     assert client.app.title == "Daily Recall"
 
 
+@pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/settings"])
+def test_every_page_has_the_chosen_colour_scheme(client, web_db, url):
+    make_example_card(web_db, Kind.FREE_TEXT)
+    web_db.commit()
+    client.post("/settings", data={"questions_per_day": "10", "kinds": list(Kind), "color_scheme": "night"})
+    client.post("/quiz/start")
+
+    page = client.get(url).text
+
+    assert '<html lang="en" data-scheme="night">' in page
+
+
 def test_the_style_sheet_is_linked_with_its_version(client):
     """With the same address as before an update, a browser would go on with its old copy."""
     style_sheet = STATIC_DIR / "style.css"

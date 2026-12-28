@@ -8,8 +8,9 @@ from sqlalchemy import inspect, text
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.library import delete_topic
 from quiz.models import Card, NoteSource, Review, StudyDay, Topic
+from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
-from tests.old_databases import FIRST_VERSION_ROWS, FIRST_VERSION_TABLES
+from tests.old_databases import BEFORE_TOPICS_TABLES, FIRST_VERSION_ROWS, FIRST_VERSION_TABLES
 
 
 @pytest.fixture
@@ -107,6 +108,21 @@ def test_a_database_from_before_the_shared_quiz_gets_its_table_and_keeps_everyth
     after = all_rows(first_version_engine)
     assert after.pop("daily_quizzes") == []
     assert after == before
+
+
+def test_settings_from_before_the_colour_schemes_are_kept_and_get_violet(empty_engine):
+    preferences_table = next(sql for sql in BEFORE_TOPICS_TABLES if "CREATE TABLE preferences" in sql)
+    with empty_engine.begin() as connection:
+        connection.execute(text(preferences_table))
+        connection.execute(text("""INSERT INTO preferences VALUES (1, 7, '["defend_view"]')"""))
+
+    init_db(empty_engine)
+    init_db(empty_engine)
+
+    with make_session_factory(empty_engine)() as db:
+        preferences = load_preferences(db)
+        assert (preferences.questions_per_day, preferences.switched_off_kinds) == (7, [Kind.DEFEND_VIEW])
+        assert preferences.color_scheme == "violet"
 
 
 def test_updated_database_can_store_and_delete_a_comparison(first_version_engine):

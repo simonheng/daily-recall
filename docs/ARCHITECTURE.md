@@ -89,6 +89,11 @@ The server makes the HTML, and the browser keeps no data of its own. There is no
   And when the Back button brings the topic page from the browser's cache, it loads itself again, because its button
   would still say "Adding…".
 
+The colours are in [style.css](../quiz/web/static/style.css), one block of variables per colour scheme, and nowhere else.
+`data-scheme` on `<html>` says which block counts. [helpers.py](../quiz/web/helpers.py) gives every whole page the scheme
+chosen on the settings page, so no route has to. A new scheme is a block there and a name in
+[preferences.py](../quiz/preferences.py). The tests check that the two match and that all text can be read.
+
 [quiz_pages.py](../quiz/web/quiz_pages.py) makes the quiz pages and their pieces from the same templates:
 [quiz.html](../quiz/web/templates/quiz.html) is the page around the question, and the question inside it is the piece that
 HTMX replaces.
@@ -164,7 +169,7 @@ The model is never simply believed. Its cards are checked, and its grades are su
 | `Review` | One answer, with its rating |
 | `StudyDay` | A day on which the quiz was finished |
 | `DailyQuiz` | The quiz of one day: its cards and how many are done |
-| `Preferences` | The settings. There is one row at most |
+| `Preferences` | The settings: questions a day, question types and colour scheme. There is one row at most |
 
 The tables are in [models.py](../quiz/models.py). All question types share the `Card` table. What only one type needs, such as
 the events to put in order, is JSON in the column `content`, and the class of the type checks it.
@@ -271,12 +276,12 @@ From notes to saved cards, in `quiz/generation/`:
 | File | What it does |
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
-| [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, dates, the model |
+| [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the model |
 | [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type) |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/` |
-| [static/](../quiz/web/static/) | The style sheet, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
+| [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests
 

@@ -27,6 +27,21 @@
     <p class="hint">A type you switch off is not asked. Its cards stay, and come back when you switch it on again.</p>
   </section>
 
+  <section class="panel">
+    <h2>Colours</h2>
+    {% for scheme, name in COLOR_SCHEMES.items() %}
+      <label class="checkbox-row">
+        <input type="radio" name="color_scheme" value="{{ scheme }}" {% if scheme == chosen_color_scheme %}checked{% endif %}>
+        {{ name }}
+        {# Its own data-scheme gives the swatch the colours of that scheme. #}
+        <span class="swatch" data-scheme="{{ scheme }}" aria-hidden="true">
+          <span class="swatch-card"></span>
+          <span class="swatch-accent"></span>
+        </span>
+      </label>
+    {% endfor %}
+  </section>
+
   <button class="button button-primary button-big" type="submit">Save</button>
 </form>
 

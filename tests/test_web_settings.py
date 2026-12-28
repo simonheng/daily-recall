@@ -1,6 +1,10 @@
+import re
+
 import pytest
 
 from quiz.config import Settings
+from quiz.models import Preferences
+from quiz.preferences import COLOR_SCHEMES
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes.settings_page import describe_llm
@@ -16,29 +20,41 @@ def add_cards(web_db, *kinds: str) -> None:
     web_db.commit()
 
 
+def ticked(page: str, name: str) -> list[str]:
+    """The values of the ticked checkboxes or radio buttons of this name."""
+    return re.findall(rf'name="{name}" value="(\w+)" checked', page)
+
+
+def scheme_of(page: str) -> str:
+    """The colour scheme the whole page is shown in."""
+    return re.search(r'<html lang="en" data-scheme="(\w+)">', page).group(1)
+
+
 def test_the_menu_leads_to_a_page_with_the_standard_settings(client):
     assert 'href="/settings"' in client.get("/").text
 
     page = client.get("/settings").text
     assert 'value="10"' in page
-    assert page.count("checked") == len(ALL_KINDS)
+    assert ticked(page, "kinds") == ALL_KINDS
     assert "Your settings are saved" not in page
 
 
 def test_saved_settings_are_shown_again(client):
     chosen_kinds = [kind for kind in ALL_KINDS if kind != Kind.DEFEND_VIEW]
-    response = client.post("/settings", data={"questions_per_day": "7", "kinds": chosen_kinds})
+    response = client.post(
+        "/settings", data={"questions_per_day": "7", "kinds": chosen_kinds, "color_scheme": "violet"}
+    )
 
     assert "Your settings are saved" in response.text
     page = client.get("/settings").text
     assert 'value="7"' in page
-    assert page.count("checked") == len(ALL_KINDS) - 1
+    assert ticked(page, "kinds") == chosen_kinds
     assert f'value="{Kind.DEFEND_VIEW}" >' in page
 
 
 def test_the_quiz_has_the_chosen_number_of_questions(client, web_db):
     add_cards(web_db, *[Kind.FREE_TEXT] * 5)
-    client.post("/settings", data={"questions_per_day": "3", "kinds": ALL_KINDS})
+    client.post("/settings", data={"questions_per_day": "3", "kinds": ALL_KINDS, "color_scheme": "violet"})
 
     assert "3 cards" in client.get("/").text
     assert "Card 1 of 3" in start_quiz(client).text
@@ -47,13 +63,19 @@ def test_the_quiz_has_the_chosen_number_of_questions(client, web_db):
 def test_a_type_that_is_switched_off_is_not_asked_until_it_is_on_again(client, web_db):
     add_cards(web_db, Kind.FREE_TEXT, Kind.MULTIPLE_CHOICE, Kind.DEFEND_VIEW)
 
-    client.post("/settings", data={"questions_per_day": "10", "kinds": [Kind.MULTIPLE_CHOICE]})
+    client.post(
+        "/settings",
+        data={"questions_per_day": "10", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"},
+    )
     assert "1 card" in client.get("/").text
 
-    client.post("/settings", data={"questions_per_day": "10", "kinds": ALL_KINDS})
+    client.post("/settings", data={"questions_per_day": "10", "kinds": ALL_KINDS, "color_scheme": "violet"})
     assert "3 cards" in client.get("/").text
 
-    client.post("/settings", data={"questions_per_day": "10", "kinds": [Kind.MULTIPLE_CHOICE]})
+    client.post(
+        "/settings",
+        data={"questions_per_day": "10", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"},
+    )
     assert "Our judgements" in start_quiz(client).text
 
 
@@ -61,7 +83,10 @@ def test_a_quiz_that_was_started_keeps_its_questions(client, web_db):
     add_cards(web_db, *[Kind.FREE_TEXT] * 5)
     start_quiz(client)
 
-    client.post("/settings", data={"questions_per_day": "2", "kinds": [Kind.MULTIPLE_CHOICE]})
+    client.post(
+        "/settings",
+        data={"questions_per_day": "2", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"},
+    )
 
     assert "Card 1 of 5" in client.get("/quiz").text
 
@@ -69,8 +94,8 @@ def test_a_quiz_that_was_started_keeps_its_questions(client, web_db):
 @pytest.mark.parametrize(
     ("form", "problem"),
     [
-        ({"questions_per_day": "99", "kinds": [Kind.FREE_TEXT]}, "from 1 to 50"),
-        ({"questions_per_day": "8"}, "at least one question type"),
+        ({"questions_per_day": "99", "kinds": [Kind.FREE_TEXT], "color_scheme": "violet"}, "from 1 to 50"),
+        ({"questions_per_day": "8", "color_scheme": "violet"}, "at least one question type"),
     ],
 )
 def test_a_problem_is_shown_and_what_was_filled_in_stays(client, form, problem):
@@ -79,8 +104,77 @@ def test_a_problem_is_shown_and_what_was_filled_in_stays(client, form, problem):
     assert response.status_code == 400
     assert problem in response.text
     assert f'value="{form["questions_per_day"]}"' in response.text
-    assert response.text.count("checked") == len(form.get("kinds", []))
+    assert ticked(response.text, "kinds") == form.get("kinds", [])
     assert 'value="10"' in client.get("/settings").text
+
+
+def test_without_a_choice_the_colours_are_violet(client):
+    page = client.get("/settings").text
+
+    assert ticked(page, "color_scheme") == ["violet"]
+    assert scheme_of(page) == "violet"
+
+
+def test_every_colour_scheme_can_be_chosen_by_name_and_has_a_swatch(client):
+    page = client.get("/settings").text
+
+    assert list(COLOR_SCHEMES.values()) == ["Violet", "Ocean", "Graphite", "Night"]
+    for scheme, name in COLOR_SCHEMES.items():
+        assert re.search(rf'value="{scheme}"[^>]*>\s*{name}\s', page)
+        assert f'<span class="swatch" data-scheme="{scheme}"' in page
+
+
+@pytest.mark.parametrize("scheme", COLOR_SCHEMES)
+def test_the_chosen_colour_scheme_is_saved_and_shown(client, scheme):
+    form = {"questions_per_day": "10", "kinds": ALL_KINDS, "color_scheme": scheme}
+
+    saved_page = client.post("/settings", data=form).text
+
+    assert "Your settings are saved" in saved_page
+    for page in (saved_page, client.get("/settings").text):
+        assert ticked(page, "color_scheme") == [scheme]
+        assert scheme_of(page) == scheme
+
+
+def test_when_saving_fails_the_chosen_colour_scheme_stays_filled_in(client):
+    form = {"questions_per_day": "99", "kinds": ALL_KINDS, "color_scheme": "night"}
+
+    response = client.post("/settings", data=form)
+
+    assert response.status_code == 400
+    assert ticked(response.text, "color_scheme") == ["night"]
+    # Nothing was saved, so the page itself keeps its colours.
+    assert scheme_of(response.text) == "violet"
+
+
+@pytest.mark.parametrize(
+    "color_field",
+    [{}, {"color_scheme": ""}, {"color_scheme": "pink"}],
+    ids=["missing", "empty", "unknown"],
+)
+def test_a_save_without_a_known_colour_scheme_is_refused(client, color_field):
+    client.post("/settings", data={"questions_per_day": "10", "kinds": ALL_KINDS, "color_scheme": "ocean"})
+
+    form = {"questions_per_day": "5", "kinds": ALL_KINDS} | color_field
+    response = client.post("/settings", data=form)
+
+    assert response.status_code == 400
+    assert "Choose one of the colour schemes." in response.text
+    # The saved one is ticked, so that pressing Save again just works.
+    assert ticked(response.text, "color_scheme") == ["ocean"]
+    page = client.get("/settings").text
+    assert 'value="10"' in page
+    assert scheme_of(page) == "ocean"
+
+
+def test_an_unknown_colour_scheme_in_the_database_shows_violet(client, web_db):
+    web_db.add(Preferences(id=1, questions_per_day=7, switched_off_kinds=[], color_scheme="pink"))
+    web_db.commit()
+
+    assert scheme_of(client.get("/").text) == "violet"
+    page = client.get("/settings").text
+    assert ticked(page, "color_scheme") == ["violet"]
+    assert 'value="7"' in page
 
 
 def test_the_llm_is_described_without_the_api_key():

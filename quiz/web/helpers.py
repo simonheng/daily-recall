@@ -20,6 +20,7 @@ from quiz.generation import job
 from quiz.library import UNFINISHED_STATUSES
 from quiz.llm.base import LLMProvider, get_provider
 from quiz.models import SourceStatus
+from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
 from quiz.question_types.registry import KIND_LABELS
 from quiz.sessions import quiz_day_of
@@ -35,11 +36,22 @@ def file_version(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
 
 
-templates = Jinja2Templates(directory=TEMPLATES_DIR)
+def color_scheme_context(request: Request) -> dict:
+    """What base.html needs on every page. A function, so that pieces of a page don't read the database."""
+
+    def page_color_scheme() -> str:
+        with open_db(request) as db:
+            return load_color_scheme(db)
+
+    return {"page_color_scheme": page_color_scheme}
+
+
+templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[color_scheme_context])
 # A misspelled or forgotten name is an error, not an empty spot on the page.
 templates.env.undefined = StrictUndefined
 # Names the templates compare against, so the values are written only once.
 templates.env.globals.update(
+    COLOR_SCHEMES=COLOR_SCHEMES,
     KIND_LABELS=KIND_LABELS,
     NOT_PLACED=NOT_PLACED,
     SourceStatus=SourceStatus,

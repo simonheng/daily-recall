@@ -1,16 +1,75 @@
-/* Daily Recall: a calm, book-like look. Mobile first; wider screens only get more margin. */
+/* Daily Recall: serif text and a choice of colour schemes. Mobile first; wider screens only get more margin. */
+
+/* --- Colour schemes ----------------------------------------------------------------------------------- */
+
+/* All colours are here, a block per scheme of quiz/preferences.py, chosen with data-scheme on <html>. The first
+   one is also what a page without that attribute looks like, so it has to stay first. */
+:root,
+[data-scheme="violet"] {
+  color-scheme: light;
+  --paper: #f2f2f7;
+  --card: #ffffff;
+  --field: #ffffff;
+  --ink: #1c1c1e;
+  --muted: #5f5f66;
+  --line: #dbdbdb;
+  --accent: #5a45f3;
+  --accent-ink: #ffffff;
+  --correct: #186a32;
+  --partial: #7a5a00;
+  --wrong: #b3283f;
+  --notice: #e3e0ff;
+}
+
+[data-scheme="ocean"] {
+  color-scheme: light;
+  --paper: #eef4f8;
+  --card: #ffffff;
+  --field: #ffffff;
+  --ink: #14232e;
+  --muted: #52636f;
+  --line: #cfdce5;
+  --accent: #0b6296;
+  --accent-ink: #ffffff;
+  --correct: #186a32;
+  --partial: #7a5a00;
+  --wrong: #b3283f;
+  --notice: #d5eaf7;
+}
+
+[data-scheme="graphite"] {
+  color-scheme: light;
+  --paper: #f4f4f5;
+  --card: #ffffff;
+  --field: #ffffff;
+  --ink: #18181b;
+  --muted: #5b5b63;
+  --line: #d9d9de;
+  --accent: #3f3f46;
+  --accent-ink: #ffffff;
+  --correct: #186a32;
+  --partial: #7a5a00;
+  --wrong: #b3283f;
+  --notice: #e6e6ea;
+}
+
+[data-scheme="night"] {
+  color-scheme: dark;
+  --paper: #121212;
+  --card: #1e1e21;
+  --field: #29292d;
+  --ink: #f2f2f7;
+  --muted: #a9a9b2;
+  --line: #3a3a40;
+  --accent: #a99dff;
+  --accent-ink: #15122e;
+  --correct: #6fd07f;
+  --partial: #f1c84b;
+  --wrong: #ff8a8f;
+  --notice: #2b2749;
+}
 
 :root {
-  --paper: #faf6ee;
-  --card: #fffdf8;
-  --ink: #2b2620;
-  --muted: #6f655a;
-  --line: #e4dccd;
-  --accent: #7a4b2a;
-  --accent-ink: #fffdf8;
-  --correct: #2f6b3a;
-  --partial: #8a6a1a;
-  --wrong: #9b3326;
   --radius: 10px;
 }
 
@@ -137,7 +196,7 @@ textarea {
   padding: 0.6rem;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: #fff;
+  background: var(--field);
   color: var(--ink);
   font: inherit;
 }
@@ -163,6 +222,33 @@ input[type="file"] {
   width: 1.4rem;
   height: 1.4rem;
   accent-color: var(--accent);
+}
+
+/* A small picture of a colour scheme: a card and the accent on the page. */
+.swatch {
+  display: flex;
+  gap: 0.3rem;
+  margin-left: auto;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+
+.swatch-card,
+.swatch-accent {
+  width: 1.3rem;
+  height: 1.3rem;
+  border-radius: 4px;
+}
+
+.swatch-card {
+  border: 1px solid var(--line);
+  background: var(--card);
+}
+
+.swatch-accent {
+  background: var(--accent);
 }
 
 .label {
@@ -436,7 +522,7 @@ progress::-moz-progress-bar {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--card);
-  box-shadow: 0 1px 3px rgba(60, 40, 20, 0.08);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .card-meta {
@@ -502,7 +588,7 @@ progress::-moz-progress-bar {
 .notice {
   padding: 0.6rem 0.8rem;
   border-radius: var(--radius);
-  background: #f3ead6;
+  background: var(--notice);
 }
 
 .labelled-text p {

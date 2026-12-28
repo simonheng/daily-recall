@@ -108,6 +108,12 @@ def converted(old_rows: Rows) -> Rows:
     return new_rows
 
 
+def add_color_scheme(rows: Rows) -> None:
+    """Settings saved before there were colour schemes get the default one."""
+    for preferences in rows["preferences"]:
+        preferences["color_scheme"] = "violet"
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -128,7 +134,9 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
 
     start(old_database)
 
-    assert read_rows(old_database) == converted(before)
+    expected = converted(before)
+    add_color_scheme(expected)
+    assert read_rows(old_database) == expected
 
 
 @pytest.mark.parametrize("additions", LATER_ADDITIONS.values(), ids=LATER_ADDITIONS.keys())
@@ -145,6 +153,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
         if card["kind"] == "flashcard":
             card["kind"] = "free_text"
     expected.setdefault("preferences", [])
+    add_color_scheme(expected)
     expected["daily_quizzes"] = []
     assert read_rows(database_file) == expected
 
@@ -288,7 +297,9 @@ def test_a_failure_between_the_statements_changes_nothing(
 
     start(old_database)
 
-    assert read_rows(old_database) == converted(before)
+    expected = converted(before)
+    add_color_scheme(expected)
+    assert read_rows(old_database) == expected
 
 
 def test_while_something_else_is_writing_the_start_fails(old_database, monkeypatch):

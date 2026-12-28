@@ -176,3 +176,5 @@ class Preferences(Base):
     questions_per_day: Mapped[int] = mapped_column(Integer)
     # The kinds that are off, not the ones that are on, so a kind added to the app later starts switched on.
     switched_off_kinds: Mapped[list[str]] = mapped_column(JSON)
+    # A name from quiz.preferences.COLOR_SCHEMES.
+    color_scheme: Mapped[str] = mapped_column(String(20), server_default="violet")

@@ -19,6 +19,10 @@ ADD_CARD_COLUMN_STATEMENTS = {
     "content": "ALTER TABLE cards ADD COLUMN content JSON",
     "other_source_id": "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
 }
+# The same for `preferences`. The default is what settings saved before the column existed get.
+ADD_PREFERENCES_COLUMN_STATEMENTS = {
+    "color_scheme": "ALTER TABLE preferences ADD COLUMN color_scheme VARCHAR(20) NOT NULL DEFAULT 'violet'",
+}
 
 # How long to wait while something else is writing to the database.
 BUSY_TIMEOUT_SECONDS = 5.0
@@ -139,13 +143,16 @@ def unused_copy_file(database_file: Path) -> Path:
 def update_database(engine: Engine) -> None:
     """Run all updates. Expects the tables to exist (see quiz.db.init_db)."""
     with engine.begin() as connection:
-        add_missing_card_columns(connection)
+        add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
+        add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)
         turn_flashcards_into_free_text(connection)
 
 
-def add_missing_card_columns(connection: Connection) -> None:
-    existing_columns = {column["name"] for column in inspect(connection).get_columns("cards")}
-    for column_name, add_column_statement in ADD_CARD_COLUMN_STATEMENTS.items():
+def add_missing_columns(
+    connection: Connection, table_name: str, add_column_statements: dict[str, str]
+) -> None:
+    existing_columns = {column["name"] for column in inspect(connection).get_columns(table_name)}
+    for column_name, add_column_statement in add_column_statements.items():
         if column_name not in existing_columns:
             connection.execute(text(add_column_statement))
 

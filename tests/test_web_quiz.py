@@ -613,7 +613,10 @@ def test_a_change_of_settings_leaves_the_started_quiz_as_it_is_on_every_device(p
     add_cards(web_db, *[Kind.FREE_TEXT] * 5)
     start_quiz(phone)
 
-    mac.post("/settings", data={"questions_per_day": "2", "kinds": [Kind.MULTIPLE_CHOICE]})
+    mac.post(
+        "/settings",
+        data={"questions_per_day": "2", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"},
+    )
 
     assert "Card 1 of 5" in start_quiz(mac).text
 
