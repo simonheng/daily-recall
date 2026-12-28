@@ -144,7 +144,7 @@ class SortGroups(PlacementQuestion):
                 return "a statement contains the name of a group"
         return ""
 
-    def puzzle_text(self) -> str:
+    def puzzle_text(self, answer: str) -> str:
         groups = ", ".join(self.groups)
         statements = "\n".join(f"- {statement.text} -> {statement.group}" for statement in self.statements)
         return f"Groups: {groups}\nStatements and their intended group:\n{statements}"

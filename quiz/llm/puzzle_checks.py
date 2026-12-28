@@ -1,5 +1,7 @@
 """Ask the LLM whether a new puzzle is good: the app's own checks only see its form and its quotes.
 
+A view to defend is checked in the same way, and counts as a puzzle here.
+
 What is asked about one kind of puzzle is with its question type, in quiz/question_types/.
 """
 

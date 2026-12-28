@@ -126,7 +126,7 @@ class MatchPairs(PlacementQuestion):
             return "a match contains the name of an item"
         return ""
 
-    def puzzle_text(self) -> str:
+    def puzzle_text(self, answer: str) -> str:
         pairs = "\n".join(f"- {pair.left} -> {pair.right}" for pair in self.pairs)
         return f"Items and their intended matches:\n{pairs}"
 

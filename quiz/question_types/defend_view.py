@@ -9,7 +9,8 @@ from quiz.llm.answer_prompts import GRADING_SCHEMA
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.grading import Grade, grade_from_response
-from quiz.llm.schemas import TEXT, object_with
+from quiz.llm.puzzle_checks import PuzzleCheckPrompt
+from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.models import Card
 from quiz.notes.chunking import split_into_sections
 from quiz.notes.texts import quote_is_in_section
@@ -21,12 +22,15 @@ REQUEST_FOR_AN_ARGUMENT = "You have not made a case yet. Which point in your not
 DEFEND_VIEW_PROMPT = CardPrompt(
     instructions="""\
 Make one card with a view that the reader has to defend.
-- "question": the view, as one short statement and not as a question. A reasonable person could disagree
-  with it, but the notes support it.
-- "answer": the best case for the view that can be made with the notes, in 1 to 3 sentences.
-- "source_quote": the passage of the notes that supports the view best.
 
-If the notes only list facts that nobody would argue about, answer {"cards": []}.
+A view is an opinion. The notes give reasons for it, but a reasonable person could disagree. A fact that the
+notes simply state is not a view. If the notes do not give reasons for a view, answer {"cards": []}.
+- "reasons": the reasons that the notes give for the view, each in a few words.
+- "question": the view, as one short statement and not as a question. Use plain, everyday words, as if you say
+  it to a friend. The reader sees only this sentence, so it must be clear without the notes: name who or what
+  it is about. Never claim more than the notes do: what "may" be so in the notes is not certain.
+- "answer": the best case for the view that can be made with the notes, in 1 to 3 short sentences.
+- "source_quote": the passage of the notes that supports the view best.
 """,
     example_notes=(
         "Athens is called the first democracy. But women, slaves and foreigners could not vote, and rich "
@@ -34,6 +38,7 @@ If the notes only list facts that nobody would argue about, answer {"cards": []}
     ),
     example_cards=[
         {
+            "reasons": ["most people could not vote", "rich families held most offices"],
             "question": "Athens was not a real democracy.",
             "answer": (
                 "Women, slaves and foreigners could not vote, and rich families held most high offices. So "
@@ -42,7 +47,37 @@ If the notes only list facts that nobody would argue about, answer {"cards": []}
             "source_quote": "women, slaves and foreigners could not vote",
         }
     ],
-    card_schema=object_with(question=TEXT, answer=TEXT, source_quote=TEXT),
+    # "reasons" is never stored: writing them first makes the model think about whether it is a view at all.
+    card_schema=object_with(
+        reasons=list_of(TEXT, max_items=3), question=TEXT, answer=TEXT, source_quote=TEXT
+    ),
+)
+
+DEFEND_VIEW_CHECK = PuzzleCheckPrompt(
+    instructions="""\
+The puzzle is a view. The reader sees only that one sentence, days after reading, and has to defend it.
+- "means": what the view says, in other, simpler words.
+- "clear_alone": true only if the sentence itself names who or what it is about. With only "he", "this" or
+  "the king" the reader cannot know who is meant, so then it is false.
+- "plain_words": true only if the sentence is correct and uses everyday words. Stiff or formal words that you
+  would not say to a friend make it false.
+- "against": what the notes say against the view, or that makes it doubtful. Otherwise "nothing".
+- "supported": true only if the notes give more reasons for the view than against it. Something that "may" be
+  so in the notes does not support a view that is certain of it.
+- "can_disagree": true only if it is a judgment, such as what mattered most, what was good or bad, or what
+  something really was. It is false for a fact, such as what someone did, had or built.
+- "reason": one short sentence.
+- "good": true only if "clear_alone", "plain_words", "supported" and "can_disagree" are all true.""",
+    schema=object_with(
+        means=TEXT,
+        clear_alone=YES_OR_NO,
+        plain_words=YES_OR_NO,
+        against=TEXT,
+        supported=YES_OR_NO,
+        can_disagree=YES_OR_NO,
+        reason=TEXT,
+        good=YES_OR_NO,
+    ),
 )
 
 
@@ -51,15 +86,15 @@ You are a friendly but critical debate partner. A reader defends a view with the
 raise one objection, and the reader will reply to it.
 
 Rules:
-- Write 2 or 3 short sentences, addressed to the reader ("you").
-- Make one point: the weakest step in the reader's argument, or something in the notes that the argument
-  leaves out.
+- Write one short sentence with something from the notes that seems to go against the reader's argument. Then
+  ask one short question about it. Address the reader as "you".
+- Use plain, everyday words. The reader must understand the objection at once, without the notes.
 - Use only the notes and the reader's argument. Never bring in other facts, names, dates or examples.
 - Do not say whether the reader is right, and do not make the reader's case for them.
 - Write in the language of the view.
 
 Answer in JSON, for example:
-{"objection": "You blame the late reform. But your notes say nobody obeyed it. Why would timing matter?"}
+{"objection": "Your notes say nobody obeyed the late reform. Why would its timing matter then?"}
 """
 
 OBJECTION_USER_PROMPT = """\
@@ -138,7 +173,11 @@ class DefendView(TypedQuestion):
     kind = Kind.DEFEND_VIEW
     label = "Defend a view"
     special_prompt = DEFEND_VIEW_PROMPT
+    puzzle_check = DEFEND_VIEW_CHECK
     is_long = True
+
+    def puzzle_text(self, answer: str) -> str:
+        return f"Expected defence: {answer}"
 
     def first_step(self, card: Card) -> dict:
         return argument_step()
@@ -183,7 +222,7 @@ def notes_for_debate(card: Card) -> str:
 
 
 def raise_objection(provider: LLMProvider, view: str, notes: str, argument: str) -> str:
-    """The LLM's objection to the reader's argument, in 2 or 3 sentences. Raises LLMError on failure."""
+    """The LLM's objection to the reader's argument, a sentence and a question. Raises LLMError on failure."""
     if not argument.strip():
         return REQUEST_FOR_AN_ARGUMENT
 

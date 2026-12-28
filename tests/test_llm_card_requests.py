@@ -143,7 +143,7 @@ def test_special_card_is_none_when_the_card_is_invalid():
 
 # --- The second check of a puzzle ---
 
-# Each puzzle as the LLM reads it when it is asked whether it is good.
+# Each puzzle as the LLM reads it when it is asked whether it is good. A view to defend is asked about too.
 PUZZLES_AS_TEXT = {
     Kind.ORDER_EVENTS: """\
 Question: Put the deeds of these kings in order.
@@ -165,6 +165,9 @@ Statements and their intended group:
 - The new capital -> After
 - The end of Nineveh -> After
 - The library -> After""",
+    Kind.DEFEND_VIEW: """\
+Question: Assyria owed its power to its army.
+Expected defence: Its rise began with a reform of the army, and new conquests followed.""",
 }
 
 
@@ -225,6 +228,29 @@ def test_a_puzzle_that_fails_the_apps_own_checks_is_not_sent_to_the_llm():
 
     assert generate_special_card(provider, Kind.ORDER_EVENTS, "Assyria", ASSYRIA) is None
     assert len(provider.calls) == 1
+
+
+def test_the_reasons_for_a_view_are_not_part_of_the_card():
+    reasons = {"reasons": ["the army was reformed", "new conquests followed"]}
+    view = special_card(Kind.DEFEND_VIEW)
+    provider = FakeProvider([{"cards": [view | reasons]}, GOOD_PUZZLE, {"cards": [view]}, GOOD_PUZZLE])
+
+    with_reasons = generate_special_card(provider, Kind.DEFEND_VIEW, "Assyria", ASSYRIA)
+    without_reasons = generate_special_card(provider, Kind.DEFEND_VIEW, "Assyria", ASSYRIA)
+
+    assert with_reasons == without_reasons
+    assert with_reasons.content is None
+
+
+def test_braces_in_a_view_are_sent_unchanged_to_its_check():
+    braces = "set {theory} and {} and {0}"
+    section = f"He wrote {braces} in his notes."
+    view = special_card(Kind.DEFEND_VIEW) | {"question": braces, "answer": braces, "source_quote": section}
+    provider = FakeProvider([{"cards": [view]}, GOOD_PUZZLE])
+
+    generate_special_card(provider, Kind.DEFEND_VIEW, "Assyria", section)
+
+    assert provider.calls[1].user.count(braces) == 3
 
 
 # --- generate_comparison ---

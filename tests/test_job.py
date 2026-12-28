@@ -313,21 +313,35 @@ MATCH_PAIRS_RESPONSE = {
 }
 
 
-def run_with_match_pairs(session_factory, *check_answers) -> int:
-    """Generate cards for one section that gets "match pairs" as its special card."""
-    source_id = SPECIAL_KINDS.index(Kind.MATCH_PAIRS)
+# A view about the first paragraph, with the field that only makes the model think.
+VIEW_RESPONSE = {
+    "cards": [
+        {
+            "reasons": ["things do not touch the soul"],
+            "question": "Things cannot harm the soul.",
+            "answer": "They stay outside it.",
+            "source_quote": "Things themselves do not touch the soul.",
+        }
+    ]
+}
+CHECKED_RESPONSES = {Kind.MATCH_PAIRS: MATCH_PAIRS_RESPONSE, Kind.DEFEND_VIEW: VIEW_RESPONSE}
+
+
+def run_with_checked_card(session_factory, kind: Kind, *check_answers) -> int:
+    """Generate cards for one section that gets a card of this kind as its special card."""
+    source_id = SPECIAL_KINDS.index(kind)
     with session_factory() as db:
         topic = make_topic(db)
         db.add(NoteSource(id=source_id, topic_id=topic.id, name="Pasted notes", text=FIRST_PARAGRAPH))
         db.commit()
     normal_cards = cards_response("Things themselves do not touch the soul")
-    provider = FakeProvider([normal_cards, MATCH_PAIRS_RESPONSE, *check_answers])
+    provider = FakeProvider([normal_cards, CHECKED_RESPONSES[kind], *check_answers])
     run_generation(session_factory, lambda: provider, source_id)
     return source_id
 
 
 def test_a_puzzle_is_saved_without_the_fields_that_only_make_the_model_think(session_factory):
-    run_with_match_pairs(session_factory, GOOD_PUZZLE)
+    run_with_checked_card(session_factory, Kind.MATCH_PAIRS, GOOD_PUZZLE)
 
     with session_factory() as db:
         card = db.scalars(select(Card).where(Card.kind == Kind.MATCH_PAIRS)).one()
@@ -335,8 +349,17 @@ def test_a_puzzle_is_saved_without_the_fields_that_only_make_the_model_think(ses
         assert list(card.content["pairs"][0]) == ["left", "right", "quote"]
 
 
-def test_a_failed_puzzle_check_keeps_the_other_cards_of_the_section(session_factory):
-    source_id = run_with_match_pairs(session_factory, LLMError("Ollama timed out"))
+def test_a_view_is_saved_without_the_reasons_the_model_wrote_first(session_factory):
+    run_with_checked_card(session_factory, Kind.DEFEND_VIEW, GOOD_PUZZLE)
+
+    with session_factory() as db:
+        card = db.scalars(select(Card).where(Card.kind == Kind.DEFEND_VIEW)).one()
+        assert (card.question, card.content) == ("Things cannot harm the soul.", None)
+
+
+@pytest.mark.parametrize("kind", CHECKED_RESPONSES)
+def test_a_failed_puzzle_check_keeps_the_other_cards_of_the_section(session_factory, kind):
+    source_id = run_with_checked_card(session_factory, kind, LLMError("Ollama timed out"))
 
     source = load_source(session_factory, source_id)
     assert (source.status, source.error, source.sections_done) == (SourceStatus.DONE, "Ollama timed out", 1)

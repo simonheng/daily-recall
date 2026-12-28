@@ -18,7 +18,7 @@ Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
-| Puzzles that make sense | A second request lets the LLM judge each new order, match and sort card. Better no puzzle than a bad one |
+| Cards that make sense | A second request lets the LLM judge each new order, match, sort and defend-a-view card. Better no card than a bad one |
 | LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
 
 ## The types
@@ -78,6 +78,7 @@ loose facts. So a section often gives no puzzle, on purpose: most notes do not h
   when the answer says it is good. So each checked puzzle costs one extra request. A dropped one is logged with the
   LLM's reason.
 - Only new cards from the LLM are judged, not cards from `scripts/import_cards.py`, saved ones or edited ones.
+  [Views to defend](#which-views-are-kept) are judged in the same way.
 
 ### Spot the mistake
 
@@ -106,7 +107,21 @@ loose facts. So a section often gives no puzzle, on purpose: most notes do not h
 ### Defend a view
 
 - The question is a debatable view that the user's notes support, for example "Assyria was the first empire in history."
-- The objection must build on the notes and the user's argument. It may question the reasoning but not bring in new facts.
+- The objection is one short sentence with something from the notes that seems to go against the user's argument, and
+  one short question about it, in everyday words. It does not bring in new facts.
+
+#### Which views are kept
+
+A view can have real quotes and still be a plain fact, be stiff or unclear, or claim more than the notes do.
+
+- The prompt asks for an opinion that the notes give reasons for, in everyday words, which is clear without the notes
+  and claims no more than they do. The model first writes down those reasons (`reasons`). This field only makes it
+  think: it is never stored or shown, and a card without it is valid.
+- A card that passes the app's checks is judged by the LLM in a second request, which gets the section, the view and
+  the card's answer as the expected defence. It is saved only when the answer says it is good: clear on its own, in
+  plain words, supported by the notes and open to disagreement. So each view costs one extra request. A dropped one is
+  logged with the LLM's reason.
+- As with puzzles, only new cards from the LLM are judged.
 
 ## Storage
 
@@ -199,7 +214,7 @@ class QuestionType(BaseModel):
     label: ClassVar[str]                                       # the name on the pages
     standard_question: ClassVar[str] = ""                      # for a type that always asks the same
     special_prompt: ClassVar[CardPrompt | None] = None         # for a type made one card at a time
-    puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None    # order, match, sort: the LLM judges a new card
+    puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None    # order, match, sort, defend: the LLM judges a new card
     is_long: ClassVar[bool] = False                            # at most one a day, as the last card
     hides_topic_title: ClassVar[bool] = False                  # who_am_i: the title only comes with the answer
 
@@ -213,7 +228,7 @@ class QuestionType(BaseModel):
                                                                # item; None when the card has an answer of its own
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str
                                                                # why a card from the LLM or a file is dropped, or ""
-    def puzzle_text(self) -> str                               # the card without its question, for puzzle_check
+    def puzzle_text(self, answer: str) -> str                  # the card without its question, for puzzle_check
     def editable_texts(self) -> dict[str, str]                 # field label -> text, for the edit form
     def with_texts(self, texts: dict[str, str]) -> Self        # a copy with these texts, one for every label
     def fixed_texts(self) -> dict[str, str]                    # label -> text the edit form only shows
@@ -243,7 +258,7 @@ SPECIAL_PROMPTS: dict[str, CardPrompt]                         # only the types 
                                                                # defend_view; the order in which sections get them
 SPECIAL_KINDS: list[str]                                       # the kinds in SPECIAL_PROMPTS
 PUZZLE_CHECKS: dict[str, PuzzleCheckPrompt]                    # only the types with a puzzle_check: order_events,
-                                                               # match_pairs, sort_groups
+                                                               # match_pairs, sort_groups, defend_view
 def load_content(card) -> QuestionType                         # an object for every kind, never None
 ```
 
@@ -462,14 +477,15 @@ out:
   `{"same": true}` for `is_right_guess`, `{"objection": ...}` for `raise_objection` and `{..., "reason": ..., "good": true}`
   for `check_puzzle`.
 - The raw cards of the three puzzles may have `items_are` and `matches_are` (match), `groups_are` (sort), and a `when`
-  per event (order). Of these the app only reads `when`, to check it.
+  per event (order). Those of `defend_view` may have `reasons`. Of these the app only reads `when`, to check it.
 
 How the functions behave:
 
 - One LLM call makes one kind of special card, with a schema for just that kind. Small local models do much better with
   short, focused requests than with one schema that covers everything.
-- For order, match and sort, `generate_special_card` makes a second call, `check_puzzle`, when the card passed the
-  checks. It gives None unless `good` is exactly true. An LLMError there is passed on, so the puzzle is not saved.
+- For order, match, sort and defend a view, `generate_special_card` makes a second call, `check_puzzle`, when the card
+  passed the checks. It gives None unless `good` is exactly true. An LLMError there is passed on, so the card is not
+  saved.
 - "Nothing suitable in this section" is a normal answer (an empty list), not an error.
 - Blank messages never reach the LLM. A blank guess is not right, a debate with a blank argument or a blank reply is
   judged wrong, and `raise_objection` answers a blank argument with a fixed request to make a case.
@@ -481,8 +497,9 @@ For each section: `generate_cards`, then one special card, taking the next kind 
 kind depends on the id of the note source, so that several short notes don't all get the same kind. After the last
 section: up to 2 comparisons with sections from other topics.
 
-- Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A puzzle is
-  ready only after its check, so a failing check loses that one puzzle. A section counts as done after its last call.
+- Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A puzzle or a
+  view is ready only after its check, so a failing check loses that one card. A section counts as done after its last
+  call.
   All sections done but still generating means that comparisons are being made.
 - Notes are recognised by their id and creation time, because SQLite gives the id of deleted notes to new ones.
 - A section of another topic that is already in a comparison with this topic is not used again. Regenerating a note source

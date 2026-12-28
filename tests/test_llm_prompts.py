@@ -117,8 +117,10 @@ def test_schemas_of_the_answers_while_quizzing_are_small_objects():
     assert OBJECTION_SCHEMA["required"] == ["objection"]
 
 
-def test_the_three_puzzles_are_checked_a_second_time():
-    assert list(PUZZLE_CHECKS) == [Kind.ORDER_EVENTS, Kind.MATCH_PAIRS, Kind.SORT_GROUPS]
+def test_the_puzzles_and_the_view_are_checked_a_second_time():
+    checked_kinds = [Kind.ORDER_EVENTS, Kind.MATCH_PAIRS, Kind.SORT_GROUPS, Kind.DEFEND_VIEW]
+
+    assert list(PUZZLE_CHECKS) == checked_kinds
 
 
 @pytest.mark.parametrize("check", PUZZLE_CHECKS.values())
@@ -130,6 +132,23 @@ def test_a_puzzle_check_explains_every_field_and_gives_its_verdict_last(check):
     assert check.schema["properties"]["good"] == {"type": "boolean"}
     for field in fields:
         assert f'"{field}"' in check.system
+
+
+def test_the_model_thinks_about_a_view_before_it_writes_and_judges_it():
+    card_fields = list(TYPES_BY_KIND[Kind.DEFEND_VIEW].special_prompt.card_schema["properties"])
+    check_fields = list(PUZZLE_CHECKS[Kind.DEFEND_VIEW].schema["properties"])
+
+    assert card_fields == ["reasons", "question", "answer", "source_quote"]
+    assert check_fields == [
+        "means",
+        "clear_alone",
+        "plain_words",
+        "against",
+        "supported",
+        "can_disagree",
+        "reason",
+        "good",
+    ]
 
 
 @pytest.mark.parametrize("prompt_text", INSTRUCTIONS_AND_TEMPLATES)

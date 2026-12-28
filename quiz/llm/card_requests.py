@@ -1,6 +1,7 @@
 """Ask the language model for cards, and keep only the ones that pass the checks in quiz/cards/checks.py.
 
-A puzzle that passes them is then judged by the model itself (quiz/llm/puzzle_checks.py).
+A puzzle or a view to defend that passes them is then judged by the model itself
+(quiz/llm/puzzle_checks.py).
 
 The prompts of the single types are with the types in quiz/question_types/, the rest is in
 quiz/llm/card_prompts.py. quiz/generation/job.py decides what to ask for and saves the cards.
@@ -69,7 +70,7 @@ def _is_good_puzzle(provider: LLMProvider, card: GeneratedCard, section: str) ->
     question_type = TYPES_BY_KIND[card.kind]
     if question_type.puzzle_check is None:
         return True
-    puzzle = question_type.model_validate(card.content).puzzle_text()
+    puzzle = question_type.model_validate(card.content or {}).puzzle_text(card.answer)
     verdict = check_puzzle(provider, question_type.puzzle_check, card.question, puzzle, section)
     if not verdict.good:
         logger.info("Dropped card (not a good puzzle: %s): %r", verdict.reason, card)

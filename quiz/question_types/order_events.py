@@ -120,7 +120,7 @@ class OrderEvents(PlacementQuestion):
             return "two events happened at the same date"
         return ""
 
-    def puzzle_text(self) -> str:
+    def puzzle_text(self, answer: str) -> str:
         events = "\n".join(f"{number}. {event.text}" for number, event in enumerate(self.events, start=1))
         return f"Events in the intended order:\n{events}"
 
