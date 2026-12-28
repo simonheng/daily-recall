@@ -1,3 +1,4 @@
+from itertools import chain
 from pathlib import Path
 
 import pytest
@@ -42,6 +43,11 @@ def sample_sections() -> list[str]:
     return sections
 
 
+def all_cards(provider, topic_title: str, section: str) -> list:
+    """Everything generate_cards yields, as one list."""
+    return list(chain.from_iterable(generate_cards(provider, topic_title, section)))
+
+
 def test_get_provider_returns_mock_provider():
     assert isinstance(get_provider(Settings(_env_file=None, llm_provider="mock")), MockProvider)
 
@@ -53,7 +59,7 @@ def test_get_provider_returns_mock_provider():
 def test_keeps_every_mock_card_for_the_sample_notes(section):
     raw_cards = make_mock_cards(section)
 
-    cards = generate_cards(MockProvider(), "Meditations", section)
+    cards = all_cards(MockProvider(), "Meditations", section)
 
     assert len(cards) == len(raw_cards) == 3
 
@@ -69,10 +75,10 @@ def test_makes_a_valid_card_of_every_special_kind_for_the_sample_notes(kind, sec
 
 
 def test_makes_multiple_choice_and_free_text_cards_from_the_first_sentences():
-    cards = generate_cards(MockProvider(), "Meditations", SECTION)
+    cards = all_cards(MockProvider(), "Meditations", SECTION)
 
-    assert [card.kind for card in cards] == ["multiple_choice", "free_text", "multiple_choice"]
-    multiple_choice, free_text, _ = cards
+    assert [card.kind for card in cards] == ["multiple_choice", "multiple_choice", "free_text"]
+    multiple_choice, _, free_text = cards
     assert multiple_choice.answer == "retreats"
     assert "_____" in multiple_choice.question and "retreats" not in multiple_choice.question
     assert multiple_choice.source_quote.startswith("People seek retreats")
@@ -82,7 +88,7 @@ def test_makes_multiple_choice_and_free_text_cards_from_the_first_sentences():
 
 
 def test_multiple_choice_falls_back_to_fixed_wrong_choices():
-    (card,) = generate_cards(MockProvider(), "Meditations", ONE_SENTENCE + " Short line.")
+    (card,) = all_cards(MockProvider(), "Meditations", ONE_SENTENCE + " Short line.")
 
     assert card.kind == "multiple_choice"
     assert {"virtue", "fate", "reason"} < set(card.choices)
@@ -94,7 +100,7 @@ def test_a_section_that_is_too_short_for_a_kind_gives_no_card():
     ]
 
     assert possible_kinds == [Kind.SPOT_MISTAKE, Kind.WHO_AM_I]
-    assert generate_cards(MockProvider(), "Notes", "Too short.") == []
+    assert all_cards(MockProvider(), "Notes", "Too short.") == []
     assert generate_comparison(MockProvider(), "Notes", SECTION, "Other notes", "Too short.") is None
 
 

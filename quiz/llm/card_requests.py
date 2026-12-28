@@ -1,33 +1,48 @@
 """Ask the language model for cards, and keep only the ones that pass the checks in quiz/cards/checks.py.
 
-A puzzle or a view to defend that passes them is then judged by the model itself
-(quiz/llm/puzzle_checks.py).
+Some cards that pass them are then judged by the model itself: a puzzle or a view to defend
+(quiz/llm/puzzle_checks.py), and the answer of a free-text card (quiz/question_types/free_text.py), which
+may also be shortened.
 
 The prompts of the single types are with the types in quiz/question_types/, the rest is in
 quiz/llm/card_prompts.py. quiz/generation/job.py decides what to ask for and saves the cards.
 """
 
 import logging
+from collections.abc import Iterator
+from dataclasses import replace
 
 from quiz.cards.checks import GeneratedCard, validate_generated_card
 from quiz.llm.base import LLMProvider
 from quiz.llm.card_prompts import GENERATION_PROMPT, SECTION_USER_PROMPT
 from quiz.llm.puzzle_checks import check_puzzle
 from quiz.question_types.compare_topics import COMPARISON_PROMPT, COMPARISON_USER_PROMPT
+from quiz.question_types.free_text import check_answer, shorten_answer
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_PROMPTS, TYPES_BY_KIND
 
 logger = logging.getLogger(__name__)
 
 
-def generate_cards(provider: LLMProvider, topic_title: str, section: str) -> list[GeneratedCard]:
-    """Ask the LLM for multiple-choice and free-text cards on one section, and return the valid ones.
+def generate_cards(provider: LLMProvider, topic_title: str, section: str) -> Iterator[list[GeneratedCard]]:
+    """Ask the LLM for multiple-choice and free-text cards on one section, and yield the good ones.
+
+    They come in lists of cards that are ready to save, not in one list, because every free-text card costs
+    requests of its own: the caller can save what is ready before a later request fails, and stop asking.
+    First come the cards that need no more requests, then [card] or [] for each free-text card. An empty
+    list still tells the caller that a card is done with.
 
     Raises LLMError when the LLM fails. Individual bad cards are dropped, not raised.
     """
     user_prompt = SECTION_USER_PROMPT.format(topic_title=topic_title, section=section)
     response = provider.complete_json(GENERATION_PROMPT.system, user_prompt, GENERATION_PROMPT.schema)
-    return _valid_cards(_raw_cards(response), section)
+    cards = _valid_cards(_raw_cards(response), section)
+
+    yield [card for card in cards if card.kind != Kind.FREE_TEXT]
+    for card in cards:
+        if card.kind == Kind.FREE_TEXT:
+            fitting_card = _with_fitting_answer(provider, card)
+            yield [fitting_card] if fitting_card else []
 
 
 def generate_special_card(
@@ -63,6 +78,25 @@ def generate_comparison(
     response = provider.complete_json(COMPARISON_PROMPT.system, user_prompt, COMPARISON_PROMPT.schema)
     cards = _valid_cards(_raw_cards(response, Kind.COMPARE_TOPICS), section, other_section)
     return cards[0] if cards else None
+
+
+def _with_fitting_answer(provider: LLMProvider, card: GeneratedCard) -> GeneratedCard | None:
+    """The free-text card with an answer that holds only what its question asks for, or None."""
+    check = check_answer(provider, card.question, card.answer)
+    if check.fits_as_it_is:
+        return card
+    if not check.can_be_shortened:
+        logger.info("Dropped card (answer does not fit: %s): %r", check.problem, card)
+        return None
+
+    shorter = shorten_answer(provider, card.question, card.answer, check.not_asked)
+    if shorter is None:
+        logger.info(
+            "Dropped card (answer does not fit: %s, and no usable shorter answer): %r", check.problem, card
+        )
+        return None
+    logger.info("Shortened the answer of a card from %r to %r", card.answer, shorter)
+    return replace(card, answer=shorter)
 
 
 def _is_good_puzzle(provider: LLMProvider, card: GeneratedCard, section: str) -> bool:

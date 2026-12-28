@@ -108,6 +108,10 @@ COMPARISON = {
 GOOD_PUZZLE = {"reason": "Every part fits one way only.", "good": True}
 
 
+# What the LLM answers when it is asked whether the answer of a free-text card is good, and it is.
+GOOD_ANSWER = {"not_asked": "nothing", "answers": True, "good": True}
+
+
 def special_card(kind: str) -> dict:
     """A valid raw card that the test may change."""
     return copy.deepcopy(SPECIAL_CARDS[kind]) | {"kind": kind}

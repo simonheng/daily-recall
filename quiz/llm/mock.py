@@ -17,6 +17,7 @@ from quiz.llm.mock_cards import (
 )
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import DEBATE_VERDICT_SYSTEM_PROMPT, OBJECTION_SYSTEM_PROMPT
+from quiz.question_types.free_text import ANSWER_CHECK_SYSTEM_PROMPT
 from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_PROMPTS
 from quiz.question_types.who_am_i import GUESS_SYSTEM_PROMPT
 
@@ -32,6 +33,8 @@ class MockProvider:
         """Every kind of request has its own system prompt, which tells what is asked for."""
         if system == GENERATION_PROMPT.system:
             return {"cards": make_mock_cards(_text_in_tag(user, "section"))}
+        if system == ANSWER_CHECK_SYSTEM_PROMPT:
+            return {"not_asked": "nothing", "answers": True, "good": True}
         for kind, prompt in SPECIAL_PROMPTS.items():
             if system == prompt.system:
                 return {"cards": make_mock_special_cards(kind, _text_in_tag(user, "section"))}

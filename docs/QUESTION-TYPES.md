@@ -46,7 +46,7 @@ card really comes back.
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
-| Cards that make sense | A second request lets the LLM judge each new order, match, sort and defend-a-view card. Better no card than a bad one |
+| Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra. Better no card than a bad one |
 | LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default |
 
 ## The types
@@ -80,6 +80,29 @@ Rules for all types:
 - During the quiz the edit form opens below the question or answer. Opening it and **Cancel** keep what was typed there.
   Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
   the answer and the rating buttons as they are.
+
+### Free text
+
+What the user types is compared with the card's answer, and everything that is missing counts against them. So the
+answer must hold what the question asks for and nothing more.
+
+- The prompt says so: a whole sentence of the notes that also tells something else is shortened, and a "why" gets the
+  reason. When the notes don't say it, the model asks another question.
+- A card that passes the app's checks is judged by the LLM in a second request. It gets the question and the answer, but
+  **not** the section, on purpose: with the notes in view the model finds everything in the same sentence fitting, and
+  missed the bad cards. It says what in the answer was not asked for and whether the answer answers the question. So
+  each free-text card costs one extra request.
+- A card that does not answer its question is dropped. A card that does, with nothing extra and a good verdict, is
+  saved as it is. Without a good verdict and without the model naming something extra, it is dropped. "nothing", "none"
+  and "n/a" name nothing.
+- A card that answers its question but holds something extra gets a shorter answer, in a third request, also when the
+  verdict calls it good: such a reply contradicts itself. The question and the quote stay the same. The app does not trust the reply blindly: it must have fewer words than the old answer,
+  and only words that were in it (ignoring case and punctuation). Otherwise the card is dropped. So nothing can get into
+  a card that was not in its answer before.
+- A shortened answer is logged, old and new, and a dropped card with what was wrong.
+  `scripts/eval_generation.py` prints both, and is where you see them.
+- As with puzzles, only new cards from the LLM are judged: not imported, saved or edited ones, and not comparisons.
+- Multiple-choice cards are not judged: their answer is tapped, not typed.
 
 ### Order, match and sort
 
@@ -361,9 +384,15 @@ It raises ValueError for any other attempt.
 
 ### Steps and answers of the other types (core)
 
-What spot the mistake, who am I and defend a view add. The dicts they return are the values of their question template.
+What free text, spot the mistake, who am I and defend a view add. The dicts they return are the values of their
+question template.
 
 ```python
+# free_text.py
+class AnswerCheck: good: bool; answers: bool; not_asked: str   # also can_be_shortened and problem (for the log)
+def check_answer(provider, question: str, answer: str) -> AnswerCheck
+def shorten_answer(provider, question: str, answer: str, not_asked: str) -> str | None   # None: can't be trusted
+
 # spot_mistake.py
 class SpotMistake(QuestionType):
     def step(self, first_tap: int | None = None) -> dict       # first_tap: the word tapped wrongly on the first try
@@ -386,8 +415,9 @@ def raise_objection(provider, view: str, notes: str, argument: str) -> str
 def judge_debate(provider, view, notes, expected_argument, argument, objection, reply) -> Grade
 ```
 
-`clue_rating` raises ValueError for values that can't come from the page itself. `is_right_guess`,
-`raise_objection` and `judge_debate` raise LLMError when the model can't be reached or gives no usable answer.
+`clue_rating` raises ValueError for values that can't come from the page itself. `check_answer`, `shorten_answer`,
+`is_right_guess`, `raise_objection` and `judge_debate` raise LLMError when the model can't be reached or gives no
+usable answer. For `check_answer` anything but a clear yes is a no.
 
 ### `quiz/cards/checks.py` (core)
 
@@ -478,13 +508,15 @@ def go_to_next_card(db, quiz) -> None                          # after the last 
 A card prompt is a `CardPrompt`: instructions, an example and a schema. The prompt of a special type is its
 `special_prompt`, and `COMPARISON_PROMPT` is in `quiz/question_types/compare_topics.py`. `card_prompts.py` has
 `CardPrompt`, the rules all card prompts share, and `GENERATION_PROMPT` for multiple choice and free text.
-`answer_prompts.py` has the prompt that grades a typed answer; the prompts that check a guess and run the debate
-are with their type. `puzzle_checks.py` has what all puzzle checks share; what one of them asks is its type's
-`puzzle_check`, instructions and a schema with the verdict `good` last.
+`answer_prompts.py` has the prompt that grades a typed answer; the prompts that check and shorten a free-text card, check a
+guess and run the debate are with their type. `puzzle_checks.py` has what all puzzle checks share; what one of them
+asks is its type's `puzzle_check`, instructions and a schema with the verdict `good` last.
 
 ```python
 # card_requests.py
-def generate_cards(provider, topic_title, section) -> list[GeneratedCard]       # multiple_choice and free_text
+def generate_cards(provider, topic_title, section) -> Iterator[list[GeneratedCard]]
+                                                               # multiple_choice and free_text, in lists of
+                                                               # cards that are ready to save
 def generate_special_card(provider, kind, topic_title, section) -> GeneratedCard | None
 def generate_comparison(provider, topic_title, section, other_topic_title, other_section) -> GeneratedCard | None
 
@@ -512,8 +544,9 @@ out:
 - `spot_mistake` and `who_am_i` need no `question`: they get a standard one.
 - The LLM answers every card request with `{"cards": [raw card, ...]}`. For special cards and comparisons the app fills in
   `kind` itself. The other answers are `{"verdict": ..., "feedback": ...}` for `grade_answer` and `judge_debate`,
-  `{"same": true}` for `is_right_guess`, `{"objection": ...}` for `raise_objection` and `{..., "reason": ..., "good": true}`
-  for `check_puzzle`.
+  `{"same": true}` for `is_right_guess`, `{"objection": ...}` for `raise_objection`,
+  `{"not_asked": ..., "answers": true, "good": true}` for `check_answer`, `{"answer": ...}` for `shorten_answer` and
+  `{..., "reason": ..., "good": true}` for `check_puzzle`.
 - The raw cards of the three puzzles may have `items_are` and `matches_are` (match), `groups_are` (sort), and a `when`
   per event (order). Those of `defend_view` may have `reasons`. Of these the app only reads `when`, to check it.
 
@@ -521,6 +554,10 @@ How the functions behave:
 
 - One LLM call makes one kind of special card, with a schema for just that kind. Small local models do much better with
   short, focused requests than with one schema that covers everything.
+- `generate_cards` first yields the cards that need no more calls. Then, for every free-text card that passed the
+  checks, it calls `check_answer`, and `shorten_answer` when the answer only holds something extra. It yields `[card]`,
+  with the shorter answer where there is one, or `[]` when the card is dropped. An LLMError in either call is passed on,
+  after what was ready before it has been yielded.
 - For order, match, sort and defend a view, `generate_special_card` makes a second call, `check_puzzle`, when the card
   passed the checks. It gives None unless `good` is exactly true. An LLMError there is passed on, so the card is not
   saved.
@@ -535,9 +572,10 @@ For each section: `generate_cards`, then one special card, taking the next kind 
 kind depends on the id of the note source, so that several short notes don't all get the same kind. After the last
 section: up to 2 comparisons with sections from other topics.
 
-- Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A puzzle or a
-  view is ready only after its check, so a failing check loses that one card. A section counts as done after its last
-  call.
+- Cards are saved as soon as they are ready, so a failing call never loses the cards saved before it. A free-text
+  card, a puzzle or a view is ready only after its check. A card that the check refuses drops only that card. When the
+  request for that check fails (the model gives no answer), that card is lost, and for a free-text card also the
+  section's free-text cards still to be checked. A section counts as done after its last call.
   All sections done but still generating means that comparisons are being made.
 - Notes are recognised by their id and creation time, because SQLite gives the id of deleted notes to new ones.
 - A section of another topic that is already in a comparison with this topic is not used again. Regenerating a note source

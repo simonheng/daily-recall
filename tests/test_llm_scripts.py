@@ -150,3 +150,27 @@ def test_evaluation_counts_a_dropped_card(monkeypatch, capsys, tmp_path, restore
     assert eval_generation.main() == 0
 
     assert "Kept 0 cards, dropped 1 because of a problem." in capsys.readouterr().out
+
+
+def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
+    monkeypatch, capsys, tmp_path, restore_card_logger
+):
+    notes = tmp_path / "notes.md"
+    notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
+    card = {
+        "kind": "free_text",
+        "question": "What do things not touch?",
+        "answer": "The soul, in any way.",
+        "source_quote": "Things themselves do not touch the soul.",
+    }
+    extra = {"not_asked": "in any way", "answers": True, "good": False}
+    provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: settings_for("mock"))
+    monkeypatch.setattr(eval_generation, "get_provider", lambda settings: provider)
+    monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
+
+    assert eval_generation.main() == 0
+
+    printed = capsys.readouterr().out
+    assert "SHORTENED: Shortened the answer of a card from 'The soul, in any way.' to 'The soul.'" in printed
+    assert "Kept 1 cards, dropped 0 because of a problem." in printed

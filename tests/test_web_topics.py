@@ -10,6 +10,7 @@ from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.progress_page import ask_for_update, update_urls, visible_text
+from tests.raw_cards import GOOD_ANSWER
 
 NOTES = "Things themselves do not touch the soul; our disturbance comes only from our own judgements."
 
@@ -152,6 +153,7 @@ def test_pasted_notes_become_cards(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
     fake_provider.queue(generated_cards())
+    fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
@@ -168,6 +170,7 @@ def test_uploaded_markdown_file_is_named_after_the_file(client, web_db, fake_pro
     topic = make_topic(web_db)
     web_db.commit()
     fake_provider.queue(generated_cards())
+    fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(NOTHING_SUITABLE)
 
     files = {"notes_file": ("topic-one.md", NOTES.encode(), "text/markdown")}
@@ -220,6 +223,7 @@ def test_regenerate_replaces_the_cards_of_a_source(client, web_db, fake_provider
     make_card(web_db, source, question="An old question")
     web_db.commit()
     fake_provider.queue(generated_cards(question="A fresh question"))
+    fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(f"/sources/{source.id}/regenerate")
@@ -624,6 +628,7 @@ def test_cards_made_before_the_page_loads_are_announced_on_top(client, web_db, f
     topic = make_topic(web_db)
     web_db.commit()
     fake_provider.queue(generated_cards())
+    fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(NOTHING_SUITABLE)
 
     page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
@@ -799,6 +804,7 @@ def test_notes_sent_by_htmx_load_the_topic_page(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
     fake_provider.queue(generated_cards())
+    fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(

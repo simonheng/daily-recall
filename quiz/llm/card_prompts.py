@@ -71,6 +71,13 @@ Make 2 to 4 cards, of both kinds:
 - "free_text": a question the reader answers in one or two sentences, such as "Why ..." or "How ...". Its
   "choices" is an empty list.
 
+The reader's own answer to a free_text card is compared with yours, and everything that is missing counts
+against them. So:
+- The "answer" says what the question asks for and nothing more. When a sentence of the notes also tells
+  something else, leave that out.
+- It really answers the question: a "why" gets the reason, a "how did it change" gets the change. If the
+  notes do not say it, ask another question.
+
 Ask about ideas, arguments, causes and consequences, not about small details. "source_quote" is the passage
 of the notes that has the answer.
 

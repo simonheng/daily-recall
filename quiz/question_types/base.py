@@ -42,8 +42,9 @@ class QuestionType(BaseModel):
     # Is it made one card at a time, with a prompt of its own? Order events is. These types take turns, one
     # per section of the notes.
     special_prompt: ClassVar[CardPrompt | None] = None
-    # Does the LLM judge a new card before it is saved? Match pairs and defend a view do: the app's own checks
-    # can't tell whether a puzzle or a view makes sense.
+    # Does the LLM judge a new card as a puzzle before it is saved? Match pairs and defend a view do: the
+    # app's own checks can't tell whether a puzzle or a view makes sense. (The answer of a free-text card is
+    # judged in another way, see free_text.py.)
     puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None
     # Does it take a while to answer, as defend a view does? At most one a day, as the last card of the quiz.
     is_long: ClassVar[bool] = False

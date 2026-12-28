@@ -7,12 +7,14 @@ cards, and one card of a special kind, taking the next kind each time as the app
 section gets a card of every special kind, which takes much longer. With two or more files it also makes a
 card that compares the first two.
 
-Prints the cards, and how many cards the checks dropped, so prompt changes can be compared by eye.
+Prints the cards, every answer that was shortened, and how many cards the checks dropped, so prompt changes
+can be compared by eye.
 """
 
 import argparse
 import logging
 import sys
+from itertools import chain
 from pathlib import Path
 
 # Lets the script import the quiz package when run from the project root.
@@ -31,16 +33,19 @@ SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
 
 class DropCounter(logging.Handler):
-    """Counts the "Dropped ..." log messages that card_requests.py writes for rejected cards."""
+    """Prints what card_requests.py logs about rejected and shortened cards, and counts the rejected ones."""
 
     def __init__(self):
         super().__init__()
         self.dropped = 0
 
     def emit(self, record: logging.LogRecord) -> None:
-        if record.getMessage().startswith("Dropped"):
+        message = record.getMessage()
+        if message.startswith("Dropped"):
             self.dropped += 1
-            print(f"  DROPPED: {record.getMessage()}")
+            print(f"  DROPPED: {message}")
+        elif message.startswith("Shortened"):
+            print(f"  SHORTENED: {message}")
 
 
 def print_card(card: GeneratedCard) -> None:
@@ -75,7 +80,7 @@ def evaluate_section(
     provider: LLMProvider, topic_title: str, section: str, special_kinds: list[str]
 ) -> list[GeneratedCard]:
     """Make and print the cards for one section, and return them."""
-    cards = generate_cards(provider, topic_title, section)
+    cards = list(chain.from_iterable(generate_cards(provider, topic_title, section)))
     for card in cards:
         print_card(card)
 

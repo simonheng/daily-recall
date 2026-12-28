@@ -25,6 +25,14 @@ from quiz.question_types.defend_view import (
     judge_debate,
     raise_objection,
 )
+from quiz.question_types.free_text import (
+    ANSWER_CHECK_SYSTEM_PROMPT,
+    ANSWER_CHECK_USER_PROMPT,
+    SHORTEN_SYSTEM_PROMPT,
+    SHORTEN_USER_PROMPT,
+    check_answer,
+    shorten_answer,
+)
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_KINDS, TYPES_BY_KIND
 from quiz.question_types.who_am_i import (
@@ -41,6 +49,10 @@ ALL_CARD_PROMPTS = [GENERATION_PROMPT, *SPECIAL_PROMPTS, COMPARISON_PROMPT]
 INSTRUCTIONS_AND_TEMPLATES = [
     *[prompt.system.split("Example notes:")[0] for prompt in ALL_CARD_PROMPTS],
     GRADING_SYSTEM_PROMPT,
+    ANSWER_CHECK_SYSTEM_PROMPT,
+    ANSWER_CHECK_USER_PROMPT,
+    SHORTEN_SYSTEM_PROMPT,
+    SHORTEN_USER_PROMPT,
     GUESS_SYSTEM_PROMPT,
     OBJECTION_SYSTEM_PROMPT,
     DEBATE_VERDICT_SYSTEM_PROMPT,
@@ -166,7 +178,7 @@ def test_braces_in_the_readers_texts_are_sent_unchanged():
         [no_cards, no_cards, no_cards, grade, {"same": True}, {"objection": "Why?"}, grade]
     )
 
-    generate_cards(provider, BRACES, BRACES)
+    list(generate_cards(provider, BRACES, BRACES))
     generate_special_card(provider, SPECIAL_KINDS[0], BRACES, BRACES)
     generate_comparison(provider, BRACES, BRACES, BRACES, BRACES)
     grade_answer(provider, BRACES, BRACES, BRACES, BRACES)
@@ -176,6 +188,15 @@ def test_braces_in_the_readers_texts_are_sent_unchanged():
 
     texts_per_call = [call.user.count(BRACES) for call in provider.calls]
     assert texts_per_call == [2, 2, 4, 4, 1, 3, 6]
+
+
+def test_braces_in_a_free_text_card_are_sent_unchanged_to_its_check():
+    provider = FakeProvider([{"good": True}, {"answer": ""}])
+
+    check_answer(provider, BRACES, BRACES)
+    shorten_answer(provider, BRACES, BRACES, BRACES)
+
+    assert [call.user.count(BRACES) for call in provider.calls] == [2, 3]
 
 
 def test_braces_in_notes_and_puzzles_are_sent_unchanged_to_the_check():
