@@ -147,8 +147,13 @@ the new computer, first move the new, empty `data/daily_recall.db` there away. W
 With Claude, your notes, the cards made from them and the answers you type are sent to Anthropic. Using the API costs money;
 see Anthropic's website for the prices.
 
-1. Create an API key in the [Claude Console](https://platform.claude.com). You pay for the API separately from a Claude
-   subscription.
+1. Create an API key on the [API keys page](https://platform.claude.com/keys/api-keys) of the Claude Console. You pay for
+   the API separately from a Claude subscription.
+   - When it asks where your code runs, choose "Somewhere else". The other choices work without a key, but this app needs
+     one.
+   - Linked account: yourself. Scope: one workspace, not the whole organization, because the app does not say which
+     workspace it is for.
+   - A key can expire. Then making cards or checking answers stops until you make a new one.
 2. Put this in `.env`, with your own key:
 
    ```
