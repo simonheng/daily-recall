@@ -7,6 +7,7 @@ from quiz.config import Settings
 from quiz.question_types.kinds import Kind
 from quiz.web.helpers import STATIC_DIR, file_version, templates
 from tests.factories import make_example_card
+from tests.llm_settings import remove_llm_variables
 
 
 @pytest.mark.parametrize("url", ["/", "/topics", "/topics/1", "/quiz", "/history", "/settings"])
@@ -80,11 +81,16 @@ def test_a_name_that_does_not_exist_is_an_error_in_a_template():
         template.render(min_questions=1)
 
 
-def test_an_old_name_in_the_env_file_does_not_stop_the_app(tmp_path):
-    """The app had a password once, so an .env from then can still name it."""
+def test_old_names_next_to_complete_settings_do_not_stop_the_app(tmp_path, monkeypatch):
+    """An .env can still name what the app had once."""
+    remove_llm_variables(monkeypatch)
     env_file = tmp_path / ".env"
-    env_file.write_text("APP_PASSWORD=made-up\nOLLAMA_MODEL=made-up-model\n")
+    env_file.write_text(
+        "APP_PASSWORD=made-up\nLLM_PROVIDER=anthropic\nOLLAMA_MODEL=made-up-model\n"
+        "CARDS_PROVIDER=anthropic\nCARD_LLM_PROVIDER=mock\nANSWER_LLM_PROVIDER=mock\n"
+    )
 
     settings = Settings(_env_file=env_file)
 
-    assert settings.ollama_model == "made-up-model"
+    assert not settings.uses_two_models()
+    assert settings.answer_checker().provider == "mock"

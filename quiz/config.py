@@ -1,14 +1,19 @@
 """App settings, read from environment variables and the .env file."""
 
+import sys
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal, Self
+from typing import Self
 
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ProviderName = Literal["ollama", "anthropic", "mock"]
+PROVIDERS = ("ollama", "anthropic", "mock")
+
+
+class SettingsError(Exception):
+    """The app can't start with these settings. The message is for the user and holds none of the values."""
 
 
 def default_database_url() -> str:
@@ -24,7 +29,7 @@ def default_database_url() -> str:
 class ModelChoice:
     """The language model for one of the two roles: the card maker or the answer checker."""
 
-    provider: ProviderName
+    provider: str
     name: str = ""  # Empty for the mock.
     ollama_url: str = ""  # Only for Ollama, so that equal choices are the same model.
 
@@ -38,66 +43,79 @@ class ModelChoice:
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        extra="ignore",
-        # A refused setting is shown and logged, and what was entered can hold the API key.
-        hide_input_in_errors=True,
-    )
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     database_url: str = Field(default_factory=default_database_url)
 
-    # See docs/SETUP-LLM.md. "mock" makes cards and grades without any LLM, to try the app out.
-    llm_provider: ProviderName = "ollama"
-    # Can also be another computer in the home network, such as http://192.168.1.20:11434.
-    ollama_url: str = "http://localhost:11434"
-    ollama_model: str = "gemma4:12b"
+    # See docs/SETUP-LLM.md. Nothing is chosen for the user, so what a role needs must be filled in. The
+    # provider "mock" makes cards and grades without any LLM, to try the app out.
+    card_llm_provider: str = ""
+    card_llm_model: str = ""
+    answer_llm_provider: str = ""
+    answer_llm_model: str = ""
+    ollama_url: str = ""
     anthropic_api_key: str = ""
-    anthropic_model: str = "claude-haiku-5-5"
-    # Only when another model makes the cards than checks the answers. What is empty comes from above.
-    cards_provider: ProviderName | Literal[""] = ""
-    cards_model: str = ""
-    cards_ollama_url: str = ""
 
     @model_validator(mode="after")
-    def refuse_ollama_settings_for_claude(self) -> Self:
-        """A setting meant for Ollama must not end with the notes going to Anthropic."""
-        if self.card_maker().provider != "anthropic":
+    def refuse_incomplete_settings(self) -> Self:
+        lines = self._settings_to_fill_in()
+        if not lines:
             return self
-        if self.cards_ollama_url:
-            raise ValueError(
-                "CARDS_OLLAMA_URL is set, but Claude makes the cards, so your notes would go to Anthropic. "
-                "Set CARDS_PROVIDER=ollama to use that Ollama, or leave CARDS_OLLAMA_URL empty."
+        # Not a ValueError on purpose: pydantic would put its own text, with the values, around the message.
+        raise SettingsError(
+            "\n".join(
+                [
+                    "Daily Recall can't start. These settings are missing or unknown:",
+                    *[f"- {line}" for line in lines],
+                    "Fill them in where you keep the settings of the app, such as the file .env. "
+                    "The file .env.example explains each one.",
+                ]
             )
-        # A model name of Claude always starts with "claude". A wrong name would only show after the notes
-        # were sent.
-        if self.cards_model and not self.cards_model.startswith("claude"):
-            raise ValueError(
-                "CARDS_MODEL is not a Claude model, but Claude makes the cards. "
-                "Set CARDS_PROVIDER=ollama for a model of Ollama, or fill in a Claude model."
-            )
-        return self
+        )
 
     def answer_checker(self) -> ModelChoice:
         """The model that is asked about everything in a quiz."""
-        return self._model_choice(self.llm_provider)
+        return self._model_choice(self.answer_llm_provider, self.answer_llm_model)
 
     def card_maker(self) -> ModelChoice:
         """The model that makes the cards from the notes."""
-        provider = self.cards_provider or self.llm_provider
-        return self._model_choice(provider, self.cards_model, self.cards_ollama_url)
+        return self._model_choice(self.card_llm_provider, self.card_llm_model)
 
     def uses_two_models(self) -> bool:
         return self.card_maker() != self.answer_checker()
 
-    def _model_choice(self, provider: ProviderName, model: str = "", ollama_url: str = "") -> ModelChoice:
+    def _model_choice(self, provider: str, model: str) -> ModelChoice:
+        if provider == "mock":
+            return ModelChoice(provider)
         if provider == "ollama":
-            return ModelChoice(provider, model or self.ollama_model, ollama_url or self.ollama_url)
-        if provider == "anthropic":
-            return ModelChoice(provider, model or self.anthropic_model)
-        return ModelChoice(provider)
+            return ModelChoice(provider, model, self.ollama_url)
+        return ModelChoice(provider, model)
+
+    def _settings_to_fill_in(self) -> list[str]:
+        """One line for every setting that is missing or unknown, saying what to fill in."""
+        roles = [
+            ("CARD", self.card_llm_provider, self.card_llm_model, "makes the cards"),
+            ("ANSWER", self.answer_llm_provider, self.answer_llm_model, "checks your answers"),
+        ]
+        lines = []
+        for role, provider, model, job in roles:
+            if provider not in PROVIDERS:
+                lines.append(f"{role}_LLM_PROVIDER: fill in ollama, anthropic or mock")
+            if provider != "mock" and not model:
+                lines.append(f"{role}_LLM_MODEL: fill in the name of the model that {job}")
+
+        providers_in_use = [self.card_llm_provider, self.answer_llm_provider]
+        if "ollama" in providers_in_use and not self.ollama_url:
+            lines.append("OLLAMA_URL: fill in the address of Ollama, such as http://192.168.1.20:11434")
+        if "anthropic" in providers_in_use and not self.anthropic_api_key:
+            lines.append("ANTHROPIC_API_KEY: fill in your API key for Claude")
+        return lines
 
 
 @lru_cache
 def get_settings() -> Settings:
-    return Settings()
+    """The settings of this computer. Every program gets them here, so it stops here when they are wrong."""
+    try:
+        return Settings()
+    except SettingsError as error:
+        sys.exit(str(error))

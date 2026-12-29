@@ -110,7 +110,7 @@ def show_next_clue(question: OpenedQuestion, clues_shown: Annotated[int, Form()]
 def is_right_answer(app: FastAPI, card: Card, guess: str) -> bool:
     """Raises LLMError when the guess is not literally the answer and the LLM can't judge it."""
     if simplified_text(guess) == simplified_text(card.answer):
-        # Checked before anything else, so that an exact answer also counts when no LLM is set up.
+        # Checked before anything else, so that an exact answer also counts when the LLM does not work.
         return True
     return is_right_guess(answer_checker_for(app), card.answer, guess)
 

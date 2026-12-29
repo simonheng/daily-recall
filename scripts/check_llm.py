@@ -8,10 +8,7 @@ example is sent to Anthropic. The API key is never printed.
 """
 
 import sys
-from collections.abc import Callable
 from pathlib import Path
-
-from pydantic import ValidationError
 
 # Lets the script import the quiz package when run from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -36,7 +33,7 @@ def check_answer_checker(settings: Settings, provider: LLMProvider) -> bool:
         if settings.uses_two_models():
             print("There is nothing to check.")
         else:
-            print("LLM_PROVIDER is mock, so the app uses no LLM at all. To use one, see docs/SETUP-LLM.md.")
+            print("Both roles use mock, so the app uses no LLM at all. To use one, see docs/SETUP-LLM.md.")
         return True
 
     try:
@@ -114,69 +111,26 @@ def first_example_card(provider: LLMProvider) -> GeneratedCard | None:
     return None
 
 
-def check_model(
-    settings: Settings,
-    get_model: Callable[[Settings], LLMProvider],
-    check: Callable[[Settings, LLMProvider], bool],
-) -> bool:
-    """Make the model of one role and check it. Some problems, such as a missing key, show at once."""
-    try:
-        provider = get_model(settings)
-    except LLMError as error:
-        print(f"PROBLEM: {error}")
-        return False
-    return check(settings, provider)
-
-
 def check_both_models(settings: Settings) -> bool:
     print(f"The model that makes the cards: {settings.card_maker().description()}.")
-    maker_is_ready = check_model(settings, get_card_maker, check_card_maker)
+    maker_is_ready = check_card_maker(settings, get_card_maker(settings))
     print(f"\nThe model that checks your answers: {settings.answer_checker().description()}.")
-    checker_is_ready = check_model(settings, get_answer_checker, check_answer_checker)
+    checker_is_ready = check_answer_checker(settings, get_answer_checker(settings))
 
     is_ready = maker_is_ready and checker_is_ready
     print("\nBoth models are ready to use." if is_ready else "\nNot ready yet: see PROBLEM above.")
     return is_ready
 
 
-def describe_settings(settings: Settings) -> str:
-    match settings.llm_provider:
-        case "ollama":
-            return f"Checking Ollama at {settings.ollama_url} with the model {settings.ollama_model}."
-        case "anthropic":
-            return f"Checking the Claude API with the model {settings.anthropic_model}."
-        case _:
-            return "Checking the LLM settings."
-
-
-def settings_problems(error: ValidationError) -> list[str]:
-    """What is wrong with the settings, in plain words and without any value: one could be the API key."""
-    problems = {}
-    for details in error.errors():
-        if details["type"] == "value_error":
-            # A check of our own, which names the settings itself.
-            problems[""] = str(details["ctx"]["error"])
-        else:
-            # A setting with two allowed forms is refused twice. The first time says it all.
-            setting = str(details["loc"][0]).upper()
-            problems.setdefault(setting, f"{setting}: {details['msg']}.")
-    return list(problems.values())
-
-
 def main() -> int:
-    try:
-        settings = get_settings()
-    except ValidationError as error:
-        for problem in settings_problems(error):
-            print(f"PROBLEM: {problem}")
-        return 1
-
+    settings = get_settings()
     if settings.uses_two_models():
         is_ready = check_both_models(settings)
     else:
         # One model does both, so grading an answer shows that it works.
-        print(describe_settings(settings))
-        is_ready = check_model(settings, get_answer_checker, check_answer_checker)
+        description = settings.answer_checker().description()
+        print(f"The model that makes the cards and checks your answers: {description}.")
+        is_ready = check_answer_checker(settings, get_answer_checker(settings))
     return 0 if is_ready else 1
 
 

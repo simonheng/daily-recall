@@ -92,16 +92,14 @@ def app_settings(request: Request) -> Settings:
 
 
 def card_maker_for(app: FastAPI) -> LLMProvider:
-    """The card maker passed to create_app (tests), else the one configured in .env. May raise LLMError."""
+    """The card maker passed to create_app (tests), else the one configured in .env."""
     if app.state.card_maker is not None:
         return app.state.card_maker
     return get_card_maker(app.state.settings)
 
 
 def answer_checker_for(app: FastAPI) -> LLMProvider:
-    """The answer checker passed to create_app (tests), else the one configured in .env. May raise
-    LLMError.
-    """
+    """The answer checker passed to create_app (tests), else the one configured in .env."""
     if app.state.answer_checker is not None:
         return app.state.answer_checker
     return get_answer_checker(app.state.settings)

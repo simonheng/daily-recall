@@ -1,9 +1,7 @@
 """Free text, compare across topics, who am I and defend a view, from the question to the saved review."""
 
 import pytest
-from fastapi.testclient import TestClient
 
-from quiz.config import Settings
 from quiz.llm.base import LLMError
 from quiz.models import Card, Rating
 from quiz.question_types.kinds import Kind
@@ -446,20 +444,6 @@ def test_defend_view_debates_with_the_section_the_view_comes_from(client, web_db
 # --- For all typed questions ----------------------------------------------------------------------
 
 
-@pytest.fixture
-def client_without_llm(tmp_path) -> TestClient:
-    """No injected provider and Claude without a key: even creating the provider raises LLMError."""
-    from quiz.web.app import create_app
-
-    settings = Settings(
-        _env_file=None,
-        database_url=f"sqlite:///{tmp_path / 'no-key.db'}",
-        llm_provider="anthropic",
-        anthropic_api_key="",
-    )
-    return TestClient(create_app(settings=settings, run_jobs_in_background=False))
-
-
 @pytest.mark.parametrize(
     ("kind", "button", "typed_fields"),
     [
@@ -469,25 +453,25 @@ def client_without_llm(tmp_path) -> TestClient:
         (Kind.DEFEND_VIEW, "Make my case", {"argument": "What I typed"}),
     ],
 )
-def test_no_llm_set_up_means_rating_yourself(client_without_llm, kind, button, typed_fields):
-    with client_without_llm.app.state.session_factory() as db:
-        make_example_card(db, kind)
-        db.commit()
+def test_a_failing_llm_means_rating_yourself(client, web_db, kind, button, typed_fields):
+    make_example_card(web_db, kind)
+    web_db.commit()
 
-    page = start_quiz(client_without_llm).tap(button, **typed_fields)
+    # The fake has no answer prepared, so asking it fails.
+    page = start_quiz(client).tap(button, **typed_fields)
 
     assert RATE_YOURSELF in page.text
     assert "What I typed" in page.text
 
 
-def test_an_exact_guess_is_right_without_any_llm(client_without_llm):
-    with client_without_llm.app.state.session_factory() as db:
-        make_example_card(db, Kind.WHO_AM_I)
-        db.commit()
+def test_an_exact_guess_is_right_without_any_llm(client, web_db, fake_provider):
+    make_example_card(web_db, Kind.WHO_AM_I)
+    web_db.commit()
 
-    page = start_quiz(client_without_llm).tap("Guess", guess="Marcus Aurelius")
+    page = start_quiz(client).tap("Guess", guess="Marcus Aurelius")
 
     assert "✓ Right" in page.text
+    assert fake_provider.calls == []
 
 
 @pytest.mark.parametrize(

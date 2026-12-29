@@ -16,6 +16,15 @@ from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.llm.mock import MockProvider
 from quiz.llm.ollama import OllamaProvider
+from tests.llm_settings import (
+    CLAUDE_CHECKS_ANSWERS,
+    CLAUDE_FOR_BOTH,
+    CLAUDE_MAKES_CARDS,
+    MOCK_CHECKS_ANSWERS,
+    MOCK_FOR_BOTH,
+    MOCK_MAKES_CARDS,
+    llm_settings,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import check_llm  # noqa: E402
@@ -23,17 +32,6 @@ import eval_generation  # noqa: E402
 
 API_KEY = "secret-key-for-tests"
 GOOD_GRADE = '{"verdict": "correct", "feedback": "Well put."}'
-
-
-def settings_for(llm_provider: str, cards_provider: str = "") -> Settings:
-    return Settings(
-        _env_file=None,
-        llm_provider=llm_provider,
-        cards_provider=cards_provider,
-        cards_model="",
-        cards_ollama_url="",
-        anthropic_api_key=API_KEY,
-    )
 
 
 def ollama_with_models(model_names: list[str], graded: str = GOOD_GRADE, model: str = "qwen3:8b"):
@@ -53,7 +51,7 @@ def ollama_with_models(model_names: list[str], graded: str = GOOD_GRADE, model: 
     "models, model", [(["qwen3:8b"], "qwen3:8b"), (["qwen3:8b", "mistral:latest"], "mistral")]
 )
 def test_working_ollama_is_ready(capsys, models, model):
-    assert check_llm.check_answer_checker(settings_for("ollama"), ollama_with_models(models, model=model))
+    assert check_llm.check_answer_checker(llm_settings(), ollama_with_models(models, model=model))
 
     output = capsys.readouterr().out
     assert "http://192.168.1.20:11434" in output
@@ -62,7 +60,7 @@ def test_working_ollama_is_ready(capsys, models, model):
 
 
 def test_missing_model_is_named_with_the_command_to_get_it(capsys):
-    assert not check_llm.check_answer_checker(settings_for("ollama"), ollama_with_models(["gemma3:4b"]))
+    assert not check_llm.check_answer_checker(llm_settings(), ollama_with_models(["gemma3:4b"]))
 
     output = capsys.readouterr().out
     assert "Run this on the computer with Ollama: ollama pull qwen3:8b" in output
@@ -76,21 +74,21 @@ def test_unreachable_ollama_is_a_problem(capsys):
     client = httpx.Client(transport=httpx.MockTransport(handler))
     provider = OllamaProvider("http://192.168.1.20:11434", "qwen3:8b", http_client=client)
 
-    assert not check_llm.check_answer_checker(settings_for("ollama"), provider)
+    assert not check_llm.check_answer_checker(llm_settings(), provider)
     assert "PROBLEM: Could not reach Ollama at http://192.168.1.20:11434" in capsys.readouterr().out
 
 
 def test_unusable_grade_is_a_problem(capsys):
     provider = ollama_with_models(["qwen3:8b"], graded='{"verdict": "great"}')
 
-    assert not check_llm.check_answer_checker(settings_for("ollama"), provider)
+    assert not check_llm.check_answer_checker(llm_settings(), provider)
     assert "PROBLEM" in capsys.readouterr().out
 
 
 def test_wrong_grade_works_but_gives_a_warning(capsys):
     provider = FakeProvider([{"verdict": "wrong", "feedback": "No."}])
 
-    assert check_llm.check_answer_checker(settings_for("anthropic"), provider)
+    assert check_llm.check_answer_checker(llm_settings(**CLAUDE_FOR_BOTH), provider)
     assert "too strictly" in capsys.readouterr().out
 
 
@@ -101,19 +99,16 @@ def test_api_key_is_never_printed(capsys):
     client = SimpleNamespace(messages=SimpleNamespace(create=create))
     provider = AnthropicProvider(api_key=API_KEY, model="claude-haiku-5-5", client=client)
 
-    assert not check_llm.check_answer_checker(settings_for("anthropic"), provider)
+    settings = llm_settings(**CLAUDE_FOR_BOTH, anthropic_api_key=API_KEY)
+
+    assert not check_llm.check_answer_checker(settings, provider)
     output = capsys.readouterr().out
     assert API_KEY not in output
     assert "[API key]" in output
 
 
-@pytest.mark.parametrize("llm_provider", ["ollama", "anthropic", "mock"])
-def test_description_of_the_settings_has_no_api_key(llm_provider):
-    assert API_KEY not in check_llm.describe_settings(settings_for(llm_provider))
-
-
 def test_mock_needs_no_check(capsys):
-    assert check_llm.check_answer_checker(settings_for("mock"), MockProvider())
+    assert check_llm.check_answer_checker(llm_settings(**MOCK_FOR_BOTH), MockProvider())
     assert "docs/SETUP-LLM.md" in capsys.readouterr().out
 
 
@@ -154,21 +149,23 @@ def run_check(monkeypatch, settings: Settings, card_maker=None, answer_checker=N
 
 def test_with_one_model_only_the_test_grade_is_asked(monkeypatch, capsys):
     provider = FakeProvider([GRADE])
+    settings = llm_settings(**CLAUDE_FOR_BOTH, anthropic_api_key=API_KEY)
 
-    assert run_check(monkeypatch, settings_for("anthropic"), provider, provider) == 0
+    assert run_check(monkeypatch, settings, provider, provider) == 0
 
     assert [call.system for call in provider.calls] == [GRADING_SYSTEM_PROMPT]
     output = capsys.readouterr().out
-    assert "Checking the Claude API with the model claude-haiku-5-5." in output
+    role_line = "The model that makes the cards and checks your answers: "
+    assert output.startswith(f"{role_line}Claude, with the model claude-haiku-5-5.\n")
     assert "The LLM is ready to use." in output
-    assert "makes the cards" not in output
+    assert API_KEY not in output
 
 
 def test_with_two_models_both_are_checked(monkeypatch, capsys):
     card_maker = FakeProvider([{"cards": [multiple_choice_card()]}])
     answer_checker = FakeProvider([GRADE])
 
-    settings = settings_for("ollama", cards_provider="anthropic")
+    settings = llm_settings(**CLAUDE_MAKES_CARDS)
     assert run_check(monkeypatch, settings, card_maker, answer_checker) == 0
 
     assert (len(card_maker.calls), len(answer_checker.calls)) == (1, 1)
@@ -192,7 +189,7 @@ def test_with_two_models_both_are_checked(monkeypatch, capsys):
 def test_a_failing_model_does_not_stop_the_check_of_the_other(monkeypatch, capsys, card_answer, grade_answer):
     card_maker, answer_checker = FakeProvider([card_answer]), FakeProvider([grade_answer])
 
-    settings = settings_for("ollama", cards_provider="anthropic")
+    settings = llm_settings(**CLAUDE_MAKES_CARDS)
     assert run_check(monkeypatch, settings, card_maker, answer_checker) == 1
 
     assert (len(card_maker.calls), len(answer_checker.calls)) == (1, 1)
@@ -202,18 +199,8 @@ def test_a_failing_model_does_not_stop_the_check_of_the_other(monkeypatch, capsy
     assert "ready to use" not in output
 
 
-def test_a_card_maker_that_can_not_be_made_is_a_problem(monkeypatch, capsys):
-    settings = settings_for("ollama", cards_provider="anthropic").model_copy(update={"anthropic_api_key": ""})
-    answer_checker = FakeProvider([GRADE])
-
-    assert run_check(monkeypatch, settings, answer_checker=answer_checker) == 1
-
-    assert len(answer_checker.calls) == 1
-    assert "PROBLEM: The key for Claude is not set." in capsys.readouterr().out
-
-
 def test_an_ollama_card_maker_must_have_its_model(capsys):
-    settings = settings_for("anthropic", cards_provider="ollama")
+    settings = llm_settings(**CLAUDE_CHECKS_ANSWERS)
 
     assert not check_llm.check_card_maker(settings, ollama_with_models(["gemma3:4b"]))
 
@@ -221,7 +208,7 @@ def test_an_ollama_card_maker_must_have_its_model(capsys):
 
 
 def test_no_usable_card_from_the_example_is_only_a_note(capsys):
-    settings = settings_for("ollama", cards_provider="anthropic")
+    settings = llm_settings(**CLAUDE_MAKES_CARDS)
 
     assert check_llm.check_card_maker(settings, FakeProvider([{"cards": []}]))
 
@@ -253,20 +240,30 @@ def test_the_mock_can_make_a_card_from_the_example():
 
 
 @pytest.mark.parametrize(
-    "llm_provider, cards_provider", [("mock", "ollama"), ("ollama", "mock")], ids=["checker", "maker"]
+    "changes, asked",
+    [(MOCK_CHECKS_ANSWERS, (1, 0)), (MOCK_MAKES_CARDS, (0, 1))],
+    ids=["mock checks", "mock makes"],
 )
-def test_a_mock_in_one_role_is_not_checked(monkeypatch, capsys, llm_provider, cards_provider):
+def test_a_mock_in_one_role_is_not_checked(monkeypatch, capsys, changes, asked):
     card_maker = FakeProvider([{"cards": []}])
     answer_checker = FakeProvider([GRADE])
 
-    settings = settings_for(llm_provider, cards_provider)
-    assert run_check(monkeypatch, settings, card_maker, answer_checker) == 0
+    assert run_check(monkeypatch, llm_settings(**changes), card_maker, answer_checker) == 0
 
-    assert len(card_maker.calls) == (0 if cards_provider == "mock" else 1)
-    assert len(answer_checker.calls) == (0 if llm_provider == "mock" else 1)
+    assert (len(card_maker.calls), len(answer_checker.calls)) == asked
     output = capsys.readouterr().out
     assert "No LLM, only simple rules to try out the app." in output
     assert "Both models are ready to use." in output
+
+
+def test_a_mock_in_both_roles_has_nothing_to_check(monkeypatch, capsys):
+    assert run_check(monkeypatch, llm_settings(**MOCK_FOR_BOTH)) == 0
+
+    assert capsys.readouterr().out == (
+        "The model that makes the cards and checks your answers: "
+        "No LLM, only simple rules to try out the app.\n"
+        "Both roles use mock, so the app uses no LLM at all. To use one, see docs/SETUP-LLM.md.\n"
+    )
 
 
 # --- eval_generation ---
@@ -310,7 +307,7 @@ def test_evaluation_counts_a_dropped_card(monkeypatch, capsys, tmp_path, restore
         "source_quote": "Virtue is the only good.",
     }
     provider = FakeProvider([{"cards": [card_with_invented_quote]}, {"cards": []}])
-    monkeypatch.setattr(eval_generation, "get_settings", lambda: settings_for("mock"))
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
 
@@ -332,7 +329,7 @@ def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
     provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
-    monkeypatch.setattr(eval_generation, "get_settings", lambda: settings_for("mock"))
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
 
@@ -368,7 +365,7 @@ def test_evaluation_shows_an_answer_that_could_not_be_shortened(
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
     provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
-    monkeypatch.setattr(eval_generation, "get_settings", lambda: settings_for("mock"))
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
 
@@ -382,41 +379,10 @@ def test_evaluation_shows_an_answer_that_could_not_be_shortened(
 def test_evaluation_uses_the_card_maker_and_names_it(monkeypatch, capsys, tmp_path, restore_card_logger):
     notes = tmp_path / "notes.md"
     notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
-    settings = Settings(_env_file=None, llm_provider="ollama", cards_provider="mock")
+    settings = llm_settings(**MOCK_MAKES_CARDS)
     monkeypatch.setattr(eval_generation, "get_settings", lambda: settings)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
 
     assert eval_generation.main() == 0
 
     assert "Provider: No LLM, only simple rules to try out the app." in capsys.readouterr().out
-
-
-@pytest.mark.parametrize(
-    "changes, problem",
-    [
-        (
-            {"cards_provider": "anthropic", "cards_ollama_url": "http://192.168.1.20:11434"},
-            "PROBLEM: CARDS_OLLAMA_URL is set, but Claude makes the cards, so your notes would go to "
-            "Anthropic. Set CARDS_PROVIDER=ollama to use that Ollama, or leave CARDS_OLLAMA_URL empty.\n",
-        ),
-        (
-            {"cards_provider": "anthropic", "cards_model": "gemma4:12b"},
-            "PROBLEM: CARDS_MODEL is not a Claude model, but Claude makes the cards. "
-            "Set CARDS_PROVIDER=ollama for a model of Ollama, or fill in a Claude model.\n",
-        ),
-        (
-            {"cards_provider": "claude"},
-            "PROBLEM: CARDS_PROVIDER: Input should be 'ollama', 'anthropic' or 'mock'.\n",
-        ),
-    ],
-    ids=["an address for Claude", "a model that is not Claude's", "an unknown card maker"],
-)
-def test_settings_that_are_refused_are_told_in_plain_words(monkeypatch, capsys, changes, problem):
-    def get_settings() -> Settings:
-        return Settings(_env_file=None, llm_provider="ollama", anthropic_api_key=API_KEY, **changes)
-
-    monkeypatch.setattr(check_llm, "get_settings", get_settings)
-
-    assert check_llm.main() == 1
-
-    assert capsys.readouterr().out == problem

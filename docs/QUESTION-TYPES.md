@@ -50,7 +50,7 @@ on the same day.
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
 | Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
-| LLM | Both Ollama and the Claude API. **Ollama comes first**: it is the default. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker) |
+| LLM | Both Ollama and the Claude API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker) |
 
 ## The types
 
@@ -658,8 +658,8 @@ all get the same kind. After the last section: up to 2 comparisons with sections
 
 ## Using Ollama
 
-- `OLLAMA_URL` in `.env` says where Ollama runs, and `CARDS_OLLAMA_URL` where the card maker's Ollama runs when that
-  is another one. [SETUP-LLM.md](SETUP-LLM.md) explains how to connect an LLM.
+- `OLLAMA_URL` in `.env` says where Ollama runs, for both models. [SETUP-LLM.md](SETUP-LLM.md) explains how to connect
+  an LLM.
 - Connecting fails within 5 seconds when the computer with Ollama is off or asleep, so the quiz falls back to self-rating
   quickly. Waiting for an answer may still take minutes.
 - `scripts/check_llm.py` tells in plain words whether the configured LLM works: is it reachable, is the model there, and

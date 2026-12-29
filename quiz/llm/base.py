@@ -28,17 +28,16 @@ def parse_json_object(text: str) -> dict:
 
 
 def get_card_maker(settings: Settings) -> LLMProvider:
-    """The model that makes the cards from the notes. May raise LLMError."""
-    url_setting = "CARDS_OLLAMA_URL" if settings.cards_ollama_url else "OLLAMA_URL"
-    return _make_provider(settings.card_maker(), settings.anthropic_api_key, url_setting)
+    """The model that makes the cards from the notes."""
+    return _make_provider(settings.card_maker(), settings)
 
 
 def get_answer_checker(settings: Settings) -> LLMProvider:
-    """The model that judges what the reader types in a quiz. May raise LLMError."""
-    return _make_provider(settings.answer_checker(), settings.anthropic_api_key, "OLLAMA_URL")
+    """The model that judges what the reader types in a quiz."""
+    return _make_provider(settings.answer_checker(), settings)
 
 
-def _make_provider(choice: ModelChoice, api_key: str, url_setting: str) -> LLMProvider:
+def _make_provider(choice: ModelChoice, settings: Settings) -> LLMProvider:
     # Imported here so that using one provider never requires the other's setup.
     if choice.provider == "mock":
         from quiz.llm.mock import MockProvider
@@ -48,8 +47,8 @@ def _make_provider(choice: ModelChoice, api_key: str, url_setting: str) -> LLMPr
     if choice.provider == "anthropic":
         from quiz.llm.anthropic import AnthropicProvider
 
-        return AnthropicProvider(api_key=api_key, model=choice.name)
+        return AnthropicProvider(api_key=settings.anthropic_api_key, model=choice.name)
 
     from quiz.llm.ollama import OllamaProvider
 
-    return OllamaProvider(base_url=choice.ollama_url, model=choice.name, url_setting=url_setting)
+    return OllamaProvider(base_url=choice.ollama_url, model=choice.name)

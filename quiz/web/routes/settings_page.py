@@ -81,7 +81,7 @@ def describe_llm(settings: Settings) -> list[str]:
             f"Makes the cards: {settings.card_maker().description()}.",
             f"Checks your answers: {settings.answer_checker().description()}.",
         ]
-    if settings.llm_provider == "mock":
+    if settings.answer_checker().provider == "mock":
         return ["None. This is the demo: it makes simple questions and grades by counting words."]
     return [f"{settings.answer_checker().description()}."]
 

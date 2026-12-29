@@ -71,7 +71,7 @@ The app then makes simple questions with fixed rules, which is enough to see how
 
 ```bash
 docker build -t daily-recall .
-docker run --rm -p 8001:8000 -e LLM_PROVIDER=mock daily-recall
+docker run --rm -p 8001:8000 -e CARD_LLM_PROVIDER=mock -e ANSWER_LLM_PROVIDER=mock daily-recall
 ```
 
 Open http://localhost:8001. There are two example notes in [samples/](samples/). Ctrl+C stops it, and everything you added
@@ -83,11 +83,12 @@ You need [uv](https://docs.astral.sh/uv/). This starts it without a language mod
 
 ```bash
 uv sync
-LLM_PROVIDER=mock CARDS_PROVIDER= uv run uvicorn quiz.web.app:app --port 8000
+CARD_LLM_PROVIDER=mock ANSWER_LLM_PROVIDER=mock uv run uvicorn quiz.web.app:app --port 8000
 ```
 
-Open http://localhost:8000. With a `.env` file, made as above, you can leave out `LLM_PROVIDER=mock CARDS_PROVIDER=`.
-Your notes are then in the folder `data`. To open the app on your phone too, add `--host 0.0.0.0`.
+Open http://localhost:8000. With a `.env` file, made as above, you can leave out the two `..._PROVIDER=mock` settings,
+and the app uses the models of that file. Your notes are in the folder `data`. To open the app on your phone too, add
+`--host 0.0.0.0`.
 
 ## Documentation
 

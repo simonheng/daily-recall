@@ -10,11 +10,6 @@ MAX_OUTPUT_TOKENS = 16_000
 
 class AnthropicProvider:
     def __init__(self, api_key: str, model: str, client: anthropic.Anthropic | None = None):
-        if client is None and not api_key:
-            raise LLMError(
-                "The key for Claude is not set. Add it to the settings of the app as ANTHROPIC_API_KEY, "
-                "then restart the app."
-            )
         self.api_key = api_key
         self.model = model
         self.client = client or anthropic.Anthropic(api_key=api_key)
@@ -37,7 +32,7 @@ class AnthropicProvider:
         except anthropic.NotFoundError as error:
             raise LLMError(
                 f"Claude does not know the model {self.model}. "
-                "Check the setting ANTHROPIC_MODEL or CARDS_MODEL."
+                "Check the settings CARD_LLM_MODEL and ANSWER_LLM_MODEL."
             ) from error
         except anthropic.APIConnectionError as error:
             raise LLMError("Could not reach the Claude API. Is this computer online?") from error
@@ -48,8 +43,6 @@ class AnthropicProvider:
         return parse_json_object(_answer_text(message))
 
     def _without_api_key(self, message: str) -> str:
-        if not self.api_key:
-            return message
         return message.replace(self.api_key, "[API key]")
 
 

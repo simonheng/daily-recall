@@ -16,9 +16,11 @@ from quiz.llm.fake import FakeProvider
 from quiz.models import Base, Review
 
 # Importing quiz.web.app builds its module-level `app` from the settings. Point that at a throwaway in-memory
-# database, so tests never touch data/. quiz.web.app is therefore imported only inside the web_app fixture,
-# after these lines have run.
+# database, so tests never touch data/, and at the mock, so that it starts with any .env: variables win over
+# the file. quiz.web.app is therefore imported only inside the web_app fixture, after these lines have run.
 os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["CARD_LLM_PROVIDER"] = "mock"
+os.environ["ANSWER_LLM_PROVIDER"] = "mock"
 
 
 @pytest.fixture(params=["UTC", "Europe/Amsterdam", "Pacific/Auckland", "Pacific/Kiritimati", "Etc/GMT+12"])

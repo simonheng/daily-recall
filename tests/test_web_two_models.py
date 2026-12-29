@@ -1,9 +1,9 @@
 """One model makes the cards and another checks the answers: each is asked only for its own work."""
 
 import pytest
-from fastapi.testclient import TestClient
 
 from quiz.config import Settings
+from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.kinds import Kind
@@ -101,30 +101,16 @@ def test_the_verdict_of_a_debate_comes_from_the_answer_checker(client, web_db, c
     assert card_maker.calls == []
 
 
-def test_claude_without_a_key_as_card_maker_leaves_the_quiz_working(tmp_path):
-    from quiz.web.app import create_app
-
-    settings = Settings(
-        _env_file=None,
-        database_url=f"sqlite:///{tmp_path / 'no-key.db'}",
-        llm_provider="mock",
-        cards_provider="anthropic",
-        anthropic_api_key="",
-    )
-    app = create_app(settings=settings, run_jobs_in_background=False)
-    client = TestClient(app)
-    with app.state.session_factory() as db:
-        topic_id = make_example_card(db, Kind.FREE_TEXT).topic_id
-        db.commit()
+def test_a_card_maker_that_fails_leaves_the_quiz_working(client, web_db, card_maker, answer_checker):
+    topic_id = make_example_card(web_db, Kind.FREE_TEXT).topic_id
+    web_db.commit()
+    for _ in range(2):
+        card_maker.queue(LLMError("It is down."))
+    answer_checker.queue(CORRECT)
 
     topic_page = client.post(f"/topics/{topic_id}/notes", data={"pasted_text": STOIC_NOTES}).text
 
     assert "No cards made" in topic_page
-    problem = (
-        "There is a problem with the model that makes the cards. The key for Claude is not set. "
-        "Add it to the settings of the app as ANTHROPIC_API_KEY, then restart the app. "
-        "Then press “Regenerate cards” to make the cards after all."
-    )
-    assert problem in topic_page
+    assert "There is a problem with the model that makes the cards. It is down." in topic_page
     answer_page = start_quiz(client).tap("Check my answer", answer_text="Our own judgements")
-    assert "Mock grade" in answer_page.text
+    assert "Well put." in answer_page.text

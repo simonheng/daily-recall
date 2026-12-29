@@ -153,23 +153,6 @@ def test_fails_with_a_message_when_all_cards_are_dropped(session_factory):
     assert source.error == NO_CARDS_MESSAGE
 
 
-def test_fails_when_the_provider_cannot_be_created(session_factory):
-    source_id = add_source(session_factory)
-
-    def provider_without_key():
-        raise LLMError("ANTHROPIC_API_KEY is not set.")
-
-    run_generation(session_factory, provider_without_key, source_id)
-
-    source = load_source(session_factory, source_id)
-    assert source.status == SourceStatus.FAILED
-    # The settings have to change first, and then the cards still have to be made.
-    assert source.error == (
-        card_maker_problem_text("ANTHROPIC_API_KEY is not set.")
-        + " Then press “Regenerate cards” to make the cards after all."
-    )
-
-
 def test_a_missing_source_is_ignored(session_factory):
     provider = FakeProvider()
 
@@ -604,7 +587,7 @@ def test_new_notes_do_not_fail_because_the_old_job_got_no_provider(session_facto
 
     def replace_notes_and_fail():
         replace_notes(session_factory, source_id)
-        raise LLMError("ANTHROPIC_API_KEY is not set.")
+        raise RuntimeError("Something broke.")
 
     run_generation(session_factory, replace_notes_and_fail, source_id)
 

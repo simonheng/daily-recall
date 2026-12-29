@@ -185,10 +185,10 @@ for the demo all have it. The code that asks something does not know which model
 
 There are two roles. The **card maker** is asked for everything while cards are being made: the cards, their checks,
 shorter answers and comparisons. The **answer checker** is asked for everything in a quiz: the grade, a guess, the
-objection and the verdict of a debate. `.env` says which model has which role ([config.py](../quiz/config.py)), and
-usually one has both. When one model fails, the app does not try the other: that could send notes to Anthropic unasked.
-For the same reason the app does not start when Claude would make the cards and a setting for them is meant for Ollama:
-an address, or a model that is not Claude's.
+objection and the verdict of a debate. `.env` says for each role which provider and model it has
+([config.py](../quiz/config.py)), and usually both are the same. The app and the scripts do not start until all that the
+two roles need is filled in: one message names what is missing. When one model fails, the app does not try the other:
+that could send notes to Anthropic unasked.
 
 Ollama and Claude are both given the form of the answer to keep to. Claude does not know every part of such a form, such
 as the most items a list may have. The package `anthropic` turns that part into words, and a puzzle with too many items

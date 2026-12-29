@@ -1,4 +1,4 @@
-"""A provider that needs no LLM at all, to try out the app (set LLM_PROVIDER=mock).
+"""A provider that needs no LLM at all, to try out the app: the provider "mock" in the settings.
 
 It answers every request with simple rules: the cards come from quiz/llm/mock_cards.py, and what the reader
 types is judged by the key words it shares with the expected answer. The results are deterministic.

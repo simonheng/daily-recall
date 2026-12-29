@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 
-from quiz.config import Settings
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.grading import grade_answer
@@ -14,6 +13,7 @@ from quiz.question_types.defend_view import judge_debate, raise_objection
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
 from quiz.question_types.who_am_i import is_right_guess
+from tests.llm_settings import MOCK_FOR_BOTH, llm_settings
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
@@ -49,7 +49,7 @@ def all_cards(provider, topic_title: str, section: str) -> list:
 
 
 def test_both_models_can_be_the_mock():
-    settings = Settings(_env_file=None, llm_provider="mock", cards_provider="")
+    settings = llm_settings(**MOCK_FOR_BOTH)
 
     assert isinstance(get_card_maker(settings), MockProvider)
     assert isinstance(get_answer_checker(settings), MockProvider)

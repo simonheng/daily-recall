@@ -6,7 +6,6 @@ import anthropic
 import httpx
 import pytest
 
-from quiz.config import Settings
 from quiz.llm.answer_prompts import GRADING_SCHEMA
 from quiz.llm.anthropic import AnthropicProvider
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
@@ -18,6 +17,7 @@ from quiz.question_types.defend_view import OBJECTION_SCHEMA
 from quiz.question_types.free_text import ANSWER_CHECK_SCHEMA, SHORTEN_SCHEMA
 from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_PROMPTS
 from quiz.question_types.who_am_i import GUESS_SCHEMA
+from tests.llm_settings import CLAUDE_CHECKS_ANSWERS, CLAUDE_FOR_BOTH, CLAUDE_MAKES_CARDS, llm_settings
 
 SCHEMA = {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]}
 
@@ -281,7 +281,7 @@ class FakeMessages:
         return self.result
 
 
-def anthropic_with(result, api_key: str = "") -> tuple[AnthropicProvider, FakeMessages]:
+def anthropic_with(result, api_key: str = "test-key") -> tuple[AnthropicProvider, FakeMessages]:
     messages = FakeMessages(result)
     client = SimpleNamespace(messages=messages)
     return AnthropicProvider(api_key=api_key, model="claude-haiku-5-5", client=client), messages
@@ -422,7 +422,10 @@ def claude_error(error_class: type[anthropic.APIStatusError], status: int) -> an
         ),
         (
             claude_error(anthropic.NotFoundError, 404),
-            r"^Claude does not know the model \S+\. Check the setting ANTHROPIC_MODEL or CARDS_MODEL\.$",
+            (
+                r"^Claude does not know the model \S+\. "
+                r"Check the settings CARD_LLM_MODEL and ANSWER_LLM_MODEL\.$"
+            ),
         ),
         (claude_error(anthropic.RateLimitError, 429), "The Claude API call failed: details"),
     ],
@@ -434,101 +437,51 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
         provider.complete_json("s", "u", SCHEMA)
 
 
-KEY_NOT_SET = (
-    r"^The key for Claude is not set\. Add it to the settings of the app as ANTHROPIC_API_KEY, "
-    r"then restart the app\.$"
-)
-
-
-def test_anthropic_without_api_key_raises_llm_error():
-    with pytest.raises(LLMError, match=KEY_NOT_SET):
-        AnthropicProvider(api_key="", model="claude-haiku-5-5")
-
-
 # --- The two roles and FakeProvider ---
 
 
-def settings_with(**changes: str) -> Settings:
-    """Ollama for both roles, unless changed. Everything is given, so that no environment variable counts."""
-    values = {
-        "llm_provider": "ollama",
-        "ollama_url": "http://checker.test:11434",
-        "ollama_model": "gemma4:12b",
-        "anthropic_api_key": "test-key",
-        "anthropic_model": "claude-haiku-5-5",
-        "cards_provider": "",
-        "cards_model": "",
-        "cards_ollama_url": "",
-    }
-    return Settings(_env_file=None, **values | changes)
+@pytest.mark.parametrize(
+    "changes, card_maker_class, answer_checker_class",
+    [
+        ({}, OllamaProvider, OllamaProvider),
+        (CLAUDE_FOR_BOTH, AnthropicProvider, AnthropicProvider),
+        (CLAUDE_MAKES_CARDS, AnthropicProvider, OllamaProvider),
+        (CLAUDE_CHECKS_ANSWERS, OllamaProvider, AnthropicProvider),
+    ],
+    ids=["Ollama", "Claude", "Claude makes", "Claude checks"],
+)
+def test_each_role_gets_its_own_provider(changes, card_maker_class, answer_checker_class):
+    settings = llm_settings(**changes)
+
+    assert isinstance(get_card_maker(settings), card_maker_class)
+    assert isinstance(get_answer_checker(settings), answer_checker_class)
 
 
-def test_one_setting_gives_both_roles_their_model():
-    ollama_settings = settings_with()
-    anthropic_settings = settings_with(llm_provider="anthropic")
-
-    for get_model in [get_card_maker, get_answer_checker]:
-        assert isinstance(get_model(ollama_settings), OllamaProvider)
-        assert isinstance(get_model(anthropic_settings), AnthropicProvider)
-
-
-def test_claude_can_make_the_cards_while_ollama_checks():
-    settings = settings_with(cards_provider="anthropic")
-
-    assert isinstance(get_card_maker(settings), AnthropicProvider)
-    assert isinstance(get_answer_checker(settings), OllamaProvider)
-
-
-def test_ollama_can_make_the_cards_while_claude_checks():
-    settings = settings_with(llm_provider="anthropic", cards_provider="ollama")
-
-    assert isinstance(get_card_maker(settings), OllamaProvider)
-    assert isinstance(get_answer_checker(settings), AnthropicProvider)
-
-
-def test_two_ollamas_have_their_own_address_and_model():
-    settings = settings_with(cards_model="qwen3.5:9b", cards_ollama_url="http://maker.test:11434")
+def test_two_ollama_models_are_asked_at_the_same_address():
+    settings = llm_settings(card_llm_model="qwen3.5:9b")
 
     card_maker, answer_checker = get_card_maker(settings), get_answer_checker(settings)
 
-    assert (card_maker.base_url, card_maker.model) == ("http://maker.test:11434", "qwen3.5:9b")
-    assert (answer_checker.base_url, answer_checker.model) == ("http://checker.test:11434", "gemma4:12b")
+    assert (card_maker.model, answer_checker.model) == ("qwen3.5:9b", "gemma4:12b")
+    assert card_maker.base_url == answer_checker.base_url == "http://ollama.test:11434"
 
 
 def test_two_claude_models_use_the_same_key():
-    settings = settings_with(llm_provider="anthropic", cards_model="claude-opus-5-6")
+    settings = llm_settings(**CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"})
 
     card_maker, answer_checker = get_card_maker(settings), get_answer_checker(settings)
 
     assert (card_maker.model, answer_checker.model) == ("claude-opus-5-6", "claude-haiku-5-5")
-    assert card_maker.client.api_key == answer_checker.client.api_key == "test-key"
+    assert card_maker.client.api_key == answer_checker.client.api_key == "secret-key"
 
 
-@pytest.mark.parametrize(
-    "changes, card_maker_setting",
-    [({}, "OLLAMA_URL"), ({"cards_ollama_url": "maker.test:11434"}, "CARDS_OLLAMA_URL")],
-    ids=["the same Ollama", "an address of its own"],
-)
-def test_a_bad_ollama_address_names_the_setting_that_the_role_uses(changes, card_maker_setting):
+@pytest.mark.parametrize("get_model", [get_card_maker, get_answer_checker])
+def test_a_bad_ollama_address_names_its_setting(get_model):
     # An address without http:// fails before anything is sent.
-    settings = settings_with(ollama_url="checker.test:11434", **changes)
+    settings = llm_settings(ollama_url="ollama.test:11434")
 
-    for get_model, setting in [(get_card_maker, card_maker_setting), (get_answer_checker, "OLLAMA_URL")]:
-        with pytest.raises(LLMError, match=rf"Check the setting {setting}\.$"):
-            get_model(settings).complete_json("s", "u", SCHEMA)
-
-
-def test_claude_without_a_key_as_card_maker_does_not_stop_the_checking():
-    settings = settings_with(cards_provider="anthropic", anthropic_api_key="")
-
-    with pytest.raises(LLMError, match=KEY_NOT_SET):
-        get_card_maker(settings)
-    assert isinstance(get_answer_checker(settings), OllamaProvider)
-
-
-def test_ollama_model_is_gemma_unless_set_otherwise():
-    # The declared default, so that no .env or environment variable can change the outcome.
-    assert Settings.model_fields["ollama_model"].default == "gemma4:12b"
+    with pytest.raises(LLMError, match=r"Check the setting OLLAMA_URL\.$"):
+        get_model(settings).complete_json("s", "u", SCHEMA)
 
 
 def test_fake_provider_returns_responses_in_order_and_records_calls():

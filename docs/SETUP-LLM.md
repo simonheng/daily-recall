@@ -8,13 +8,56 @@ kinds to choose from:
 2. **The Claude API**: nothing to install, but it needs an API key and sends your notes to Anthropic.
 
 One model can do both jobs. You can also let one make the cards and another check your answers, see
-[part 3](#3-one-model-for-the-cards-another-for-the-answers).
+[part 3](#3-one-model-or-two).
 
 You choose in the file `.env` in the project folder. If you don't have that file yet, copy `.env.example` and name the
 copy `.env`. After every change in `.env`, stop the app and start it again.
 
-Without a working LLM you can still take quizzes. For typed questions you then see the answer and rate yourself. Only
-making new cards has to wait.
+When a model does not work, for example because the computer with Ollama is asleep, you can still take quizzes. For
+typed questions you then see the answer and rate yourself. Only making new cards has to wait.
+
+## The settings
+
+A model has two jobs:
+
+- the **card maker** makes the cards from your notes,
+- the **answer checker** judges what you type in a quiz.
+
+For each job, `.env` says which kind of model does it, called the provider, and which model. The providers are `ollama`,
+`anthropic` (that is Claude) and `mock` (no model at all, see [Just trying out the app](#just-trying-out-the-app)).
+
+| Setting | What to fill in | Needed |
+|---|---|---|
+| `CARD_LLM_PROVIDER` | `ollama`, `anthropic` or `mock` | always |
+| `CARD_LLM_MODEL` | the name of the model that makes the cards | unless its provider is `mock` |
+| `ANSWER_LLM_PROVIDER` | `ollama`, `anthropic` or `mock` | always |
+| `ANSWER_LLM_MODEL` | the name of the model that checks your answers | unless its provider is `mock` |
+| `OLLAMA_URL` | the address of Ollama | when a job uses `ollama` |
+| `ANTHROPIC_API_KEY` | your key for Claude | when a job uses `anthropic` |
+
+Nothing is filled in by itself, and neither job takes a setting from the other. When something is missing, the app does
+not start, and it says which settings to fill in.
+
+One model for both jobs, with Ollama on the same computer (this is what `.env.example` has):
+
+```
+CARD_LLM_PROVIDER=ollama
+CARD_LLM_MODEL=gemma4:12b
+ANSWER_LLM_PROVIDER=ollama
+ANSWER_LLM_MODEL=gemma4:12b
+OLLAMA_URL=http://localhost:11434
+```
+
+Claude makes the cards, and Ollama on another computer checks your answers:
+
+```
+CARD_LLM_PROVIDER=anthropic
+CARD_LLM_MODEL=claude-haiku-5-5
+ANSWER_LLM_PROVIDER=ollama
+ANSWER_LLM_MODEL=gemma4:12b
+OLLAMA_URL=http://192.168.1.20:11434
+ANTHROPIC_API_KEY=your-key
+```
 
 ## 1. Ollama
 
@@ -74,9 +117,11 @@ reach port 11434. Don't let the computer go to sleep while you need it.
 1. Put this in `.env`:
 
    ```
-   LLM_PROVIDER=ollama
+   CARD_LLM_PROVIDER=ollama
+   CARD_LLM_MODEL=gemma4:12b
+   ANSWER_LLM_PROVIDER=ollama
+   ANSWER_LLM_MODEL=gemma4:12b
    OLLAMA_URL=http://localhost:11434
-   OLLAMA_MODEL=gemma4:12b
    ```
 
    When Ollama runs on another computer, put its address instead of `localhost`, such as `http://192.168.1.20:11434`. With
@@ -92,8 +137,8 @@ reach port 11434. Don't let the computer go to sleep while you need it.
 
 ### If it can't reach Ollama
 
-- Open the address from `OLLAMA_URL` (or `CARDS_OLLAMA_URL`) in a browser on the computer that runs Daily Recall. It
-  should say that Ollama is running.
+- Open the address from `OLLAMA_URL` in a browser on the computer that runs Daily Recall. It should say that Ollama is
+  running.
 - If it does not: is the computer with Ollama awake, is Ollama open, and are both computers on the same network? Guest
   Wi-Fi is often a separate network. Then look at [Let other computers use Ollama](#let-other-computers-use-ollama) again.
 - On macOS, when the browser works but the check script does not, macOS may be blocking Terminal. In System Settings, under
@@ -157,60 +202,47 @@ see Anthropic's website for the prices.
 2. Put this in `.env`, with your own key:
 
    ```
-   LLM_PROVIDER=anthropic
+   CARD_LLM_PROVIDER=anthropic
+   CARD_LLM_MODEL=claude-haiku-5-5
+   ANSWER_LLM_PROVIDER=anthropic
+   ANSWER_LLM_MODEL=claude-haiku-5-5
    ANTHROPIC_API_KEY=your-key
-   ANTHROPIC_MODEL=claude-haiku-5-5
    ```
 
    Keep the key only in `.env`. Git ignores that file. Never put the key in `.env.example`.
 3. Check that it works: `uv run python scripts/check_llm.py`. This sends one small built-in example to Claude and never
    shows your key.
 
-`claude-haiku-5-5` is the cheap choice. For cards from a stronger Claude model, set `CARDS_MODEL` to its name, as in
-[part 3](#3-one-model-for-the-cards-another-for-the-answers). Your answers are then still checked by `ANTHROPIC_MODEL`.
+`claude-haiku-5-5` is the cheap choice. For cards from a stronger Claude model, put its name in `CARD_LLM_MODEL`. Your
+answers are then still checked by the model in `ANSWER_LLM_MODEL`.
 
-## 3. One model for the cards, another for the answers
+## 3. One model or two
 
 The app asks a model for two jobs:
 
 - The **card maker** makes the cards from your notes. It works once for every piece of notes you add.
 - The **answer checker** judges what you type in a quiz. It works every day.
 
-So you can let a strong model make your cards, and a free one at home check your answers.
+So you can let a strong model make your cards, and a free one at home check your answers. With the same provider and
+model for both, that is one model. Both jobs use the same Ollama and the same Claude key.
 
-The settings from part 1 or 2 are for both jobs. Three more settings are only for the card maker. Leave them out, or
-leave them empty, and one model does both.
+What leaves your home:
 
-| | Checks your answers, and makes the cards | Only if another model makes the cards |
-|---|---|---|
-| Which kind | `LLM_PROVIDER` | `CARDS_PROVIDER`: `ollama`, `anthropic` or `mock` |
-| Which model | `OLLAMA_MODEL` or `ANTHROPIC_MODEL` | `CARDS_MODEL`, of the kind that makes the cards |
-| Where Ollama runs | `OLLAMA_URL` | `CARDS_OLLAMA_URL` |
-| The Claude key | `ANTHROPIC_API_KEY` | the same one |
-
-What you leave out on the right comes from the left. For example, Claude makes the cards and Ollama checks your answers:
-
-```
-LLM_PROVIDER=ollama
-OLLAMA_URL=http://192.168.1.20:11434
-OLLAMA_MODEL=gemma4:12b
-CARDS_PROVIDER=anthropic
-ANTHROPIC_API_KEY=your-key
-```
-
-With Claude as card maker your notes are sent to Anthropic; the answers you type stay at home when Ollama checks them.
-The app also makes questions that compare two topics. So new notes on one topic can send pieces of your other topics to
-Anthropic too, also of topics you added when everything stayed at home.
+- With Ollama for both jobs, nothing.
+- With Claude as card maker, your notes are sent to Anthropic. The app also makes questions that compare two topics. So
+  new notes on one topic can send pieces of your other topics to Anthropic too, also of topics you added when everything
+  stayed at home. When Ollama checks your answers, what you type stays at home.
+- With Claude as answer checker, the answers you type are sent to Anthropic, each with its card and the piece of your
+  notes it was made from.
 
 Good to know:
 
-- An API key alone sends nothing to Anthropic. Only `LLM_PROVIDER=anthropic` or `CARDS_PROVIDER=anthropic` does.
-- `CARDS_MODEL` is a model of the kind that makes the cards. When you change `CARDS_PROVIDER`, check `CARDS_MODEL` too.
-  When Claude would make the cards and `CARDS_MODEL` does not start with `claude`, the app does not start. Set
-  `CARDS_PROVIDER=ollama` for a model of Ollama, or fill in a Claude model.
-- `CARDS_OLLAMA_URL` is only for Ollama. When it is set and Claude would make the cards, the app does not start, so that
-  your notes don't go to Anthropic by mistake. Set `CARDS_PROVIDER=ollama` to use that Ollama, or leave
-  `CARDS_OLLAMA_URL` empty.
+- An API key alone sends nothing to Anthropic. Only a provider that is `anthropic` does.
+- When you change a provider, change its model too. The app does not check at the start that they fit. With `anthropic`
+  and a model of Ollama it starts, and your notes or answers are sent to Anthropic before Claude says that it does not
+  know the model.
+- A wrong key, a wrong model name or an Ollama that is off does not stop the app from starting. It shows when the model
+  is used.
 - When one model does not work, the app does not use the other one instead. It shows what is wrong.
 - Cards you already have stay as they are. "Regenerate cards" makes new ones with the card maker of now. It first
   deletes the cards of those notes, with their answers in the history. So run `scripts/check_llm.py` before you press
@@ -226,6 +258,8 @@ as above, with these differences.
 
 After a change in `.env`, run `docker compose up -d`. A restart of the container does not read the file again.
 
+When the page does not open, run `docker compose logs app`. When settings are missing, it says which ones.
+
 `DATABASE_URL` in `.env` is not used: in Docker the database is always `/data/daily_recall.db`.
 
 In a container, `localhost` is the container itself. For Ollama on the same computer as Docker, use:
@@ -234,9 +268,9 @@ In a container, `localhost` is the container itself. For Ollama on the same comp
 OLLAMA_URL=http://host.docker.internal:11434
 ```
 
-The same goes for `CARDS_OLLAMA_URL`. On Linux, Ollama then has to accept connections from outside this computer
-(`OLLAMA_HOST=0.0.0.0:11434`), because the container counts as another computer. If this computer has a firewall, it
-must also let Docker's own network reach port 11434.
+On Linux, Ollama then has to accept connections from outside this computer (`OLLAMA_HOST=0.0.0.0:11434`), because the
+container counts as another computer. If this computer has a firewall, it must also let Docker's own network reach port
+11434.
 
 For Ollama on another computer, use its address, such as `http://192.168.1.20:11434`. A name that ends in `.local` may not
 be found from a container.
@@ -273,6 +307,5 @@ to it: `book_recall.before-topics.db` for `book_recall.db`.
 
 ## Just trying out the app
 
-With `LLM_PROVIDER=mock` the app uses no LLM at all. It makes simple cards with fixed rules and grades by counting words, so
-you can see how everything works. If your `.env` has `CARDS_PROVIDER`, also make that one empty (`CARDS_PROVIDER=`), or
-that model still makes your cards.
+With `CARD_LLM_PROVIDER=mock` and `ANSWER_LLM_PROVIDER=mock` the app uses no LLM at all, and needs no model, address or
+key. It makes simple cards with fixed rules and grades by counting words, so you can see how everything works.

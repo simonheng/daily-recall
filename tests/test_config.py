@@ -1,18 +1,32 @@
 """What quiz/config.py works out from the settings: the database file and the two language models."""
 
+import os
+import re
 import sqlite3
+import subprocess
+import sys
 from contextlib import closing
 from datetime import date
 from pathlib import Path
 
 import pytest
-from pydantic import ValidationError
 
-from quiz.config import ModelChoice, Settings
+from quiz.config import ModelChoice, Settings, SettingsError, get_settings
 from quiz.llm.fake import FakeProvider
+from tests.llm_settings import (
+    CLAUDE_CHECKS_ANSWERS,
+    CLAUDE_FOR_BOTH,
+    CLAUDE_MAKES_CARDS,
+    MOCK_CHECKS_ANSWERS,
+    MOCK_FOR_BOTH,
+    MOCK_MAKES_CARDS,
+    llm_settings,
+    remove_llm_variables,
+)
 from tests.old_databases import BEFORE_TOPICS_TABLES, before_topics_rows
 
-EXAMPLE_ENV_FILE = Path(__file__).resolve().parent.parent / ".env.example"
+PROJECT_DIR = Path(__file__).resolve().parent.parent
+EXAMPLE_ENV_FILE = PROJECT_DIR / ".env.example"
 
 
 @pytest.fixture
@@ -70,193 +84,207 @@ def test_an_old_database_in_the_default_place_is_found_and_converted(data_dir):
 
 
 def test_a_copy_of_the_example_settings_uses_ollama_on_the_same_computer(data_dir, monkeypatch):
-    for variable in ["LLM_PROVIDER", "OLLAMA_URL"]:
-        monkeypatch.delenv(variable, raising=False)
+    remove_llm_variables(monkeypatch)
 
     settings = Settings(_env_file=EXAMPLE_ENV_FILE)
 
-    assert settings.llm_provider == "ollama"
-    assert settings.ollama_url == "http://localhost:11434"
+    gemma_here = ModelChoice("ollama", "gemma4:12b", "http://localhost:11434")
+    assert settings.card_maker() == settings.answer_checker() == gemma_here
+    assert settings.anthropic_api_key == ""
     assert settings.database_url == "sqlite:///data/daily_recall.db"
-    assert not settings.uses_two_models()
 
 
 # --- The card maker and the answer checker --------------------------------------------------------
 
-HOME = "http://192.168.1.20:11434"
+HOME = "http://ollama.test:11434"
 GEMMA_AT_HOME = ModelChoice("ollama", "gemma4:12b", HOME)
+QWEN_AT_HOME = ModelChoice("ollama", "qwen3.5:9b", HOME)
 HAIKU = ModelChoice("anthropic", "claude-haiku-5-5")
-
-
-def settings_with(**changes: str) -> Settings:
-    """Ollama at home, with nothing set for the card maker. Everything is given, so that no environment
-    variable counts.
-    """
-    values = {
-        "llm_provider": "ollama",
-        "ollama_url": HOME,
-        "ollama_model": "gemma4:12b",
-        "anthropic_api_key": "",
-        "anthropic_model": "claude-haiku-5-5",
-        "cards_provider": "",
-        "cards_model": "",
-        "cards_ollama_url": "",
-    }
-    return Settings(_env_file=None, **values | changes)
+MOCK = ModelChoice("mock")
 
 
 @pytest.mark.parametrize(
-    ("added", "card_maker"),
+    ("changes", "card_maker", "answer_checker"),
     [
-        ({}, GEMMA_AT_HOME),
-        ({"anthropic_api_key": "a-key"}, GEMMA_AT_HOME),
-        ({"cards_model": "qwen3.5:9b"}, ModelChoice("ollama", "qwen3.5:9b", HOME)),
+        ({}, GEMMA_AT_HOME, GEMMA_AT_HOME),
+        ({"card_llm_model": "qwen3.5:9b"}, QWEN_AT_HOME, GEMMA_AT_HOME),
+        ({"answer_llm_model": "qwen3.5:9b"}, GEMMA_AT_HOME, QWEN_AT_HOME),
+        (CLAUDE_MAKES_CARDS, HAIKU, GEMMA_AT_HOME),
+        (CLAUDE_CHECKS_ANSWERS, GEMMA_AT_HOME, HAIKU),
+        (CLAUDE_FOR_BOTH, HAIKU, HAIKU),
         (
-            {"cards_ollama_url": "http://other.test:11434"},
-            ModelChoice("ollama", "gemma4:12b", "http://other.test:11434"),
-        ),
-        ({"cards_provider": "anthropic", "anthropic_api_key": "a-key"}, HAIKU),
-        ({"cards_provider": "anthropic"}, HAIKU),
-        ({"cards_model": "claude-opus-5-6"}, ModelChoice("ollama", "claude-opus-5-6", HOME)),
-        (
-            {"cards_provider": "anthropic", "cards_model": "claude-opus-5-6"},
+            CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"},
             ModelChoice("anthropic", "claude-opus-5-6"),
+            HAIKU,
         ),
-        ({"cards_provider": "mock", "cards_model": "qwen3.5:9b"}, ModelChoice("mock")),
+        (MOCK_MAKES_CARDS, MOCK, GEMMA_AT_HOME),
+        (MOCK_CHECKS_ANSWERS, GEMMA_AT_HOME, MOCK),
     ],
     ids=[
-        "nothing",
-        "only a key",
-        "only a model",
-        "only an address",
-        "Claude",
-        "Claude without a key",
-        "only a Claude model",
-        "Claude with a model",
-        "mock",
+        "one model",
+        "another model makes",
+        "another model checks",
+        "Claude makes",
+        "Claude checks",
+        "one Claude",
+        "two Claudes",
+        "mock makes",
+        "mock checks",
     ],
 )
-def test_what_is_left_out_for_the_card_maker_comes_from_the_answer_checker(added, card_maker):
-    settings = settings_with(**added)
+def test_each_role_gets_its_own_provider_and_model(changes, card_maker, answer_checker):
+    settings = llm_settings(**changes)
 
     assert settings.card_maker() == card_maker
-    assert settings.answer_checker() == GEMMA_AT_HOME
-    assert settings.uses_two_models() == (card_maker != GEMMA_AT_HOME)
+    assert settings.answer_checker() == answer_checker
+    assert settings.uses_two_models() == (card_maker != answer_checker)
 
 
-def test_an_ollama_card_maker_next_to_claude_takes_the_ollama_settings():
-    settings = settings_with(llm_provider="anthropic", cards_provider="ollama")
+def test_the_mock_needs_no_model_address_or_key():
+    settings = llm_settings(
+        **MOCK_FOR_BOTH, card_llm_model="", answer_llm_model="", ollama_url="", anthropic_api_key=""
+    )
 
-    assert settings.card_maker() == GEMMA_AT_HOME
-    assert settings.answer_checker() == HAIKU
+    assert settings.card_maker() == settings.answer_checker() == MOCK
 
 
-def test_the_mock_with_a_model_for_the_cards_is_still_the_plain_mock():
-    settings = settings_with(llm_provider="mock", cards_model="qwen3.5:9b")
+def test_two_mocks_with_other_model_names_are_one_model():
+    settings = llm_settings(**MOCK_FOR_BOTH, card_llm_model="qwen3.5:9b")
 
-    assert settings.card_maker() == ModelChoice("mock")
     assert not settings.uses_two_models()
 
 
-def test_an_unknown_card_maker_is_refused_by_name():
-    with pytest.raises(ValidationError, match="cards_provider"):
-        settings_with(cards_provider="claude")
+# --- What is missing --------------------------------------------------------------------------------
+
+NOTHING_FILLED_IN = "\n".join(
+    [
+        "Daily Recall can't start. These settings are missing or unknown:",
+        "- CARD_LLM_PROVIDER: fill in ollama, anthropic or mock",
+        "- CARD_LLM_MODEL: fill in the name of the model that makes the cards",
+        "- ANSWER_LLM_PROVIDER: fill in ollama, anthropic or mock",
+        "- ANSWER_LLM_MODEL: fill in the name of the model that checks your answers",
+        "Fill them in where you keep the settings of the app, such as the file .env. "
+        "The file .env.example explains each one.",
+    ]
+)
+EVERY_SETTING_EMPTY = dict.fromkeys(
+    [
+        "card_llm_provider",
+        "card_llm_model",
+        "answer_llm_provider",
+        "answer_llm_model",
+        "ollama_url",
+        "anthropic_api_key",
+    ],
+    "",
+)
 
 
-def test_empty_settings_for_the_card_maker_in_a_file_count_as_left_out(data_dir, monkeypatch):
-    for variable in ["LLM_PROVIDER", "CARDS_PROVIDER", "CARDS_MODEL", "CARDS_OLLAMA_URL"]:
-        monkeypatch.delenv(variable, raising=False)
-    env_file = data_dir.parent / ".env"
-    env_file.write_text("CARDS_PROVIDER=\nCARDS_MODEL=\nCARDS_OLLAMA_URL=\n")
-
-    assert not Settings(_env_file=env_file).uses_two_models()
+def refusal_of(**changes: str) -> str:
+    with pytest.raises(SettingsError) as refusal:
+        llm_settings(**changes)
+    return str(refusal.value)
 
 
-def test_an_empty_variable_switches_off_the_card_maker_of_the_file(data_dir, monkeypatch):
-    """This is how a demo next to a real .env never uses a paid model."""
-    env_file = data_dir.parent / ".env"
-    env_file.write_text("CARDS_PROVIDER=anthropic\n")
-    monkeypatch.setenv("LLM_PROVIDER", "mock")
-    monkeypatch.setenv("CARDS_PROVIDER", "")
-
-    assert Settings(_env_file=env_file).card_maker() == ModelChoice("mock")
+def named_settings(message: str) -> list[str]:
+    return re.findall(r"^- (\w+):", message, re.MULTILINE)
 
 
-OTHER_HOME = "http://other.test:11434"
+def test_nothing_filled_in_asks_for_the_providers_and_models(monkeypatch):
+    remove_llm_variables(monkeypatch)
+
+    with pytest.raises(SettingsError) as refusal:
+        Settings(_env_file=None)
+
+    assert str(refusal.value) == NOTHING_FILLED_IN
+
+
+def test_an_empty_setting_is_the_same_as_a_missing_one():
+    assert refusal_of(**EVERY_SETTING_EMPTY) == NOTHING_FILLED_IN
+
+
+@pytest.mark.parametrize(
+    ("changes", "missing"),
+    [
+        ({"card_llm_provider": ""}, ["CARD_LLM_PROVIDER"]),
+        ({"answer_llm_provider": ""}, ["ANSWER_LLM_PROVIDER"]),
+        ({"card_llm_model": ""}, ["CARD_LLM_MODEL"]),
+        ({"answer_llm_model": ""}, ["ANSWER_LLM_MODEL"]),
+        (MOCK_CHECKS_ANSWERS | {"ollama_url": ""}, ["OLLAMA_URL"]),
+        (MOCK_MAKES_CARDS | {"ollama_url": ""}, ["OLLAMA_URL"]),
+        (CLAUDE_MAKES_CARDS | {"anthropic_api_key": ""}, ["ANTHROPIC_API_KEY"]),
+        (CLAUDE_CHECKS_ANSWERS | {"anthropic_api_key": ""}, ["ANTHROPIC_API_KEY"]),
+        ({"card_llm_model": "", "ollama_url": ""}, ["CARD_LLM_MODEL", "OLLAMA_URL"]),
+    ],
+    ids=[
+        "card provider",
+        "answer provider",
+        "card model",
+        "answer model",
+        "address for the cards",
+        "address for the answers",
+        "key for the cards",
+        "key for the answers",
+        "two things",
+    ],
+)
+def test_what_is_missing_is_named(changes, missing):
+    assert named_settings(refusal_of(**changes)) == missing
+
+
+def test_a_missing_address_and_key_are_told_with_what_to_fill_in():
+    message = refusal_of(**CLAUDE_MAKES_CARDS, ollama_url="", anthropic_api_key="")
+
+    assert message.splitlines()[1:-1] == [
+        "- OLLAMA_URL: fill in the address of Ollama, such as http://192.168.1.20:11434",
+        "- ANTHROPIC_API_KEY: fill in your API key for Claude",
+    ]
 
 
 @pytest.mark.parametrize(
     "changes",
-    [
-        {"llm_provider": "anthropic", "cards_ollama_url": OTHER_HOME},
-        {"cards_provider": "anthropic", "cards_ollama_url": OTHER_HOME},
-    ],
-    ids=["Claude does both", "Claude only makes the cards"],
+    [{"anthropic_api_key": ""}, CLAUDE_FOR_BOTH | {"ollama_url": ""}],
+    ids=["no key without Claude", "no address without Ollama"],
 )
-def test_an_ollama_address_for_cards_that_claude_would_make_is_refused(changes):
-    """The notes would go to Anthropic, although the address says that they stay at home."""
-    with pytest.raises(ValidationError) as refusal:
-        settings_with(anthropic_api_key="sk-secret-key", **changes)
+def test_an_address_or_key_that_no_role_uses_may_be_missing(changes):
+    assert not llm_settings(**changes).uses_two_models()
 
-    message = str(refusal.value)
-    assert "CARDS_OLLAMA_URL is set, but Claude makes the cards" in message
-    assert "Set CARDS_PROVIDER=ollama to use that Ollama, or leave CARDS_OLLAMA_URL empty." in message
+
+@pytest.mark.parametrize("role", ["card", "answer"])
+def test_an_unknown_provider_is_told_without_showing_any_value(role):
+    changes = {f"{role}_llm_provider": "claude"}
+
+    message = refusal_of(**changes, anthropic_api_key="sk-secret-key")
+
+    line = f"- {role.upper()}_LLM_PROVIDER: fill in ollama, anthropic or mock"
+    assert message.splitlines()[1:-1] == [line]
+    assert "claude" not in message
     assert "sk-secret-key" not in message
-    assert "input_value" not in message
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"llm_provider": "mock"},
-        {"llm_provider": "anthropic", "cards_provider": "mock"},
-        {"llm_provider": "anthropic", "cards_provider": "ollama"},
-    ],
-    ids=["demo", "mock makes the cards", "Ollama makes the cards"],
-)
-def test_an_ollama_address_is_no_problem_without_claude_as_card_maker(changes):
-    assert settings_with(cards_ollama_url=OTHER_HOME, **changes).card_maker().provider != "anthropic"
+def test_the_programs_stop_with_the_message_when_settings_are_missing(tmp_path, monkeypatch):
+    remove_llm_variables(monkeypatch)
+    monkeypatch.chdir(tmp_path)
+
+    with pytest.raises(SystemExit) as stop:
+        get_settings.__wrapped__()  # Without the cache, which another test may have filled.
+
+    assert stop.value.code == NOTHING_FILLED_IN
 
 
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"llm_provider": "anthropic", "cards_model": "gemma4:12b"},
-        {"cards_provider": "anthropic", "cards_model": "gemma4:12b"},
-    ],
-    ids=["Claude does both", "Claude only makes the cards"],
-)
-def test_a_model_for_the_cards_that_is_not_claudes_is_refused_while_claude_makes_them(changes):
-    """Claude would get the notes first, and only then answer that it does not know the model."""
-    with pytest.raises(ValidationError) as refusal:
-        settings_with(anthropic_api_key="sk-secret-key", **changes)
+def test_the_app_without_settings_prints_only_the_message(tmp_path):
+    environment = {"PATH": os.environ["PATH"], "PYTHONPATH": str(PROJECT_DIR)}
 
-    message = str(refusal.value)
-    assert "CARDS_MODEL is not a Claude model, but Claude makes the cards." in message
-    assert "Set CARDS_PROVIDER=ollama for a model of Ollama, or fill in a Claude model." in message
-    for value in ["sk-secret-key", "gemma4:12b", HOME, "input_value"]:
-        assert value not in message
+    result = subprocess.run(
+        [sys.executable, "-c", "import quiz.web.app"],
+        cwd=tmp_path,
+        env=environment,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
 
-
-@pytest.mark.parametrize(
-    "changes",
-    [
-        {"llm_provider": "mock"},
-        {"llm_provider": "anthropic", "cards_provider": "mock"},
-        {"llm_provider": "anthropic", "cards_provider": "ollama"},
-    ],
-    ids=["demo", "mock makes the cards", "Ollama makes the cards"],
-)
-def test_any_model_name_is_fine_without_claude_as_card_maker(changes):
-    assert settings_with(cards_model="gemma4:12b", **changes).card_maker().provider != "anthropic"
-
-
-@pytest.mark.parametrize("setting", ["llm_provider", "cards_provider"])
-def test_a_refused_setting_does_not_show_the_api_key(setting):
-    with pytest.raises(ValidationError) as refusal:
-        settings_with(anthropic_api_key="sk-secret-key", **{setting: "claude"})
-
-    assert setting in str(refusal.value)
-    assert "sk-secret-key" not in str(refusal.value)
-    # Pydantic cuts long input short, so the key alone being absent would not prove that none is shown.
-    assert "input_value" not in str(refusal.value)
+    assert result.returncode == 1
+    assert result.stderr == f"{NOTHING_FILLED_IN}\n"
+    assert "Traceback" not in result.stderr
+    assert not (tmp_path / "data").exists()

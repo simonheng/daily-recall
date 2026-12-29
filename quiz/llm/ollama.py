@@ -22,16 +22,8 @@ MAX_ANSWER_TOKENS = 4096
 
 
 class OllamaProvider:
-    def __init__(
-        self,
-        base_url: str,
-        model: str,
-        http_client: httpx.Client | None = None,
-        url_setting: str = "OLLAMA_URL",
-    ):
+    def __init__(self, base_url: str, model: str, http_client: httpx.Client | None = None):
         self.base_url = base_url.strip().rstrip("/")
-        # The setting that holds base_url, to name it when the address is not usable.
-        self.url_setting = url_setting
         self.model = model
         timeout = httpx.Timeout(SILENCE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
         self.http_client = http_client or httpx.Client(timeout=timeout)
@@ -80,7 +72,7 @@ class OllamaProvider:
         except (httpx.InvalidURL, httpx.UnsupportedProtocol) as error:
             raise LLMError(
                 f"This is not a usable address for Ollama: {self.base_url}. It should look like "
-                f"http://192.168.1.20:11434. Check the setting {self.url_setting}."
+                "http://192.168.1.20:11434. Check the setting OLLAMA_URL."
             ) from error
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             raise LLMError(

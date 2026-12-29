@@ -3,13 +3,20 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from quiz.config import Settings
 from quiz.models import Preferences
 from quiz.preferences import COLOR_SCHEMES
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes.settings_page import describe_llm, what_anthropic_gets
 from tests.factories import make_example_card
+from tests.llm_settings import (
+    CLAUDE_CHECKS_ANSWERS,
+    CLAUDE_FOR_BOTH,
+    CLAUDE_MAKES_CARDS,
+    MOCK_FOR_BOTH,
+    MOCK_MAKES_CARDS,
+    llm_settings,
+)
 from tests.quiz_page import start_quiz
 
 ALL_KINDS = list(KIND_LABELS)
@@ -187,7 +194,7 @@ def test_an_unknown_colour_scheme_in_the_database_shows_violet(client, web_db):
     assert 'value="7"' in page
 
 
-OLLAMA_LINE = "Ollama at http://ollama.test:11434, with the model qwen3:8b."
+OLLAMA_LINE = "Ollama at http://ollama.test:11434, with the model gemma4:12b."
 CLAUDE_LINE = "Claude, with the model claude-haiku-5-5."
 MOCK_LINE = "No LLM, only simple rules to try out the app."
 NOTES_AND_ANSWERS = (
@@ -203,43 +210,28 @@ ONLY_ANSWERS = (
 )
 
 
-def llm_settings(**changes: str) -> Settings:
-    """Ollama for both roles, unless changed. Everything is given, so that no environment variable counts."""
-    values = {
-        "llm_provider": "ollama",
-        "ollama_url": "http://ollama.test:11434",
-        "ollama_model": "qwen3:8b",
-        "anthropic_api_key": "secret-key",
-        "anthropic_model": "claude-haiku-5-5",
-        "cards_provider": "",
-        "cards_model": "",
-        "cards_ollama_url": "",
-    }
-    return Settings(_env_file=None, **values | changes)
-
-
 @pytest.mark.parametrize(
     ("changes", "lines", "sent_to_anthropic"),
     [
         ({}, [OLLAMA_LINE], ""),
-        ({"llm_provider": "anthropic"}, [CLAUDE_LINE], NOTES_AND_ANSWERS),
+        (CLAUDE_FOR_BOTH, [CLAUDE_LINE], NOTES_AND_ANSWERS),
         (
-            {"llm_provider": "mock"},
+            MOCK_FOR_BOTH,
             ["None. This is the demo: it makes simple questions and grades by counting words."],
             "",
         ),
         (
-            {"cards_provider": "anthropic"},
+            CLAUDE_MAKES_CARDS,
             [f"Makes the cards: {CLAUDE_LINE}", f"Checks your answers: {OLLAMA_LINE}"],
             ONLY_NOTES,
         ),
         (
-            {"llm_provider": "anthropic", "cards_provider": "ollama"},
+            CLAUDE_CHECKS_ANSWERS,
             [f"Makes the cards: {OLLAMA_LINE}", f"Checks your answers: {CLAUDE_LINE}"],
             ONLY_ANSWERS,
         ),
         (
-            {"llm_provider": "anthropic", "cards_model": "claude-opus-5-6"},
+            CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"},
             [
                 "Makes the cards: Claude, with the model claude-opus-5-6.",
                 f"Checks your answers: {CLAUDE_LINE}",
@@ -247,7 +239,7 @@ def llm_settings(**changes: str) -> Settings:
             NOTES_AND_ANSWERS,
         ),
         (
-            {"cards_provider": "mock"},
+            MOCK_MAKES_CARDS,
             [f"Makes the cards: {MOCK_LINE}", f"Checks your answers: {OLLAMA_LINE}"],
             "",
         ),
@@ -265,7 +257,7 @@ def test_the_page_shows_both_models_and_what_is_sent_but_not_the_key(tmp_path):
     from quiz.web.app import create_app
 
     database_url = f"sqlite:///{tmp_path / 'two.db'}"
-    settings = llm_settings(database_url=database_url, cards_provider="anthropic")
+    settings = llm_settings(database_url=database_url, **CLAUDE_MAKES_CARDS)
 
     page = TestClient(create_app(settings=settings)).get("/settings").text
 
