@@ -30,6 +30,11 @@ TWO_SECTION_NOTES = f"{FIRST_PARAGRAPH}\n\n{SECOND_PARAGRAPH}"
 NOTHING_SUITABLE = {"cards": []}
 
 
+def card_maker_problem_text(problem: str) -> str:
+    """What the topic page says about an LLM error while cards were made."""
+    return f"There is a problem with the model that makes the cards. {problem}"
+
+
 def cards_response(quote: str) -> dict:
     return {
         "cards": [
@@ -120,7 +125,7 @@ def test_one_failing_section_keeps_the_cards_of_the_others(session_factory):
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.DONE
     assert source.sections_done == 2
-    assert source.error == "Ollama timed out"
+    assert source.error == card_maker_problem_text("Ollama timed out")
     assert count_cards(session_factory) == 1
 
 
@@ -132,7 +137,7 @@ def test_fails_when_no_section_gives_cards(session_factory):
 
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.FAILED
-    assert source.error == "Ollama timed out"
+    assert source.error == card_maker_problem_text("Ollama timed out")
 
 
 def test_fails_with_a_message_when_all_cards_are_dropped(session_factory):
@@ -158,7 +163,11 @@ def test_fails_when_the_provider_cannot_be_created(session_factory):
 
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.FAILED
-    assert "ANTHROPIC_API_KEY" in source.error
+    # The settings have to change first, and then the cards still have to be made.
+    assert source.error == (
+        card_maker_problem_text("ANTHROPIC_API_KEY is not set.")
+        + " Then press “Regenerate cards” to make the cards after all."
+    )
 
 
 def test_a_missing_source_is_ignored(session_factory):
@@ -191,7 +200,7 @@ def test_an_unexpected_crash_in_the_thread_is_shown_on_the_source(session_factor
 
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.FAILED
-    assert "boom" in source.error
+    assert source.error == "Something went wrong: boom"
 
 
 def test_sources_left_generating_by_a_restart_are_marked_failed(session_factory):
@@ -282,7 +291,7 @@ def test_a_failed_normal_request_does_not_stop_the_special_card(session_factory)
 
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.DONE
-    assert source.error == "Not valid JSON"
+    assert source.error == card_maker_problem_text("Not valid JSON")
     assert count_cards(session_factory) == 1
 
 
@@ -295,7 +304,7 @@ def test_a_failed_special_request_keeps_the_normal_cards(session_factory):
     run_generation(session_factory, lambda: provider, source_id)
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error) == (SourceStatus.DONE, "Ollama timed out")
+    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text("Ollama timed out"))
     assert count_cards(session_factory) == 1
 
 
@@ -367,7 +376,11 @@ def test_a_failed_puzzle_check_keeps_the_other_cards_of_the_section(session_fact
     source_id = run_with_checked_card(session_factory, kind, LLMError("Ollama timed out"))
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error, source.sections_done) == (SourceStatus.DONE, "Ollama timed out", 1)
+    assert (source.status, source.error, source.sections_done) == (
+        SourceStatus.DONE,
+        card_maker_problem_text("Ollama timed out"),
+        1,
+    )
     with session_factory() as db:
         assert [card.kind for card in db.scalars(select(Card))] == [Kind.FREE_TEXT]
 
@@ -401,7 +414,11 @@ def test_a_failed_answer_check_keeps_the_cards_that_were_ready_and_saves_none_tw
     run_generation(session_factory, lambda: provider, source_id)
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error, source.sections_done) == (SourceStatus.DONE, "Ollama timed out", 1)
+    assert (source.status, source.error, source.sections_done) == (
+        SourceStatus.DONE,
+        card_maker_problem_text("Ollama timed out"),
+        1,
+    )
     # The multiple-choice card and the first free-text card. The second one was never judged.
     assert saved_quotes(session_factory) == ["Things themselves do not touch the soul"] * 2
     assert len(provider.calls) == 4
@@ -717,7 +734,7 @@ def test_a_failed_comparison_keeps_the_other_cards(session_factory):
     run_generation(session_factory, lambda: provider, source_id)
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error) == (SourceStatus.DONE, "Ollama timed out")
+    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text("Ollama timed out"))
     assert count_cards(session_factory) == 1
 
 

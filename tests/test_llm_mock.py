@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from quiz.config import Settings
-from quiz.llm.base import LLMError, get_provider
+from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.grading import grade_answer
 from quiz.llm.mock import MockProvider
@@ -48,8 +48,11 @@ def all_cards(provider, topic_title: str, section: str) -> list:
     return list(chain.from_iterable(generate_cards(provider, topic_title, section)))
 
 
-def test_get_provider_returns_mock_provider():
-    assert isinstance(get_provider(Settings(_env_file=None, llm_provider="mock")), MockProvider)
+def test_both_models_can_be_the_mock():
+    settings = Settings(_env_file=None, llm_provider="mock", cards_provider="")
+
+    assert isinstance(get_card_maker(settings), MockProvider)
+    assert isinstance(get_answer_checker(settings), MockProvider)
 
 
 # --- Making cards ---

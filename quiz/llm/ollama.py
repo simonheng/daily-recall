@@ -1,12 +1,11 @@
 """LLM provider for an Ollama server, on this computer or on another one in the home network."""
 
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 
 import httpx
 
-from quiz.llm.base import LLMError
+from quiz.llm.base import LLMError, parse_json_object
 from quiz.llm.ollama_stream import StreamedAnswer, parse_reply, read_answer, with_missing_brackets
 
 # When the computer that runs Ollama is off or asleep, find out quickly.
@@ -23,8 +22,16 @@ MAX_ANSWER_TOKENS = 4096
 
 
 class OllamaProvider:
-    def __init__(self, base_url: str, model: str, http_client: httpx.Client | None = None):
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        http_client: httpx.Client | None = None,
+        url_setting: str = "OLLAMA_URL",
+    ):
         self.base_url = base_url.strip().rstrip("/")
+        # The setting that holds base_url, to name it when the address is not usable.
+        self.url_setting = url_setting
         self.model = model
         timeout = httpx.Timeout(SILENCE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
         self.http_client = http_client or httpx.Client(timeout=timeout)
@@ -72,8 +79,8 @@ class OllamaProvider:
             yield
         except (httpx.InvalidURL, httpx.UnsupportedProtocol) as error:
             raise LLMError(
-                f"OLLAMA_URL is not a usable address: {self.base_url}. "
-                "It should look like http://192.168.1.20:11434."
+                f"This is not a usable address for Ollama: {self.base_url}. It should look like "
+                f"http://192.168.1.20:11434. Check the setting {self.url_setting}."
             ) from error
         except (httpx.ConnectError, httpx.ConnectTimeout) as error:
             raise LLMError(
@@ -103,20 +110,10 @@ class OllamaProvider:
 
 def _answer_as_json(answer: StreamedAnswer) -> dict:
     if answer.ran_into_blanks:
-        return _parse_json_object(with_missing_brackets(answer.text.rstrip()))
+        return parse_json_object(with_missing_brackets(answer.text.rstrip()))
     try:
-        return _parse_json_object(answer.text)
+        return parse_json_object(answer.text)
     except LLMError as error:
         if answer.was_cut_off:
             raise LLMError("The model's answer was too long, so Ollama cut it off.") from error
         raise
-
-
-def _parse_json_object(text: str) -> dict:
-    try:
-        parsed = json.loads(text)
-    except json.JSONDecodeError as error:
-        raise LLMError("The model's answer was not valid JSON.") from error
-    if not isinstance(parsed, dict):
-        raise LLMError("The model's answer was not a JSON object.")
-    return parsed

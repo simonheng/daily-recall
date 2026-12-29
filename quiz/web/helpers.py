@@ -18,7 +18,7 @@ from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
 from quiz.generation import job
 from quiz.library import UNFINISHED_STATUSES
-from quiz.llm.base import LLMProvider, get_provider
+from quiz.llm.base import LLMProvider, get_answer_checker, get_card_maker
 from quiz.models import SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
@@ -91,25 +91,33 @@ def app_settings(request: Request) -> Settings:
     return request.app.state.settings
 
 
-def make_provider_for(app: FastAPI) -> LLMProvider:
-    """The provider passed to create_app (tests), else the one configured in .env. May raise LLMError."""
-    injected_provider = app.state.provider
-    if injected_provider is not None:
-        return injected_provider
-    return get_provider(app.state.settings)
+def card_maker_for(app: FastAPI) -> LLMProvider:
+    """The card maker passed to create_app (tests), else the one configured in .env. May raise LLMError."""
+    if app.state.card_maker is not None:
+        return app.state.card_maker
+    return get_card_maker(app.state.settings)
+
+
+def answer_checker_for(app: FastAPI) -> LLMProvider:
+    """The answer checker passed to create_app (tests), else the one configured in .env. May raise
+    LLMError.
+    """
+    if app.state.answer_checker is not None:
+        return app.state.answer_checker
+    return get_answer_checker(app.state.settings)
 
 
 def start_card_generation(request: Request, source_id: int) -> None:
     """Generate cards for a note source. Call it after the source has been committed."""
     app = request.app
 
-    def make_provider() -> LLMProvider:
-        return make_provider_for(app)
+    def make_card_maker() -> LLMProvider:
+        return card_maker_for(app)
 
     if app.state.run_jobs_in_background:
-        job.start_generation(app.state.session_factory, make_provider, source_id)
+        job.start_generation(app.state.session_factory, make_card_maker, source_id)
     else:
-        job.run_generation(app.state.session_factory, make_provider, source_id)
+        job.run_generation(app.state.session_factory, make_card_maker, source_id)
 
 
 def utc_now() -> datetime:

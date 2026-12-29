@@ -170,7 +170,7 @@ def test_the_app_goes_on_where_it_was(old_database):
     """Importing quiz.web.app here, after conftest has pointed it at an in-memory database."""
     from quiz.web.app import create_app
 
-    settings = Settings(database_url=f"sqlite:///{old_database}")
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{old_database}")
     client = TestClient(create_app(settings=settings, provider=FakeProvider()))
 
     home = client.get("/").text

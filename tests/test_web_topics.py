@@ -668,9 +668,10 @@ def test_a_failure_before_the_page_loads_is_told_on_top(client, web_db):
 
     panel = panel_of(page)
     assert "<h2>No cards made</h2>" in panel
-    assert "Pasted notes FakeProvider has no responses left." in visible_text(panel)
+    problem = "There is a problem with the model that makes the cards. FakeProvider has no responses left."
+    assert f"Pasted notes {problem}" in visible_text(panel)
     assert panel.count("No cards made") == 1
-    assert "No cards made: FakeProvider has no responses left." in page
+    assert f"No cards made: {problem}" in page
 
 
 def test_regenerating_that_fails_at_once_is_told_on_top(client, web_db):

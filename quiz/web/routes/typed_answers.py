@@ -34,12 +34,15 @@ from quiz.question_types.defend_view import (
 from quiz.question_types.free_text import FreeText
 from quiz.question_types.who_am_i import WhoAmI, is_right_guess
 from quiz.web.current_question import CurrentQuestion, OpenedQuestion, refuse
-from quiz.web.helpers import make_provider_for
+from quiz.web.helpers import answer_checker_for
 from quiz.web.quiz_pages import render_answer_to_rate, render_question
 
 router = APIRouter()
 
-LLM_UNAVAILABLE_NOTICE = "Couldn't reach the LLM to grade your answer, so rate yourself this time."
+LLM_UNAVAILABLE_NOTICE = (
+    "Couldn't reach the model that checks your answers, so rate yourself this time. "
+    "The Settings page shows which model that is."
+)
 MISSING_GUESS_NOTICE = "Type a guess first."
 MISSING_ARGUMENT_NOTICE = "Write down your case first, or tap “I don't know”."
 MISSING_REPLY_NOTICE = "Write down your reply first, or tap “I don't know”."
@@ -56,7 +59,7 @@ def grade_typed_answer(question: OpenedQuestion, answer_text: TypedText = "") ->
     card = question.card
     quotes = content.quotes_for_grading(card)
     try:
-        provider = make_provider_for(question.request.app)
+        provider = answer_checker_for(question.request.app)
         grade = grade_answer(provider, card.question, card.answer, quotes, answer_text)
     except LLMError:
         return render_answer_to_rate(question, answer_text, notice=LLM_UNAVAILABLE_NOTICE)
@@ -109,7 +112,7 @@ def is_right_answer(app: FastAPI, card: Card, guess: str) -> bool:
     if simplified_text(guess) == simplified_text(card.answer):
         # Checked before anything else, so that an exact answer also counts when no LLM is set up.
         return True
-    return is_right_guess(make_provider_for(app), card.answer, guess)
+    return is_right_guess(answer_checker_for(app), card.answer, guess)
 
 
 # --- Defend a view --------------------------------------------------------------------------------
@@ -124,7 +127,7 @@ def make_a_case(question: OpenedQuestion, argument: TypedText = "") -> Response:
         return render_question(question, argument_step(MISSING_ARGUMENT_NOTICE))
 
     try:
-        provider = make_provider_for(question.request.app)
+        provider = answer_checker_for(question.request.app)
         objection = raise_objection(provider, card.question, notes_for_debate(card), argument)
     except LLMError:
         debate = Debate(argument)
@@ -151,7 +154,7 @@ def reply_to_objection(
     debate = Debate(argument, objection, reply)
     try:
         grade = judge_debate(
-            make_provider_for(question.request.app),
+            answer_checker_for(question.request.app),
             view=card.question,
             notes=notes_for_debate(card),
             expected_argument=card.answer,

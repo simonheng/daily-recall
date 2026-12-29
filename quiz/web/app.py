@@ -17,9 +17,13 @@ def create_app(
     settings: Settings | None = None,
     provider: LLMProvider | None = None,
     run_jobs_in_background: bool = True,
+    card_maker: LLMProvider | None = None,
 ) -> FastAPI:
     """Build the app. Tests pass their own settings (a temporary database), a FakeProvider, and
-    run_jobs_in_background=False so card generation finishes before the request returns."""
+    run_jobs_in_background=False so card generation finishes before the request returns.
+
+    `provider` checks the answers and also makes the cards, unless there is a `card_maker` too.
+    """
     settings = settings or get_settings()
 
     engine = make_engine(settings.database_url)
@@ -31,7 +35,8 @@ def create_app(
     # Shared with the routes through request.app.state (see quiz/web/helpers.py).
     app.state.settings = settings
     app.state.session_factory = session_factory
-    app.state.provider = provider
+    app.state.answer_checker = provider
+    app.state.card_maker = card_maker or provider
     app.state.run_jobs_in_background = run_jobs_in_background
 
     app.add_exception_handler(NotTheCurrentCardError, show_current_card)

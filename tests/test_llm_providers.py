@@ -7,10 +7,17 @@ import httpx
 import pytest
 
 from quiz.config import Settings
-from quiz.llm.anthropic import ANSWER_TOOL_NAME, AnthropicProvider
-from quiz.llm.base import LLMError, get_provider
+from quiz.llm.answer_prompts import GRADING_SCHEMA
+from quiz.llm.anthropic import AnthropicProvider
+from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
+from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
+from quiz.question_types.compare_topics import COMPARISON_PROMPT
+from quiz.question_types.defend_view import OBJECTION_SCHEMA
+from quiz.question_types.free_text import ANSWER_CHECK_SCHEMA, SHORTEN_SCHEMA
+from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_PROMPTS
+from quiz.question_types.who_am_i import GUESS_SCHEMA
 
 SCHEMA = {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]}
 
@@ -108,13 +115,19 @@ def test_unreachable_ollama_says_where_and_what_to_check(problem):
     assert "open" in message and "network" in message
 
 
+UNUSABLE_ADDRESS = (
+    r"^This is not a usable address for Ollama: http://ollama\.test\. It should look like "
+    r"http://192\.168\.1\.20:11434\. Check the setting OLLAMA_URL\.$"
+)
+
+
 @pytest.mark.parametrize(
     "problem, message",
     [
         (httpx.ReadTimeout("slow"), "in time"),
         (httpx.RemoteProtocolError("cut off"), "broke off"),
-        (httpx.UnsupportedProtocol("no http://"), "OLLAMA_URL.*like http://192.168.1.20:11434"),
-        (httpx.InvalidURL("bad port"), "OLLAMA_URL"),
+        (httpx.UnsupportedProtocol("no http://"), UNUSABLE_ADDRESS),
+        (httpx.InvalidURL("bad port"), UNUSABLE_ADDRESS),
     ],
 )
 def test_ollama_other_connection_problems_become_llm_errors(problem, message):
@@ -268,37 +281,125 @@ class FakeMessages:
         return self.result
 
 
-def anthropic_with(result) -> tuple[AnthropicProvider, FakeMessages]:
+def anthropic_with(result, api_key: str = "") -> tuple[AnthropicProvider, FakeMessages]:
     messages = FakeMessages(result)
     client = SimpleNamespace(messages=messages)
-    return AnthropicProvider(api_key="", model="claude-haiku-5-5", client=client), messages
+    return AnthropicProvider(api_key=api_key, model="claude-haiku-5-5", client=client), messages
 
 
-def tool_use_message(tool_input: dict) -> SimpleNamespace:
-    text_block = SimpleNamespace(type="text", text="Here you go")
-    tool_block = SimpleNamespace(type="tool_use", name=ANSWER_TOOL_NAME, input=tool_input)
-    return SimpleNamespace(content=[text_block, tool_block])
+def text_block(text: str) -> SimpleNamespace:
+    return SimpleNamespace(type="text", text=text)
 
 
-def test_anthropic_forces_tool_call_and_returns_its_input():
-    provider, messages = anthropic_with(tool_use_message({"verdict": "wrong"}))
+THINKING_BLOCK = SimpleNamespace(type="thinking", thinking='{"verdict": "thought"}', signature="signed")
+
+
+def claude_message(*blocks: SimpleNamespace, stop_reason: str = "end_turn") -> SimpleNamespace:
+    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason)
+
+
+def test_anthropic_asks_for_an_answer_in_a_fixed_form():
+    provider, messages = anthropic_with(claude_message(text_block('{"verdict": "wrong"}')))
 
     result = provider.complete_json("system text", "user text", SCHEMA)
 
     assert result == {"verdict": "wrong"}
     kwargs = messages.create_kwargs
     assert kwargs["model"] == "claude-haiku-5-5"
+    assert kwargs["max_tokens"] == 16_000
     assert kwargs["system"] == "system text"
     assert kwargs["messages"] == [{"role": "user", "content": "user text"}]
-    assert kwargs["tools"][0]["input_schema"] == SCHEMA
-    assert kwargs["tool_choice"] == {"type": "tool", "name": ANSWER_TOOL_NAME}
+    assert kwargs["output_config"] == {
+        "format": {"type": "json_schema", "schema": anthropic.transform_schema(SCHEMA)}
+    }
+    # Some models refuse a forced tool call, and refuse to have thinking turned off.
+    assert not {"tools", "tool_choice", "thinking"} & kwargs.keys()
 
 
-def test_anthropic_without_tool_call_raises_llm_error():
-    provider, _ = anthropic_with(SimpleNamespace(content=[SimpleNamespace(type="text", text="no")]))
+APP_SCHEMAS = {
+    "normal cards": GENERATION_PROMPT.schema,
+    "comparison": COMPARISON_PROMPT.schema,
+    "grade and verdict": GRADING_SCHEMA,
+    "answer check": ANSWER_CHECK_SCHEMA,
+    "shorter answer": SHORTEN_SCHEMA,
+    "guess": GUESS_SCHEMA,
+    "objection": OBJECTION_SCHEMA,
+    **{f"card of {kind}": prompt.schema for kind, prompt in SPECIAL_PROMPTS.items()},
+    **{f"check of {kind}": check.schema for kind, check in PUZZLE_CHECKS.items()},
+}
 
-    with pytest.raises(LLMError):
+
+def schema_parts(schema: object) -> Iterator[dict]:
+    """The schema and every schema in it."""
+    if isinstance(schema, dict):
+        yield schema
+    children = schema.values() if isinstance(schema, dict) else schema if isinstance(schema, list) else []
+    for child in children:
+        yield from schema_parts(child)
+
+
+@pytest.mark.parametrize("schema", APP_SCHEMAS.values(), ids=APP_SCHEMAS.keys())
+def test_anthropic_accepts_the_form_of_every_answer_of_the_app(schema):
+    """Claude refuses a schema with maxItems, and one whose objects may have other properties."""
+    original = json.dumps(schema)
+    provider, messages = anthropic_with(claude_message(text_block("{}")))
+
+    provider.complete_json("s", "u", schema)
+
+    parts = list(schema_parts(messages.create_kwargs["output_config"]["format"]["schema"]))
+    assert not any("maxItems" in part for part in parts)
+    objects = [part for part in parts if part.get("type") == "object"]
+    assert objects
+    assert all(part["additionalProperties"] is False for part in objects)
+    # Ollama does use maxItems, so the app's own schema stays as it is.
+    assert json.dumps(schema) == original
+
+
+def test_anthropic_reads_the_answer_after_the_thinking():
+    provider, _ = anthropic_with(claude_message(THINKING_BLOCK, text_block('{"verdict": "correct"}')))
+
+    assert provider.complete_json("s", "u", SCHEMA) == {"verdict": "correct"}
+
+
+@pytest.mark.parametrize(
+    "stop_reason, message",
+    [
+        ("refusal", r"^Claude refused to answer this request\.$"),
+        ("max_tokens", r"^Claude's answer was too long, so it was cut off\.$"),
+        ("pause_turn", r"^Claude did not finish its answer \(pause_turn\)\.$"),
+    ],
+)
+def test_anthropic_answer_that_is_not_finished_is_an_llm_error(stop_reason, message):
+    # A complete answer in the text, so that only the reason for stopping can refuse it.
+    reply = claude_message(text_block('{"verdict": "correct"}'), stop_reason=stop_reason)
+    provider, _ = anthropic_with(reply)
+
+    with pytest.raises(LLMError, match=message):
         provider.complete_json("s", "u", SCHEMA)
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [[], [THINKING_BLOCK], [text_block("no")], [text_block("[1, 2]")]],
+    ids=["nothing", "only thinking", "not JSON", "not an object"],
+)
+def test_anthropic_answer_without_a_json_object_is_an_llm_error(blocks):
+    provider, _ = anthropic_with(claude_message(*blocks))
+
+    with pytest.raises(LLMError, match="not (valid JSON|a JSON object)"):
+        provider.complete_json("s", "u", SCHEMA)
+
+
+def test_the_api_key_is_not_in_the_message_of_a_failed_call():
+    error = anthropic.AnthropicError("Bad header: sk-test-123")
+    provider, _ = anthropic_with(error, api_key="sk-test-123")
+
+    with pytest.raises(LLMError) as failure:
+        provider.complete_json("s", "u", SCHEMA)
+
+    assert str(failure.value) == "The Claude API call failed: Bad header: [API key]"
+    # A traceback would otherwise show the original message, with the key.
+    assert failure.value.__suppress_context__
 
 
 CLAUDE_REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
@@ -321,7 +422,7 @@ def claude_error(error_class: type[anthropic.APIStatusError], status: int) -> an
         ),
         (
             claude_error(anthropic.NotFoundError, 404),
-            r"^Claude does not know the model \S+\. Check the setting ANTHROPIC_MODEL\.$",
+            r"^Claude does not know the model \S+\. Check the setting ANTHROPIC_MODEL or CARDS_MODEL\.$",
         ),
         (claude_error(anthropic.RateLimitError, 429), "The Claude API call failed: details"),
     ],
@@ -333,20 +434,96 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
         provider.complete_json("s", "u", SCHEMA)
 
 
+KEY_NOT_SET = (
+    r"^The key for Claude is not set\. Add it to the settings of the app as ANTHROPIC_API_KEY, "
+    r"then restart the app\.$"
+)
+
+
 def test_anthropic_without_api_key_raises_llm_error():
-    with pytest.raises(LLMError, match=r"^ANTHROPIC_API_KEY is not set\.$"):
+    with pytest.raises(LLMError, match=KEY_NOT_SET):
         AnthropicProvider(api_key="", model="claude-haiku-5-5")
 
 
-# --- get_provider and FakeProvider ---
+# --- The two roles and FakeProvider ---
 
 
-def test_get_provider_picks_provider_from_settings():
-    ollama_settings = Settings(_env_file=None, llm_provider="ollama")
-    anthropic_settings = Settings(_env_file=None, llm_provider="anthropic", anthropic_api_key="test-key")
+def settings_with(**changes: str) -> Settings:
+    """Ollama for both roles, unless changed. Everything is given, so that no environment variable counts."""
+    values = {
+        "llm_provider": "ollama",
+        "ollama_url": "http://checker.test:11434",
+        "ollama_model": "gemma4:12b",
+        "anthropic_api_key": "test-key",
+        "anthropic_model": "claude-haiku-5-5",
+        "cards_provider": "",
+        "cards_model": "",
+        "cards_ollama_url": "",
+    }
+    return Settings(_env_file=None, **values | changes)
 
-    assert isinstance(get_provider(ollama_settings), OllamaProvider)
-    assert isinstance(get_provider(anthropic_settings), AnthropicProvider)
+
+def test_one_setting_gives_both_roles_their_model():
+    ollama_settings = settings_with()
+    anthropic_settings = settings_with(llm_provider="anthropic")
+
+    for get_model in [get_card_maker, get_answer_checker]:
+        assert isinstance(get_model(ollama_settings), OllamaProvider)
+        assert isinstance(get_model(anthropic_settings), AnthropicProvider)
+
+
+def test_claude_can_make_the_cards_while_ollama_checks():
+    settings = settings_with(cards_provider="anthropic")
+
+    assert isinstance(get_card_maker(settings), AnthropicProvider)
+    assert isinstance(get_answer_checker(settings), OllamaProvider)
+
+
+def test_ollama_can_make_the_cards_while_claude_checks():
+    settings = settings_with(llm_provider="anthropic", cards_provider="ollama")
+
+    assert isinstance(get_card_maker(settings), OllamaProvider)
+    assert isinstance(get_answer_checker(settings), AnthropicProvider)
+
+
+def test_two_ollamas_have_their_own_address_and_model():
+    settings = settings_with(cards_model="qwen3.5:9b", cards_ollama_url="http://maker.test:11434")
+
+    card_maker, answer_checker = get_card_maker(settings), get_answer_checker(settings)
+
+    assert (card_maker.base_url, card_maker.model) == ("http://maker.test:11434", "qwen3.5:9b")
+    assert (answer_checker.base_url, answer_checker.model) == ("http://checker.test:11434", "gemma4:12b")
+
+
+def test_two_claude_models_use_the_same_key():
+    settings = settings_with(llm_provider="anthropic", cards_model="claude-opus-5-6")
+
+    card_maker, answer_checker = get_card_maker(settings), get_answer_checker(settings)
+
+    assert (card_maker.model, answer_checker.model) == ("claude-opus-5-6", "claude-haiku-5-5")
+    assert card_maker.client.api_key == answer_checker.client.api_key == "test-key"
+
+
+@pytest.mark.parametrize(
+    "changes, card_maker_setting",
+    [({}, "OLLAMA_URL"), ({"cards_ollama_url": "maker.test:11434"}, "CARDS_OLLAMA_URL")],
+    ids=["the same Ollama", "an address of its own"],
+)
+def test_a_bad_ollama_address_names_the_setting_that_the_role_uses(changes, card_maker_setting):
+    # An address without http:// fails before anything is sent.
+    settings = settings_with(ollama_url="checker.test:11434", **changes)
+
+    for get_model, setting in [(get_card_maker, card_maker_setting), (get_answer_checker, "OLLAMA_URL")]:
+        with pytest.raises(LLMError, match=rf"Check the setting {setting}\.$"):
+            get_model(settings).complete_json("s", "u", SCHEMA)
+
+
+def test_claude_without_a_key_as_card_maker_does_not_stop_the_checking():
+    settings = settings_with(cards_provider="anthropic", anthropic_api_key="")
+
+    with pytest.raises(LLMError, match=KEY_NOT_SET):
+        get_card_maker(settings)
+    assert isinstance(get_answer_checker(settings), OllamaProvider)
 
 
 def test_ollama_model_is_gemma_unless_set_otherwise():

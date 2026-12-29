@@ -10,7 +10,7 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
   notes is thrown away. The quote you see has the words of your own notes.
 - **Nine types of questions**, from multiple choice and putting events in order to defending a view against an objection.
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with the
-  Claude API if you prefer that.
+  Claude API if you prefer that. One model can also make the cards and another check your answers.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.
 - **Look back.** For every day: the questions you got, what you answered and how well you knew it.
 - **Light.** One container with one small database file.
@@ -83,11 +83,11 @@ You need [uv](https://docs.astral.sh/uv/). This starts it without a language mod
 
 ```bash
 uv sync
-LLM_PROVIDER=mock uv run uvicorn quiz.web.app:app --port 8000
+LLM_PROVIDER=mock CARDS_PROVIDER= uv run uvicorn quiz.web.app:app --port 8000
 ```
 
-Open http://localhost:8000. With a `.env` file, made as above, you can leave out `LLM_PROVIDER=mock`. Your notes are then in
-the folder `data`. To open the app on your phone too, add `--host 0.0.0.0`.
+Open http://localhost:8000. With a `.env` file, made as above, you can leave out `LLM_PROVIDER=mock CARDS_PROVIDER=`.
+Your notes are then in the folder `data`. To open the app on your phone too, add `--host 0.0.0.0`.
 
 ## Documentation
 

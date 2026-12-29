@@ -1,10 +1,14 @@
 # Connecting an LLM
 
-Daily Recall needs an LLM (a language model) to make cards from your notes and to grade what you type. There are two ways:
+Daily Recall needs an LLM (a language model) to make cards from your notes and to grade what you type. There are two
+kinds to choose from:
 
 1. **Ollama** (recommended): free, and your notes stay at home. It can run on the computer that runs Daily Recall, or on
    another one in your home network.
 2. **The Claude API**: nothing to install, but it needs an API key and sends your notes to Anthropic.
+
+One model can do both jobs. You can also let one make the cards and another check your answers, see
+[part 3](#3-one-model-for-the-cards-another-for-the-answers).
 
 You choose in the file `.env` in the project folder. If you don't have that file yet, copy `.env.example` and name the
 copy `.env`. After every change in `.env`, stop the app and start it again.
@@ -88,8 +92,8 @@ reach port 11434. Don't let the computer go to sleep while you need it.
 
 ### If it can't reach Ollama
 
-- Open the address from `OLLAMA_URL` in a browser on the computer that runs Daily Recall. It should say that Ollama is
-  running.
+- Open the address from `OLLAMA_URL` (or `CARDS_OLLAMA_URL`) in a browser on the computer that runs Daily Recall. It
+  should say that Ollama is running.
 - If it does not: is the computer with Ollama awake, is Ollama open, and are both computers on the same network? Guest
   Wi-Fi is often a separate network. Then look at [Let other computers use Ollama](#let-other-computers-use-ollama) again.
 - On macOS, when the browser works but the check script does not, macOS may be blocking Terminal. In System Settings, under
@@ -157,8 +161,58 @@ see Anthropic's website for the prices.
 3. Check that it works: `uv run python scripts/check_llm.py`. This sends one small built-in example to Claude and never
    shows your key.
 
-Keep the model on `claude-haiku-5-5` unless you have a reason to change it. Some other models, such as Opus and Sonnet 5.5
-and 5.6, refuse the way this app asks for answers.
+`claude-haiku-5-5` is the cheap choice. For cards from a stronger Claude model, set `CARDS_MODEL` to its name, as in
+[part 3](#3-one-model-for-the-cards-another-for-the-answers). Your answers are then still checked by `ANTHROPIC_MODEL`.
+
+## 3. One model for the cards, another for the answers
+
+The app asks a model for two jobs:
+
+- The **card maker** makes the cards from your notes. It works once for every piece of notes you add.
+- The **answer checker** judges what you type in a quiz. It works every day.
+
+So you can let a strong model make your cards, and a free one at home check your answers.
+
+The settings from part 1 or 2 are for both jobs. Three more settings are only for the card maker. Leave them out, or
+leave them empty, and one model does both.
+
+| | Checks your answers, and makes the cards | Only if another model makes the cards |
+|---|---|---|
+| Which kind | `LLM_PROVIDER` | `CARDS_PROVIDER`: `ollama`, `anthropic` or `mock` |
+| Which model | `OLLAMA_MODEL` or `ANTHROPIC_MODEL` | `CARDS_MODEL`, of the kind that makes the cards |
+| Where Ollama runs | `OLLAMA_URL` | `CARDS_OLLAMA_URL` |
+| The Claude key | `ANTHROPIC_API_KEY` | the same one |
+
+What you leave out on the right comes from the left. For example, Claude makes the cards and Ollama checks your answers:
+
+```
+LLM_PROVIDER=ollama
+OLLAMA_URL=http://192.168.1.20:11434
+OLLAMA_MODEL=gemma4:12b
+CARDS_PROVIDER=anthropic
+ANTHROPIC_API_KEY=your-key
+```
+
+With Claude as card maker your notes are sent to Anthropic; the answers you type stay at home when Ollama checks them.
+The app also makes questions that compare two topics. So new notes on one topic can send pieces of your other topics to
+Anthropic too, also of topics you added when everything stayed at home.
+
+Good to know:
+
+- An API key alone sends nothing to Anthropic. Only `LLM_PROVIDER=anthropic` or `CARDS_PROVIDER=anthropic` does.
+- `CARDS_MODEL` is a model of the kind that makes the cards. When you change `CARDS_PROVIDER`, check `CARDS_MODEL` too.
+  When Claude would make the cards and `CARDS_MODEL` does not start with `claude`, the app does not start. Set
+  `CARDS_PROVIDER=ollama` for a model of Ollama, or fill in a Claude model.
+- `CARDS_OLLAMA_URL` is only for Ollama. When it is set and Claude would make the cards, the app does not start, so that
+  your notes don't go to Anthropic by mistake. Set `CARDS_PROVIDER=ollama` to use that Ollama, or leave
+  `CARDS_OLLAMA_URL` empty.
+- When one model does not work, the app does not use the other one instead. It shows what is wrong.
+- Cards you already have stay as they are. "Regenerate cards" makes new ones with the card maker of now. It first
+  deletes the cards of those notes, with their answers in the history. So run `scripts/check_llm.py` before you press
+  it, to know that the new model works.
+
+Check that both work: `uv run python scripts/check_llm.py`. The Settings page of the app also says which model does
+what.
 
 ## Running in Docker
 
@@ -175,9 +229,9 @@ In a container, `localhost` is the container itself. For Ollama on the same comp
 OLLAMA_URL=http://host.docker.internal:11434
 ```
 
-On Linux, Ollama then has to accept connections from outside this computer (`OLLAMA_HOST=0.0.0.0:11434`), because the
-container counts as another computer. If this computer has a firewall, it must also let Docker's own network reach port
-11434.
+The same goes for `CARDS_OLLAMA_URL`. On Linux, Ollama then has to accept connections from outside this computer
+(`OLLAMA_HOST=0.0.0.0:11434`), because the container counts as another computer. If this computer has a firewall, it
+must also let Docker's own network reach port 11434.
 
 For Ollama on another computer, use its address, such as `http://192.168.1.20:11434`. A name that ends in `.local` may not
 be found from a container.
@@ -215,4 +269,5 @@ to it: `book_recall.before-topics.db` for `book_recall.db`.
 ## Just trying out the app
 
 With `LLM_PROVIDER=mock` the app uses no LLM at all. It makes simple cards with fixed rules and grades by counting words, so
-you can see how everything works.
+you can see how everything works. If your `.env` has `CARDS_PROVIDER`, also make that one empty (`CARDS_PROVIDER=`), or
+that model still makes your cards.

@@ -33,11 +33,13 @@ from quiz.scheduler import new_card_schedule
 logger = logging.getLogger(__name__)
 
 SessionFactory = sessionmaker[Session]
-# Returns the LLM provider to use. May raise LLMError, e.g. when the Anthropic API key is missing.
+# Returns the card maker. May raise LLMError, e.g. when the Anthropic API key is missing.
 ProviderFactory = Callable[[], LLMProvider]
 
 INTERRUPTED_MESSAGE = "Card generation was interrupted because the app restarted. Press Regenerate."
 NO_CARDS_MESSAGE = "No cards could be made from these notes."
+# For when the settings have to change first. The button is the one next to the notes on the topic page.
+REGENERATE_ADVICE = "Then press “Regenerate cards” to make the cards after all."
 
 # Comparisons are long questions of which one a day is asked, so a few per upload are plenty.
 MAX_COMPARISONS = 2
@@ -75,8 +77,8 @@ def run_generation(session_factory: SessionFactory, make_provider: ProviderFacto
     except NotesDeletedError:
         logger.info("Note source %s was deleted, so its card generation stopped", source_id)
     except LLMError as error:
-        # Only from make_provider(). The steps of the job handle their own LLM errors.
-        mark_failed(session_factory, source_key, str(error))
+        # Only from make_provider(), for a setting that is missing. The steps handle their own LLM errors.
+        mark_failed(session_factory, source_key, f"{card_maker_problem(error)} {REGENERATE_ADVICE}")
     except Exception as error:
         logger.exception("Card generation for note source %s crashed", source_id)
         mark_failed(session_factory, source_key, f"Something went wrong: {error}")
@@ -247,7 +249,12 @@ def get_source(db: Session, source_key: SourceKey) -> NoteSource:
 
 def remember_error(job: GenerationJob, error: LLMError) -> None:
     logger.warning("An LLM request for note source %s failed: %s", job.source_key.id, error)
-    job.last_error = str(error)
+    job.last_error = card_maker_problem(error)
+
+
+def card_maker_problem(error: LLMError) -> str:
+    """What the topic page says. It names the model to look at, as another one may check the answers."""
+    return f"There is a problem with the model that makes the cards. {error}"
 
 
 def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message: str) -> None:

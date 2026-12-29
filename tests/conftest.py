@@ -62,7 +62,8 @@ def web_app(tmp_path, fake_provider):
     """The app on a temporary database file. Card generation runs inside the request, not in a thread."""
     from quiz.web.app import create_app
 
-    settings = Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}")
+    # Without a developer's own .env, whose settings could change the outcome.
+    settings = Settings(_env_file=None, database_url=f"sqlite:///{tmp_path / 'test.db'}")
     return create_app(settings=settings, provider=fake_provider, run_jobs_in_background=False)
 
 

@@ -59,10 +59,10 @@ The chosen cards are saved as today's quiz ([daily_quiz.py](../quiz/daily_quiz.p
 on the phone goes on at the same card on a computer. The list stays the same until the quiz is done, also when new cards
 are made meanwhile. After it, you can do an extra round with other cards.
 
-Tap questions are checked by the app itself. A typed answer goes to the model ([grading.py](../quiz/llm/grading.py)), which
-suggests a rating: how well you knew it, from "Not at all" through "Partly" and "Well" to "Perfectly". You decide: the
-suggested one is selected, and you can select another. For "Who am I?" the number of clues you needed gives the
-suggestion. In the code these are Again, Hard, Good and Easy.
+Tap questions are checked by the app itself. A typed answer goes to the answer checker
+([grading.py](../quiz/llm/grading.py)), which suggests a rating: how well you knew it, from "Not at all" through
+"Partly" and "Well" to "Perfectly". You decide: the suggested one is selected, and you can select another. For "Who am
+I?" the number of clues you needed gives the suggestion. In the code these are Again, Hard, Good and Easy.
 
 "Next" saves the answer with the selected rating and moves on to the next card. [scheduler.py](../quiz/scheduler.py) works out
 when the card comes back, with the spaced repetition method FSRS. After the last card, the day counts for your streak. A
@@ -180,8 +180,19 @@ Every route that answers a card gets the current question as a ready-made object
 ### Language model
 
 Every model has one method, `complete_json(system, user, schema)`: two texts and the form of the answer go in, a dictionary
-comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py) and the [mock](../quiz/llm/mock.py) for the demo all
-have it, and `.env` says which one is used. The code that asks something does not know which model answers.
+comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py) and the [mock](../quiz/llm/mock.py)
+for the demo all have it. The code that asks something does not know which model answers.
+
+There are two roles. The **card maker** is asked for everything while cards are being made: the cards, their checks,
+shorter answers and comparisons. The **answer checker** is asked for everything in a quiz: the grade, a guess, the
+objection and the verdict of a debate. `.env` says which model has which role ([config.py](../quiz/config.py)), and
+usually one has both. When one model fails, the app does not try the other: that could send notes to Anthropic unasked.
+For the same reason the app does not start when Claude would make the cards and a setting for them is meant for Ollama:
+an address, or a model that is not Claude's.
+
+Ollama and Claude are both given the form of the answer to keep to. Claude does not know every part of such a form, such
+as the most items a list may have. The package `anthropic` turns that part into words, and a puzzle with too many items
+is dropped by the app's own checks.
 
 Ollama's answer is read while the model writes it ([ollama_stream.py](../quiz/llm/ollama_stream.py)). Some models write a
 complete answer and then only blank characters without end. The app stops reading there, which stops the model too, and
@@ -248,7 +259,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and removing cards |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
-| [config.py](../quiz/config.py) | What `.env` sets: the database and the language model |
+| [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
 | [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
 
 From a file to clean pieces of text, in `quiz/notes/`:
@@ -291,7 +302,7 @@ From notes to saved cards, in `quiz/generation/`:
 
 | File | What it does |
 |---|---|
-| [base.py](../quiz/llm/base.py) | The one method every model has, and the choice between them |
+| [base.py](../quiz/llm/base.py) | The one method every model has, and the making of the card maker and the answer checker |
 | [ollama.py](../quiz/llm/ollama.py), [anthropic.py](../quiz/llm/anthropic.py) | The two real ones |
 | [ollama_stream.py](../quiz/llm/ollama_stream.py) | Reads Ollama's answer while it is written, and ends one that only goes on with blanks |
 | [mock.py](../quiz/llm/mock.py), [mock_cards.py](../quiz/llm/mock_cards.py) | No model, only rules. For the demo |
@@ -308,7 +319,7 @@ From notes to saved cards, in `quiz/generation/`:
 | File | What it does |
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
-| [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the model |
+| [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
 | [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |

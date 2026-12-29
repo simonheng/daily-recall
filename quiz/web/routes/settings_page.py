@@ -66,16 +66,43 @@ def render_settings_page(
         "max_questions": MAX_QUESTIONS_PER_DAY,
         "chosen_kinds": chosen_kinds,
         "chosen_color_scheme": chosen_color_scheme,
-        "llm_description": describe_llm(app_settings(request)),
+        "llm_lines": describe_llm(app_settings(request)),
+        "anthropic_note": what_anthropic_gets(app_settings(request)),
         "is_saved": is_saved,
         "error": error,
     }
     return templates.TemplateResponse(request, "settings.html", context, status_code=400 if error else 200)
 
 
-def describe_llm(settings: Settings) -> str:
-    if settings.llm_provider == "ollama":
-        return f"Ollama at {settings.ollama_url}, with the model {settings.ollama_model}."
-    if settings.llm_provider == "anthropic":
-        return f"Claude, with the model {settings.anthropic_model}."
-    return "None. This is the demo: it makes simple questions and grades by counting words."
+def describe_llm(settings: Settings) -> list[str]:
+    """One line when one model does everything, two when another one makes the cards."""
+    if settings.uses_two_models():
+        return [
+            f"Makes the cards: {settings.card_maker().description()}.",
+            f"Checks your answers: {settings.answer_checker().description()}.",
+        ]
+    if settings.llm_provider == "mock":
+        return ["None. This is the demo: it makes simple questions and grades by counting words."]
+    return [f"{settings.answer_checker().description()}."]
+
+
+def what_anthropic_gets(settings: Settings) -> str:
+    """What leaves the home for Anthropic, or "" when Claude has neither role."""
+    makes_cards = settings.card_maker().provider == "anthropic"
+    checks_answers = settings.answer_checker().provider == "anthropic"
+    # Comparisons send pieces of other topics to the card maker, so the notes are never just the new ones.
+    all_topics = "This can include notes of all your topics."
+    if makes_cards and checks_answers:
+        return f"Your notes and the answers you type are sent to Anthropic. {all_topics}"
+    if makes_cards:
+        return (
+            f"Your notes are sent to Anthropic to make the cards. {all_topics} "
+            "The answers you type stay at home."
+        )
+    if checks_answers:
+        # A debate is about the whole section the card was made from, not only about its quote.
+        return (
+            "The answers you type are sent to Anthropic, each with its card and the piece of your notes it "
+            "was made from, up to about a page. The rest of your notes stays at home."
+        )
+    return ""

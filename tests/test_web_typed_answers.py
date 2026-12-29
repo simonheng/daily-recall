@@ -10,7 +10,10 @@ from quiz.question_types.kinds import Kind
 from tests.factories import CONTENT_EXAMPLES, make_card, make_example_card, make_source, make_topic
 from tests.quiz_page import QuizPage, start_quiz
 
-RATE_YOURSELF = "Couldn't reach the LLM to grade your answer, so rate yourself this time."
+RATE_YOURSELF = (
+    "Couldn't reach the model that checks your answers, so rate yourself this time. "
+    "The Settings page shows which model that is."
+)
 LLM_FAILURE = LLMError("Ollama is not running")
 WHO_AM_I_CLUES = CONTENT_EXAMPLES[Kind.WHO_AM_I]["clues"]
 
@@ -449,7 +452,10 @@ def client_without_llm(tmp_path) -> TestClient:
     from quiz.web.app import create_app
 
     settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'no-key.db'}", llm_provider="anthropic", anthropic_api_key=""
+        _env_file=None,
+        database_url=f"sqlite:///{tmp_path / 'no-key.db'}",
+        llm_provider="anthropic",
+        anthropic_api_key="",
     )
     return TestClient(create_app(settings=settings, run_jobs_in_background=False))
 

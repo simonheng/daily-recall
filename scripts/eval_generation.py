@@ -1,4 +1,4 @@
-"""Try card generation on the sample notes with the configured LLM provider.
+"""Try card generation on the sample notes with the configured card maker.
 
 Usage: uv run python scripts/eval_generation.py [--all-kinds] [notes.md ...]
 
@@ -23,7 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from quiz.cards.checks import GeneratedCard  # noqa: E402
 from quiz.config import get_settings  # noqa: E402
 from quiz.generation.comparisons import most_related_sections  # noqa: E402
-from quiz.llm.base import LLMError, LLMProvider, get_provider  # noqa: E402
+from quiz.llm.base import LLMError, LLMProvider, get_card_maker  # noqa: E402
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card  # noqa: E402
 from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
 from quiz.notes.chunking import split_into_sections  # noqa: E402
@@ -163,8 +163,8 @@ def main() -> int:
     card_request_logger.addHandler(drop_counter)
 
     try:
-        provider = get_provider(settings)
-        print(f"Provider: {settings.llm_provider}")
+        provider = get_card_maker(settings)
+        print(f"Provider: {settings.card_maker().description()}.")
         kept_total = sum(evaluate_file(provider, path, arguments.all_kinds) for path in paths)
         if len(paths) >= 2:
             kept_total += evaluate_comparison(provider, paths[0], paths[1])
