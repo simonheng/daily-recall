@@ -50,7 +50,7 @@ on the same day.
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
 | Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
-| LLM | Both Ollama and the Claude API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker) |
+| LLM | Ollama, the Claude API or the OpenAI API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker) |
 
 ## The types
 

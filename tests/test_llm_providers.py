@@ -1,4 +1,5 @@
 import json
+import traceback
 from collections.abc import Iterable, Iterator
 from types import SimpleNamespace
 
@@ -12,12 +13,21 @@ from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
+from quiz.llm.openai import OpenAIProvider
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import OBJECTION_SCHEMA
 from quiz.question_types.free_text import ANSWER_CHECK_SCHEMA, SHORTEN_SCHEMA
 from quiz.question_types.registry import PUZZLE_CHECKS, SPECIAL_PROMPTS
 from quiz.question_types.who_am_i import GUESS_SCHEMA
-from tests.llm_settings import CLAUDE_CHECKS_ANSWERS, CLAUDE_FOR_BOTH, CLAUDE_MAKES_CARDS, llm_settings
+from tests.llm_settings import (
+    CLAUDE_CHECKS_ANSWERS,
+    CLAUDE_FOR_BOTH,
+    CLAUDE_MAKES_CARDS,
+    OPENAI_CHECKS_ANSWERS,
+    OPENAI_FOR_BOTH,
+    OPENAI_MAKES_CARDS,
+    llm_settings,
+)
 
 SCHEMA = {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]}
 
@@ -437,6 +447,247 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
         provider.complete_json("s", "u", SCHEMA)
 
 
+# --- OpenAI ---
+
+OPENAI_KEY = "sk-proj-secret-1234567890"
+
+
+def openai_with(handler, api_key: str = OPENAI_KEY) -> OpenAIProvider:
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    return OpenAIProvider(api_key=api_key, model="gpt-6-luna", http_client=client)
+
+
+def output_text(text: str) -> dict:
+    return {"type": "output_text", "text": text, "annotations": []}
+
+
+def answer_message(*parts: dict) -> dict:
+    return {"type": "message", "role": "assistant", "status": "completed", "content": list(parts)}
+
+
+REASONING_ITEM = {"type": "reasoning", "summary": []}
+GOOD_ANSWER_ITEM = answer_message(output_text('{"verdict": "correct"}'))
+
+
+def openai_reply(*output: dict, status: str = "completed", **more) -> httpx.Response:
+    return httpx.Response(200, json={"status": status, "output": list(output), **more})
+
+
+def openai_refusal(status: int, **error: str) -> httpx.Response:
+    """The reply to a request that OpenAI does not answer."""
+    return httpx.Response(status, json={"error": error})
+
+
+def openai_failure(handler, api_key: str = OPENAI_KEY) -> LLMError:
+    with pytest.raises(LLMError) as failure:
+        openai_with(handler, api_key).complete_json("system text", "user text", SCHEMA)
+    return failure.value
+
+
+def test_openai_sends_one_request_that_is_not_stored():
+    sent_requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        sent_requests.append(request)
+        return openai_reply(GOOD_ANSWER_ITEM)
+
+    result = openai_with(handler).complete_json("system text", "user text", SCHEMA)
+
+    assert result == {"verdict": "correct"}
+    (request,) = sent_requests
+    assert request.method == "POST"
+    assert str(request.url) == "https://api.openai.com/v1/responses"
+    assert request.headers["Authorization"] == f"Bearer {OPENAI_KEY}"
+    assert json.loads(request.content) == {
+        "model": "gpt-6-luna",
+        "input": [
+            {"role": "system", "content": "system text"},
+            {"role": "user", "content": "user text"},
+        ],
+        "max_output_tokens": 25_000,
+        "text": {"format": {"type": "json_schema", "name": "answer", "strict": True, "schema": SCHEMA}},
+        "store": False,
+    }
+
+
+def test_openai_gives_up_connecting_quickly_but_waits_long_for_an_answer():
+    timeout = OpenAIProvider(api_key=OPENAI_KEY, model="gpt-6-luna").http_client.timeout
+
+    assert timeout.connect == 5
+    assert timeout.read == 300
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        [REASONING_ITEM, GOOD_ANSWER_ITEM],
+        [answer_message(output_text('{"verdict": '), output_text('"correct"}'))],
+    ],
+    ids=["reasoning first", "text in two pieces"],
+)
+def test_openai_reads_the_answer_from_its_output(output):
+    provider = openai_with(lambda request: openai_reply(*output))
+
+    assert provider.complete_json("s", "u", SCHEMA) == {"verdict": "correct"}
+
+
+KEY_REFUSED = "OpenAI did not accept the API key. Check the setting OPENAI_API_KEY."
+UNKNOWN_MODEL = (
+    "OpenAI does not know the model gpt-6-luna. Check the settings CARD_LLM_MODEL and ANSWER_LLM_MODEL."
+)
+NO_CREDIT = (
+    "Your OpenAI account has no credit left or has reached its limit. Check the billing page of OpenAI."
+)
+TOO_MANY = "OpenAI gets too many requests at the moment. Try again later."
+UNKNOWN_FORM = "OpenAI returned a response in an unknown form."
+
+
+@pytest.mark.parametrize(
+    "reply, message",
+    [
+        (openai_refusal(401, message="Incorrect API key provided: sk-pr***90."), KEY_REFUSED),
+        (openai_refusal(404, message="No such model", code="model_not_found"), UNKNOWN_MODEL),
+        (openai_refusal(404, message="Not found"), "OpenAI returned an error (404): Not found"),
+        (openai_refusal(429, message="Quota", type="insufficient_quota"), NO_CREDIT),
+        (openai_refusal(429, message="Balance", code="credit_balance_exhausted"), NO_CREDIT),
+        (openai_refusal(429, message="Slow down", type="requests", code="rate_limit_exceeded"), TOO_MANY),
+        (httpx.Response(429, text="<html>Too many</html>"), TOO_MANY),
+        (openai_refusal(400, message="Bad schema"), "OpenAI returned an error (400): Bad schema"),
+        (openai_refusal(400, message="x" * 500), f"OpenAI returned an error (400): {'x' * 200}"),
+        (httpx.Response(502, text="Bad gateway"), "OpenAI returned an error (502): Bad gateway"),
+        (httpx.Response(500, json=["?"]), 'OpenAI returned an error (500): ["?"]'),
+        (
+            openai_reply(answer_message({"type": "refusal", "refusal": "No."})),
+            "OpenAI refused to answer this request.",
+        ),
+        (
+            # A complete answer in the text, so that only the status can refuse it.
+            openai_reply(
+                GOOD_ANSWER_ITEM, status="incomplete", incomplete_details={"reason": "max_output_tokens"}
+            ),
+            "OpenAI's answer was too long, so it was cut off.",
+        ),
+        (
+            openai_reply(
+                GOOD_ANSWER_ITEM, status="incomplete", incomplete_details={"reason": "content_filter"}
+            ),
+            "OpenAI did not finish its answer (content_filter).",
+        ),
+        (
+            openai_reply(status="failed", incomplete_details=None),
+            "OpenAI did not finish its answer (failed).",
+        ),
+        (httpx.Response(200, text="<html>"), UNKNOWN_FORM),
+        (httpx.Response(200, json=[1, 2]), UNKNOWN_FORM),
+        (httpx.Response(200, json={"status": "completed"}), UNKNOWN_FORM),
+        (httpx.Response(200, json={"status": "completed", "output": "text"}), UNKNOWN_FORM),
+        (openai_refusal(400, message="No such model", code="model_not_found"), UNKNOWN_MODEL),
+        (openai_reply(answer_message({"type": "output_text"})), UNKNOWN_FORM),
+        (openai_reply(answer_message({"type": "output_text", "text": None})), UNKNOWN_FORM),
+        (openai_reply({"type": "message", "content": None}), UNKNOWN_FORM),
+        (openai_reply("message"), UNKNOWN_FORM),
+        (openai_reply(), "The model's answer was not valid JSON."),
+        (openai_reply(answer_message(output_text("no"))), "The model's answer was not valid JSON."),
+        (openai_reply(answer_message(output_text("[1, 2]"))), "The model's answer was not a JSON object."),
+    ],
+    ids=[
+        "401",
+        "unknown model",
+        "another 404",
+        "no quota",
+        "no balance",
+        "rate limit",
+        "rate limit without JSON",
+        "another status",
+        "a long error",
+        "an error that is not JSON",
+        "an error in another form",
+        "refusal",
+        "cut off",
+        "content filter",
+        "failed",
+        "reply is not JSON",
+        "reply is not an object",
+        "reply without output",
+        "output is not a list",
+        "unknown model with another status",
+        "a piece without text",
+        "text is null",
+        "content is null",
+        "an item that is not an object",
+        "nothing in the output",
+        "answer is not JSON",
+        "answer is not an object",
+    ],
+)
+def test_openai_says_what_went_wrong(reply, message):
+    assert str(openai_failure(lambda request: reply)) == message
+
+
+@pytest.mark.parametrize(
+    "problem, message",
+    [
+        (httpx.ConnectError("refused"), "Could not reach OpenAI. Is this computer online?"),
+        (httpx.ConnectTimeout("no route"), "Could not reach OpenAI. Is this computer online?"),
+        (httpx.ReadTimeout("slow"), "OpenAI did not answer in time."),
+        (httpx.WriteTimeout("slow"), "OpenAI did not answer in time."),
+        (httpx.RemoteProtocolError("cut off"), "The connection to OpenAI broke off."),
+        (httpx.ReadError("reset"), "The connection to OpenAI broke off."),
+    ],
+    ids=["no connection", "connecting too long", "no answer", "sending too long", "cut off", "reset"],
+)
+def test_openai_connection_problems_become_llm_errors(problem, message):
+    assert str(openai_failure(raising(problem))) == message
+
+
+def what_is_shown_of(failure: LLMError) -> str:
+    """The message and the traceback, as a log would have them."""
+    return "".join(traceback.format_exception(failure))
+
+
+@pytest.mark.parametrize(
+    "key",
+    ["sk-proj-secret\nsecond-line", "sk-proj-secret ", "\u201csk-proj-secret\u201d"],
+    ids=["line break", "space at the end", "curly quotes"],
+)
+def test_openai_key_that_can_not_be_sent_is_not_given_to_httpx(key):
+    """httpx would fail on it, and write it into its error and its debug log."""
+    sent_requests = []
+
+    failure = openai_failure(sent_requests.append, api_key=key)
+
+    assert str(failure) == KEY_REFUSED
+    assert sent_requests == []
+    assert "secret" not in what_is_shown_of(failure)
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        openai_refusal(400, message=f"Bad key: {OPENAI_KEY}"),
+        # Here the key would be cut in two, which would leave its first half.
+        openai_refusal(400, message="x" * 185 + OPENAI_KEY),
+        httpx.Response(500, text=f"Authorization: Bearer {OPENAI_KEY}"),
+        openai_refusal(401, message=f"Incorrect API key provided: {OPENAI_KEY}"),
+    ],
+    ids=["in the message", "where the message is cut", "in a reply that is not JSON", "with a 401"],
+)
+def test_openai_key_is_never_shown(reply):
+    failure = openai_failure(lambda request: reply)
+
+    assert "sk-proj" not in what_is_shown_of(failure)
+
+
+@pytest.mark.parametrize("schema", APP_SCHEMAS.values(), ids=APP_SCHEMAS.keys())
+def test_every_answer_form_of_the_app_is_strict_enough_for_openai(schema):
+    """OpenAI's strict form: an object at the root, and objects that list all they have and allow no more."""
+    assert schema["type"] == "object"
+    objects = [part for part in schema_parts(schema) if part.get("type") == "object"]
+    for part in objects:
+        assert part["required"] == list(part["properties"])
+        assert part["additionalProperties"] is False
+
+
 # --- The two roles and FakeProvider ---
 
 
@@ -447,8 +698,23 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
         (CLAUDE_FOR_BOTH, AnthropicProvider, AnthropicProvider),
         (CLAUDE_MAKES_CARDS, AnthropicProvider, OllamaProvider),
         (CLAUDE_CHECKS_ANSWERS, OllamaProvider, AnthropicProvider),
+        (OPENAI_FOR_BOTH, OpenAIProvider, OpenAIProvider),
+        (OPENAI_MAKES_CARDS, OpenAIProvider, OllamaProvider),
+        (OPENAI_CHECKS_ANSWERS, OllamaProvider, OpenAIProvider),
+        (CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS, AnthropicProvider, OpenAIProvider),
+        (OPENAI_MAKES_CARDS | CLAUDE_CHECKS_ANSWERS, OpenAIProvider, AnthropicProvider),
     ],
-    ids=["Ollama", "Claude", "Claude makes", "Claude checks"],
+    ids=[
+        "Ollama",
+        "Claude",
+        "Claude makes",
+        "Claude checks",
+        "OpenAI",
+        "OpenAI makes",
+        "OpenAI checks",
+        "Claude and OpenAI",
+        "OpenAI and Claude",
+    ],
 )
 def test_each_role_gets_its_own_provider(changes, card_maker_class, answer_checker_class):
     settings = llm_settings(**changes)
@@ -473,6 +739,15 @@ def test_two_claude_models_use_the_same_key():
 
     assert (card_maker.model, answer_checker.model) == ("claude-opus-5-6", "claude-haiku-5-5")
     assert card_maker.client.api_key == answer_checker.client.api_key == "secret-key"
+
+
+def test_claude_and_openai_get_their_own_keys_and_models():
+    settings = llm_settings(**CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS)
+
+    card_maker, answer_checker = get_card_maker(settings), get_answer_checker(settings)
+
+    assert (card_maker.api_key, card_maker.model) == ("secret-key", "claude-haiku-5-5")
+    assert (answer_checker.api_key, answer_checker.model) == ("openai-secret-key", "gpt-6-luna")
 
 
 @pytest.mark.parametrize("get_model", [get_card_maker, get_answer_checker])

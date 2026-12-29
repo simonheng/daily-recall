@@ -9,8 +9,8 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
 - **Questions come only from your notes.** Every card stores the quote it was made from. A card whose quote is not in the
   notes is thrown away. The quote you see has the words of your own notes.
 - **Nine types of questions**, from multiple choice and putting events in order to defending a view against an objection.
-- **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with the
-  Claude API if you prefer that. One model can also make the cards and another check your answers.
+- **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with
+  Claude or OpenAI if you prefer that. One model can also make the cards and another check your answers.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.
 - **Look back.** For every day: the questions you got, what you answered and how well you knew it.
 - **Light.** One container with one small database file.
@@ -38,7 +38,7 @@ You need Docker with Compose.
    ```
 
 2. In `.env`, choose the language model. [docs/SETUP-LLM.md](docs/SETUP-LLM.md#running-in-docker) explains how to connect
-   Ollama or Claude.
+   Ollama, Claude or OpenAI.
 3. In `.env`, also set your time zone, because a quiz day ends at 4 in the morning. Without it the time zone is UTC:
 
    ```
@@ -52,7 +52,8 @@ You need Docker with Compose.
    ```
 
 > **Who can use it?** There is no password. Everyone on your network can open port 8000, read and delete your notes, and
-> spend your credit if you use the Claude API. Use it on a home network only, and never forward the port in your router.
+> spend your credit if you use Claude or OpenAI. Use it on a home network only, and never forward the port in your
+> router.
 
 **Update:** run `git pull`, then `docker compose up -d --build` again.
 
@@ -94,7 +95,7 @@ and the app uses the models of that file. Your notes are in the folder `data`. T
 
 | Document | What is in it |
 |---|---|
-| [docs/SETUP-LLM.md](docs/SETUP-LLM.md) | Connecting Ollama or Claude |
+| [docs/SETUP-LLM.md](docs/SETUP-LLM.md) | Connecting Ollama, Claude or OpenAI |
 | [docs/QUESTION-TYPES.md](docs/QUESTION-TYPES.md) | The rules of each question type |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | How the code works, with a list of the files |
 

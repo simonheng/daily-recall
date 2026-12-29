@@ -20,6 +20,9 @@ from tests.llm_settings import (
     MOCK_CHECKS_ANSWERS,
     MOCK_FOR_BOTH,
     MOCK_MAKES_CARDS,
+    OPENAI_CHECKS_ANSWERS,
+    OPENAI_FOR_BOTH,
+    OPENAI_MAKES_CARDS,
     llm_settings,
     remove_llm_variables,
 )
@@ -90,7 +93,7 @@ def test_a_copy_of_the_example_settings_uses_ollama_on_the_same_computer(data_di
 
     gemma_here = ModelChoice("ollama", "gemma4:12b", "http://localhost:11434")
     assert settings.card_maker() == settings.answer_checker() == gemma_here
-    assert settings.anthropic_api_key == ""
+    assert settings.anthropic_api_key == settings.openai_api_key == ""
     assert settings.database_url == "sqlite:///data/daily_recall.db"
 
 
@@ -100,6 +103,7 @@ HOME = "http://ollama.test:11434"
 GEMMA_AT_HOME = ModelChoice("ollama", "gemma4:12b", HOME)
 QWEN_AT_HOME = ModelChoice("ollama", "qwen3.5:9b", HOME)
 HAIKU = ModelChoice("anthropic", "claude-haiku-5-5")
+LUNA = ModelChoice("openai", "gpt-6-luna")
 MOCK = ModelChoice("mock")
 
 
@@ -119,6 +123,10 @@ MOCK = ModelChoice("mock")
         ),
         (MOCK_MAKES_CARDS, MOCK, GEMMA_AT_HOME),
         (MOCK_CHECKS_ANSWERS, GEMMA_AT_HOME, MOCK),
+        (OPENAI_MAKES_CARDS, LUNA, GEMMA_AT_HOME),
+        (OPENAI_CHECKS_ANSWERS, GEMMA_AT_HOME, LUNA),
+        (OPENAI_FOR_BOTH, LUNA, LUNA),
+        (CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS, HAIKU, LUNA),
     ],
     ids=[
         "one model",
@@ -130,6 +138,10 @@ MOCK = ModelChoice("mock")
         "two Claudes",
         "mock makes",
         "mock checks",
+        "OpenAI makes",
+        "OpenAI checks",
+        "one OpenAI model",
+        "Claude makes and OpenAI checks",
     ],
 )
 def test_each_role_gets_its_own_provider_and_model(changes, card_maker, answer_checker):
@@ -142,7 +154,12 @@ def test_each_role_gets_its_own_provider_and_model(changes, card_maker, answer_c
 
 def test_the_mock_needs_no_model_address_or_key():
     settings = llm_settings(
-        **MOCK_FOR_BOTH, card_llm_model="", answer_llm_model="", ollama_url="", anthropic_api_key=""
+        **MOCK_FOR_BOTH,
+        card_llm_model="",
+        answer_llm_model="",
+        ollama_url="",
+        anthropic_api_key="",
+        openai_api_key="",
     )
 
     assert settings.card_maker() == settings.answer_checker() == MOCK
@@ -159,9 +176,9 @@ def test_two_mocks_with_other_model_names_are_one_model():
 NOTHING_FILLED_IN = "\n".join(
     [
         "Daily Recall can't start. These settings are missing or unknown:",
-        "- CARD_LLM_PROVIDER: fill in ollama, anthropic or mock",
+        "- CARD_LLM_PROVIDER: fill in ollama, anthropic, openai or mock",
         "- CARD_LLM_MODEL: fill in the name of the model that makes the cards",
-        "- ANSWER_LLM_PROVIDER: fill in ollama, anthropic or mock",
+        "- ANSWER_LLM_PROVIDER: fill in ollama, anthropic, openai or mock",
         "- ANSWER_LLM_MODEL: fill in the name of the model that checks your answers",
         "Fill them in where you keep the settings of the app, such as the file .env. "
         "The file .env.example explains each one.",
@@ -175,6 +192,7 @@ EVERY_SETTING_EMPTY = dict.fromkeys(
         "answer_llm_model",
         "ollama_url",
         "anthropic_api_key",
+        "openai_api_key",
     ],
     "",
 )
@@ -214,6 +232,8 @@ def test_an_empty_setting_is_the_same_as_a_missing_one():
         (MOCK_MAKES_CARDS | {"ollama_url": ""}, ["OLLAMA_URL"]),
         (CLAUDE_MAKES_CARDS | {"anthropic_api_key": ""}, ["ANTHROPIC_API_KEY"]),
         (CLAUDE_CHECKS_ANSWERS | {"anthropic_api_key": ""}, ["ANTHROPIC_API_KEY"]),
+        (OPENAI_MAKES_CARDS | {"openai_api_key": ""}, ["OPENAI_API_KEY"]),
+        (OPENAI_CHECKS_ANSWERS | {"openai_api_key": ""}, ["OPENAI_API_KEY"]),
         ({"card_llm_model": "", "ollama_url": ""}, ["CARD_LLM_MODEL", "OLLAMA_URL"]),
     ],
     ids=[
@@ -225,6 +245,8 @@ def test_an_empty_setting_is_the_same_as_a_missing_one():
         "address for the answers",
         "key for the cards",
         "key for the answers",
+        "OpenAI key for the cards",
+        "OpenAI key for the answers",
         "two things",
     ],
 )
@@ -232,19 +254,29 @@ def test_what_is_missing_is_named(changes, missing):
     assert named_settings(refusal_of(**changes)) == missing
 
 
-def test_a_missing_address_and_key_are_told_with_what_to_fill_in():
-    message = refusal_of(**CLAUDE_MAKES_CARDS, ollama_url="", anthropic_api_key="")
+def test_a_missing_address_and_keys_are_told_with_what_to_fill_in():
+    claude_and_openai = CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS
+    both_keys = refusal_of(**claude_and_openai, anthropic_api_key="", openai_api_key="")
+    address = refusal_of(ollama_url="")
 
-    assert message.splitlines()[1:-1] == [
-        "- OLLAMA_URL: fill in the address of Ollama, such as http://192.168.1.20:11434",
+    assert address.splitlines()[1:-1] == [
+        "- OLLAMA_URL: fill in the address of Ollama, such as http://192.168.1.20:11434"
+    ]
+    assert both_keys.splitlines()[1:-1] == [
         "- ANTHROPIC_API_KEY: fill in your API key for Claude",
+        "- OPENAI_API_KEY: fill in your API key for OpenAI",
     ]
 
 
 @pytest.mark.parametrize(
     "changes",
-    [{"anthropic_api_key": ""}, CLAUDE_FOR_BOTH | {"ollama_url": ""}],
-    ids=["no key without Claude", "no address without Ollama"],
+    [
+        {"anthropic_api_key": ""},
+        {"openai_api_key": ""},
+        CLAUDE_FOR_BOTH | {"ollama_url": "", "openai_api_key": ""},
+        OPENAI_FOR_BOTH | {"ollama_url": "", "anthropic_api_key": ""},
+    ],
+    ids=["no key without Claude", "no key without OpenAI", "only Claude", "only OpenAI"],
 )
 def test_an_address_or_key_that_no_role_uses_may_be_missing(changes):
     assert not llm_settings(**changes).uses_two_models()
@@ -256,7 +288,7 @@ def test_an_unknown_provider_is_told_without_showing_any_value(role):
 
     message = refusal_of(**changes, anthropic_api_key="sk-secret-key")
 
-    line = f"- {role.upper()}_LLM_PROVIDER: fill in ollama, anthropic or mock"
+    line = f"- {role.upper()}_LLM_PROVIDER: fill in ollama, anthropic, openai or mock"
     assert message.splitlines()[1:-1] == [line]
     assert "claude" not in message
     assert "sk-secret-key" not in message

@@ -20,6 +20,9 @@ from quiz.web.helpers import app_settings, open_db, templates
 
 router = APIRouter()
 
+# The providers that get what is sent to them out of the home.
+COMPANIES = {"anthropic": "Anthropic", "openai": "OpenAI"}
+
 
 @router.get("/settings")
 def settings_page(request: Request, saved: bool = False) -> Response:
@@ -67,7 +70,7 @@ def render_settings_page(
         "chosen_kinds": chosen_kinds,
         "chosen_color_scheme": chosen_color_scheme,
         "llm_lines": describe_llm(app_settings(request)),
-        "anthropic_note": what_anthropic_gets(app_settings(request)),
+        "privacy_note": what_leaves_the_home(app_settings(request)),
         "is_saved": is_saved,
         "error": error,
     }
@@ -86,23 +89,25 @@ def describe_llm(settings: Settings) -> list[str]:
     return [f"{settings.answer_checker().description()}."]
 
 
-def what_anthropic_gets(settings: Settings) -> str:
-    """What leaves the home for Anthropic, or "" when Claude has neither role."""
-    makes_cards = settings.card_maker().provider == "anthropic"
-    checks_answers = settings.answer_checker().provider == "anthropic"
+def what_leaves_the_home(settings: Settings) -> str:
+    """What is sent to a company outside, or "" when no company has a role."""
+    cards_company = COMPANIES.get(settings.card_maker().provider)
+    answers_company = COMPANIES.get(settings.answer_checker().provider)
     # Comparisons send pieces of other topics to the card maker, so the notes are never just the new ones.
     all_topics = "This can include notes of all your topics."
-    if makes_cards and checks_answers:
-        return f"Your notes and the answers you type are sent to Anthropic. {all_topics}"
-    if makes_cards:
-        return (
-            f"Your notes are sent to Anthropic to make the cards. {all_topics} "
-            "The answers you type stay at home."
-        )
-    if checks_answers:
-        # A debate is about the whole section the card was made from, not only about its quote.
-        return (
-            "The answers you type are sent to Anthropic, each with its card and the piece of your notes it "
-            "was made from, up to about a page. The rest of your notes stays at home."
-        )
+    if cards_company and cards_company == answers_company:
+        return f"Your notes and the answers you type are sent to {cards_company}. {all_topics}"
+
+    notes_sent = f"Your notes are sent to {cards_company} to make the cards. {all_topics}"
+    # A debate is about the whole section the card was made from, not only about its quote.
+    answers_sent = (
+        f"The answers you type are sent to {answers_company}, each with its card and the piece of your notes "
+        "it was made from, up to about a page."
+    )
+    if cards_company and answers_company:
+        return f"{notes_sent} {answers_sent}"
+    if cards_company:
+        return f"{notes_sent} The answers you type stay at home."
+    if answers_company:
+        return f"{answers_sent} The rest of your notes stays at home."
     return ""

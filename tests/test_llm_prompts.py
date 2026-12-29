@@ -112,7 +112,8 @@ def assert_fits_schema(value: object, schema: dict) -> None:
     """Also makes sure that the schemas only use the few simple constructs of quiz/llm/schemas.py."""
     match schema["type"]:
         case "object":
-            assert set(schema) == {"type", "properties", "required"}
+            assert set(schema) == {"type", "properties", "required", "additionalProperties"}
+            assert schema["additionalProperties"] is False
             assert set(value) == set(schema["properties"]) == set(schema["required"])
             for name, property_schema in schema["properties"].items():
                 assert_fits_schema(value[name], property_schema)

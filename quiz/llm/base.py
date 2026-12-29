@@ -38,7 +38,7 @@ def get_answer_checker(settings: Settings) -> LLMProvider:
 
 
 def _make_provider(choice: ModelChoice, settings: Settings) -> LLMProvider:
-    # Imported here so that using one provider never requires the other's setup.
+    # Imported here so that using one provider never requires another's setup.
     if choice.provider == "mock":
         from quiz.llm.mock import MockProvider
 
@@ -48,6 +48,11 @@ def _make_provider(choice: ModelChoice, settings: Settings) -> LLMProvider:
         from quiz.llm.anthropic import AnthropicProvider
 
         return AnthropicProvider(api_key=settings.anthropic_api_key, model=choice.name)
+
+    if choice.provider == "openai":
+        from quiz.llm.openai import OpenAIProvider
+
+        return OpenAIProvider(api_key=settings.openai_api_key, model=choice.name)
 
     from quiz.llm.ollama import OllamaProvider
 

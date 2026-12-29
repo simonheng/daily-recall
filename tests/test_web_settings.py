@@ -7,14 +7,18 @@ from quiz.models import Preferences
 from quiz.preferences import COLOR_SCHEMES
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
-from quiz.web.routes.settings_page import describe_llm, what_anthropic_gets
+from quiz.web.routes.settings_page import describe_llm, what_leaves_the_home
 from tests.factories import make_example_card
 from tests.llm_settings import (
     CLAUDE_CHECKS_ANSWERS,
     CLAUDE_FOR_BOTH,
     CLAUDE_MAKES_CARDS,
+    MOCK_CHECKS_ANSWERS,
     MOCK_FOR_BOTH,
     MOCK_MAKES_CARDS,
+    OPENAI_CHECKS_ANSWERS,
+    OPENAI_FOR_BOTH,
+    OPENAI_MAKES_CARDS,
     llm_settings,
 )
 from tests.quiz_page import start_quiz
@@ -197,74 +201,115 @@ def test_an_unknown_colour_scheme_in_the_database_shows_violet(client, web_db):
 OLLAMA_LINE = "Ollama at http://ollama.test:11434, with the model gemma4:12b."
 CLAUDE_LINE = "Claude, with the model claude-haiku-5-5."
 MOCK_LINE = "No LLM, only simple rules to try out the app."
-NOTES_AND_ANSWERS = (
-    "Your notes and the answers you type are sent to Anthropic. This can include notes of all your topics."
+OPENAI_LINE = "OpenAI, with the model gpt-6-luna."
+
+ALL_TOPICS = "This can include notes of all your topics."
+NOTES_AND_ANSWERS = "Your notes and the answers you type are sent to {company}. " + ALL_TOPICS
+NOTES_SENT = "Your notes are sent to {company} to make the cards. " + ALL_TOPICS
+ANSWERS_SENT = (
+    "The answers you type are sent to {company}, each with its card and the piece of your notes it was made "
+    "from, up to about a page."
 )
-ONLY_NOTES = (
-    "Your notes are sent to Anthropic to make the cards. This can include notes of all your topics. "
-    "The answers you type stay at home."
-)
-ONLY_ANSWERS = (
-    "The answers you type are sent to Anthropic, each with its card and the piece of your notes it was made "
-    "from, up to about a page. The rest of your notes stays at home."
-)
+ONLY_NOTES = NOTES_SENT + " The answers you type stay at home."
+ONLY_ANSWERS = ANSWERS_SENT + " The rest of your notes stays at home."
 
 
 @pytest.mark.parametrize(
-    ("changes", "lines", "sent_to_anthropic"),
+    ("changes", "lines"),
     [
-        ({}, [OLLAMA_LINE], ""),
-        (CLAUDE_FOR_BOTH, [CLAUDE_LINE], NOTES_AND_ANSWERS),
-        (
-            MOCK_FOR_BOTH,
-            ["None. This is the demo: it makes simple questions and grades by counting words."],
-            "",
-        ),
-        (
-            CLAUDE_MAKES_CARDS,
-            [f"Makes the cards: {CLAUDE_LINE}", f"Checks your answers: {OLLAMA_LINE}"],
-            ONLY_NOTES,
-        ),
-        (
-            CLAUDE_CHECKS_ANSWERS,
-            [f"Makes the cards: {OLLAMA_LINE}", f"Checks your answers: {CLAUDE_LINE}"],
-            ONLY_ANSWERS,
-        ),
+        ({}, [OLLAMA_LINE]),
+        (CLAUDE_FOR_BOTH, [CLAUDE_LINE]),
+        (OPENAI_FOR_BOTH, [OPENAI_LINE]),
+        (MOCK_FOR_BOTH, ["None. This is the demo: it makes simple questions and grades by counting words."]),
+        (CLAUDE_MAKES_CARDS, [f"Makes the cards: {CLAUDE_LINE}", f"Checks your answers: {OLLAMA_LINE}"]),
+        (CLAUDE_CHECKS_ANSWERS, [f"Makes the cards: {OLLAMA_LINE}", f"Checks your answers: {CLAUDE_LINE}"]),
+        (OPENAI_CHECKS_ANSWERS, [f"Makes the cards: {OLLAMA_LINE}", f"Checks your answers: {OPENAI_LINE}"]),
         (
             CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"},
             [
                 "Makes the cards: Claude, with the model claude-opus-5-6.",
                 f"Checks your answers: {CLAUDE_LINE}",
             ],
-            NOTES_AND_ANSWERS,
+        ),
+        (MOCK_MAKES_CARDS, [f"Makes the cards: {MOCK_LINE}", f"Checks your answers: {OLLAMA_LINE}"]),
+    ],
+    ids=[
+        "Ollama",
+        "Claude",
+        "OpenAI",
+        "mock",
+        "Claude makes",
+        "Claude checks",
+        "OpenAI checks",
+        "two Claudes",
+        "mock makes",
+    ],
+)
+def test_the_models_are_described(changes, lines):
+    assert describe_llm(llm_settings(**changes)) == lines
+
+
+ANTHROPIC_TEXTS = {"company": "Anthropic"}
+OPENAI_TEXTS = {"company": "OpenAI"}
+
+
+@pytest.mark.parametrize(
+    ("changes", "text"),
+    [
+        # One company has both roles.
+        (CLAUDE_FOR_BOTH, NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS)),
+        (OPENAI_FOR_BOTH, NOTES_AND_ANSWERS.format(**OPENAI_TEXTS)),
+        (
+            CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"},
+            NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS),
+        ),
+        # Only the cards are made outside.
+        (CLAUDE_MAKES_CARDS, ONLY_NOTES.format(**ANTHROPIC_TEXTS)),
+        (OPENAI_MAKES_CARDS, ONLY_NOTES.format(**OPENAI_TEXTS)),
+        (CLAUDE_MAKES_CARDS | MOCK_CHECKS_ANSWERS, ONLY_NOTES.format(**ANTHROPIC_TEXTS)),
+        (OPENAI_MAKES_CARDS | MOCK_CHECKS_ANSWERS, ONLY_NOTES.format(**OPENAI_TEXTS)),
+        # Only the answers are checked outside.
+        (CLAUDE_CHECKS_ANSWERS, ONLY_ANSWERS.format(**ANTHROPIC_TEXTS)),
+        (OPENAI_CHECKS_ANSWERS, ONLY_ANSWERS.format(**OPENAI_TEXTS)),
+        (MOCK_MAKES_CARDS | CLAUDE_CHECKS_ANSWERS, ONLY_ANSWERS.format(**ANTHROPIC_TEXTS)),
+        (MOCK_MAKES_CARDS | OPENAI_CHECKS_ANSWERS, ONLY_ANSWERS.format(**OPENAI_TEXTS)),
+        # Each company has one role.
+        (
+            CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS,
+            f"{NOTES_SENT.format(**ANTHROPIC_TEXTS)} {ANSWERS_SENT.format(**OPENAI_TEXTS)}",
         ),
         (
-            MOCK_MAKES_CARDS,
-            [f"Makes the cards: {MOCK_LINE}", f"Checks your answers: {OLLAMA_LINE}"],
-            "",
+            OPENAI_MAKES_CARDS | CLAUDE_CHECKS_ANSWERS,
+            f"{NOTES_SENT.format(**OPENAI_TEXTS)} {ANSWERS_SENT.format(**ANTHROPIC_TEXTS)}",
         ),
+        # Everything stays at home.
+        ({}, ""),
+        (MOCK_FOR_BOTH, ""),
+        (MOCK_MAKES_CARDS, ""),
+        (MOCK_CHECKS_ANSWERS, ""),
     ],
-    ids=["Ollama", "Claude", "mock", "Claude makes", "Claude checks", "two Claudes", "mock makes"],
 )
-def test_the_models_are_described(changes, lines, sent_to_anthropic):
-    settings = llm_settings(**changes)
-
-    assert describe_llm(settings) == lines
-    assert what_anthropic_gets(settings) == sent_to_anthropic
+def test_the_page_says_what_leaves_the_home(changes, text):
+    assert what_leaves_the_home(llm_settings(**changes)) == text
 
 
-def test_the_page_shows_both_models_and_what_is_sent_but_not_the_key(tmp_path):
+def test_the_page_shows_both_models_and_what_is_sent_but_no_key(tmp_path):
     from quiz.web.app import create_app
 
     database_url = f"sqlite:///{tmp_path / 'two.db'}"
-    settings = llm_settings(database_url=database_url, **CLAUDE_MAKES_CARDS)
+    changes = OPENAI_MAKES_CARDS | CLAUDE_CHECKS_ANSWERS
+    settings = llm_settings(database_url=database_url, **changes)
 
     page = TestClient(create_app(settings=settings)).get("/settings").text
 
-    for text in [f"Makes the cards: {CLAUDE_LINE}", f"Checks your answers: {OLLAMA_LINE}", ONLY_NOTES]:
+    sent = f"{NOTES_SENT.format(**OPENAI_TEXTS)} {ANSWERS_SENT.format(**ANTHROPIC_TEXTS)}"
+    for text in [f"Makes the cards: {OPENAI_LINE}", f"Checks your answers: {CLAUDE_LINE}", sent]:
         assert f"<p>{text}</p>" in page
     assert "secret-key" not in page
 
 
-def test_the_page_says_nothing_about_anthropic_without_claude(client):
-    assert "Anthropic" not in client.get("/settings").text
+def test_the_page_names_no_company_when_nothing_is_sent_out(client):
+    page = client.get("/settings").text
+
+    assert "Anthropic" not in page
+    assert "OpenAI" not in page

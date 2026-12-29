@@ -3,8 +3,8 @@
 Usage: uv run python scripts/check_llm.py
 
 It checks that each model can be reached, that Ollama has it, and that it can do its work on a small built-in
-example: the answer checker grades an answer, and a card maker of its own makes a card. With Claude, the
-example is sent to Anthropic. The API key is never printed.
+example: the answer checker grades an answer, and a card maker of its own makes a card. With Claude or
+OpenAI, the example is sent to Anthropic or to OpenAI. No API key is ever printed.
 """
 
 import sys

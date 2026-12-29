@@ -13,8 +13,13 @@ def one_of(options: list[str]) -> dict:
 
 
 def object_with(**properties: dict) -> dict:
-    """An object in which every given property is required."""
-    return {"type": "object", "properties": properties, "required": list(properties)}
+    """An object with exactly the given properties, all required. OpenAI accepts no other kind."""
+    return {
+        "type": "object",
+        "properties": properties,
+        "required": list(properties),
+        "additionalProperties": False,
+    }
 
 
 def list_of(item_schema: dict, max_items: int) -> dict:

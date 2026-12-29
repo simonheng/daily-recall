@@ -9,7 +9,7 @@ from typing import Self
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-PROVIDERS = ("ollama", "anthropic", "mock")
+PROVIDERS = ("ollama", "anthropic", "openai", "mock")
 
 
 class SettingsError(Exception):
@@ -39,6 +39,8 @@ class ModelChoice:
             return f"Ollama at {self.ollama_url}, with the model {self.name}"
         if self.provider == "anthropic":
             return f"Claude, with the model {self.name}"
+        if self.provider == "openai":
+            return f"OpenAI, with the model {self.name}"
         return "No LLM, only simple rules to try out the app"
 
 
@@ -55,6 +57,7 @@ class Settings(BaseSettings):
     answer_llm_model: str = ""
     ollama_url: str = ""
     anthropic_api_key: str = ""
+    openai_api_key: str = ""
 
     @model_validator(mode="after")
     def refuse_incomplete_settings(self) -> Self:
@@ -100,7 +103,7 @@ class Settings(BaseSettings):
         lines = []
         for role, provider, model, job in roles:
             if provider not in PROVIDERS:
-                lines.append(f"{role}_LLM_PROVIDER: fill in ollama, anthropic or mock")
+                lines.append(f"{role}_LLM_PROVIDER: fill in ollama, anthropic, openai or mock")
             if provider != "mock" and not model:
                 lines.append(f"{role}_LLM_MODEL: fill in the name of the model that {job}")
 
@@ -109,6 +112,8 @@ class Settings(BaseSettings):
             lines.append("OLLAMA_URL: fill in the address of Ollama, such as http://192.168.1.20:11434")
         if "anthropic" in providers_in_use and not self.anthropic_api_key:
             lines.append("ANTHROPIC_API_KEY: fill in your API key for Claude")
+        if "openai" in providers_in_use and not self.openai_api_key:
+            lines.append("OPENAI_API_KEY: fill in your API key for OpenAI")
         return lines
 
 

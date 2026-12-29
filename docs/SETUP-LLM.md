@@ -1,14 +1,16 @@
 # Connecting an LLM
 
-Daily Recall needs an LLM (a language model) to make cards from your notes and to grade what you type. There are two
+Daily Recall needs an LLM (a language model) to make cards from your notes and to grade what you type. There are three
 kinds to choose from:
 
 1. **Ollama** (recommended): free, and your notes stay at home. It can run on the computer that runs Daily Recall, or on
    another one in your home network.
 2. **The Claude API**: nothing to install, but it needs an API key and sends your notes to Anthropic.
+3. **The OpenAI API**: the same as Claude, with OpenAI. It has not been tried with the real OpenAI yet, see
+   [part 3](#3-the-openai-api).
 
 One model can do both jobs. You can also let one make the cards and another check your answers, see
-[part 3](#3-one-model-or-two).
+[part 4](#4-one-model-or-two).
 
 You choose in the file `.env` in the project folder. If you don't have that file yet, copy `.env.example` and name the
 copy `.env`. After every change in `.env`, stop the app and start it again.
@@ -24,16 +26,18 @@ A model has two jobs:
 - the **answer checker** judges what you type in a quiz.
 
 For each job, `.env` says which kind of model does it, called the provider, and which model. The providers are `ollama`,
-`anthropic` (that is Claude) and `mock` (no model at all, see [Just trying out the app](#just-trying-out-the-app)).
+`anthropic` (that is Claude), `openai` and `mock` (no model at all, see
+[Just trying out the app](#just-trying-out-the-app)).
 
 | Setting | What to fill in | Needed |
 |---|---|---|
-| `CARD_LLM_PROVIDER` | `ollama`, `anthropic` or `mock` | always |
+| `CARD_LLM_PROVIDER` | `ollama`, `anthropic`, `openai` or `mock` | always |
 | `CARD_LLM_MODEL` | the name of the model that makes the cards | unless its provider is `mock` |
-| `ANSWER_LLM_PROVIDER` | `ollama`, `anthropic` or `mock` | always |
+| `ANSWER_LLM_PROVIDER` | `ollama`, `anthropic`, `openai` or `mock` | always |
 | `ANSWER_LLM_MODEL` | the name of the model that checks your answers | unless its provider is `mock` |
 | `OLLAMA_URL` | the address of Ollama | when a job uses `ollama` |
 | `ANTHROPIC_API_KEY` | your key for Claude | when a job uses `anthropic` |
+| `OPENAI_API_KEY` | your key for OpenAI | when a job uses `openai` |
 
 Nothing is filled in by itself, and neither job takes a setting from the other. When something is missing, the app does
 not start, and it says which settings to fill in.
@@ -177,7 +181,7 @@ Ollama does not have to accept connections from the network.
 4. On your phone, open `http://192.168.1.20:8000`, with the address of that computer.
 
 > **Who can use it?** Daily Recall has no password, so everyone who can reach it can read and delete your topics and notes,
-> and spend your credit if you use the Claude API. Use it only on your home network, or through a private network you
+> and spend your credit if you use Claude or OpenAI. Use it only on your home network, or through a private network you
 > trust, such as a VPN, and never forward port 8000 in your router.
 
 Your topics, cards and streak are in the folder `data`. To take them along, stop the app before you copy that folder, and
@@ -216,7 +220,36 @@ see Anthropic's website for the prices.
 `claude-haiku-5-5` is the cheap choice. For cards from a stronger Claude model, put its name in `CARD_LLM_MODEL`. Your
 answers are then still checked by the model in `ANSWER_LLM_MODEL`.
 
-## 3. One model or two
+## 3. The OpenAI API
+
+> **This has only been tested with made-up answers, not with the real OpenAI.** Run `scripts/check_llm.py` first, as in
+> step 3, before you add your notes.
+
+With OpenAI, your notes, the cards made from them and the answers you type are sent to OpenAI. Using the API costs
+money, separately from a ChatGPT subscription; see [OpenAI's prices](https://developers.openai.com/api/docs/pricing). By
+default OpenAI does not train on what is sent to its API, and may keep it for up to 30 days to look for abuse. The app
+also asks OpenAI not to save what the model writes. The details are on
+[OpenAI's page about your data](https://developers.openai.com/api/docs/guides/your-data).
+
+1. Create an API key on the [API keys page](https://platform.openai.com/api-keys) of the OpenAI platform.
+2. Put this in `.env`, with your own key:
+
+   ```
+   CARD_LLM_PROVIDER=openai
+   CARD_LLM_MODEL=gpt-6-luna
+   ANSWER_LLM_PROVIDER=openai
+   ANSWER_LLM_MODEL=gpt-6-luna
+   OPENAI_API_KEY=your-key
+   ```
+
+   Keep the key only in `.env`. Git ignores that file. Never put the key in `.env.example`.
+3. Check that it works: `uv run python scripts/check_llm.py`. This sends one small built-in example to OpenAI and never
+   shows your key.
+
+`gpt-6-luna` is the cheap choice. `gpt-6.2-sol` is stronger, for example to make the cards: put its name in
+`CARD_LLM_MODEL`.
+
+## 4. One model or two
 
 The app asks a model for two jobs:
 
@@ -224,23 +257,23 @@ The app asks a model for two jobs:
 - The **answer checker** judges what you type in a quiz. It works every day.
 
 So you can let a strong model make your cards, and a free one at home check your answers. With the same provider and
-model for both, that is one model. Both jobs use the same Ollama and the same Claude key.
+model for both, that is one model. Both jobs use the same Ollama, and the same key for Claude or for OpenAI.
 
-What leaves your home:
+What leaves your home, where "a company" is Anthropic (Claude) or OpenAI:
 
 - With Ollama for both jobs, nothing.
-- With Claude as card maker, your notes are sent to Anthropic. The app also makes questions that compare two topics. So
-  new notes on one topic can send pieces of your other topics to Anthropic too, also of topics you added when everything
-  stayed at home. When Ollama checks your answers, what you type stays at home.
-- With Claude as answer checker, the answers you type are sent to Anthropic, each with its card and the piece of your
-  notes it was made from.
+- With a company's model as card maker, your notes are sent to that company. The app also makes questions that compare
+  two topics. So new notes on one topic can send pieces of your other topics too, also of topics you added when
+  everything stayed at home. When Ollama checks your answers, what you type stays at home.
+- With a company's model as answer checker, the answers you type are sent to that company, each with its card and the
+  piece of your notes it was made from.
 
 Good to know:
 
-- An API key alone sends nothing to Anthropic. Only a provider that is `anthropic` does.
+- An API key alone sends nothing. Only a provider that is `anthropic` or `openai` does.
 - When you change a provider, change its model too. The app does not check at the start that they fit. With `anthropic`
-  and a model of Ollama it starts, and your notes or answers are sent to Anthropic before Claude says that it does not
-  know the model.
+  or `openai` and a model of Ollama it starts, and your notes or answers are sent to the company before it says that it
+  does not know the model.
 - A wrong key, a wrong model name or an Ollama that is off does not stop the app from starting. It shows when the model
   is used.
 - When one model does not work, the app does not use the other one instead. It shows what is wrong.
