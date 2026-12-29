@@ -61,6 +61,7 @@ def test_saves_valid_cards_and_reports_dropped_ones(session_factory, source_id):
         cards = db.scalars(select(Card)).all()
         assert [card.kind for card in cards] == ["free_text", "multiple_choice"]
         assert all(card.fsrs_state and card.due and card.review_count == 0 for card in cards)
+        assert not any(card.set_aside for card in cards)
         assert cards[1].choices == ["Things themselves", "Other people", "The gods", "Fortune"]
         assert db.get(NoteSource, source_id).status == SourceStatus.DONE
 

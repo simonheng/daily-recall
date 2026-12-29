@@ -115,3 +115,13 @@ GOOD_ANSWER = {"not_asked": "nothing", "answers": True, "good": True}
 def special_card(kind: str) -> dict:
     """A valid raw card that the test may change."""
     return copy.deepcopy(SPECIAL_CARDS[kind]) | {"kind": kind}
+
+
+def importance_answer(*ratings: str) -> dict:
+    """What the LLM answers when it rates a section's normal cards, one rating per card: "1" is a detail."""
+    return {
+        "cards": [
+            {"number": str(number), "reason": "A reason.", "rating": rating}
+            for number, rating in enumerate(ratings, start=1)
+        ]
+    }

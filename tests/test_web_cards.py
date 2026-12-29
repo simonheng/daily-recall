@@ -4,6 +4,7 @@ from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
 from tests.factories import make_card, make_example_card, make_source, make_topic
+from tests.progress_page import visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
 CHOICES = ["Our judgements", "Other people", "Bad luck", "The gods"]
@@ -126,6 +127,85 @@ def test_remove_suspends_the_card_and_drops_the_row(client, web_db):
 
 def test_unknown_card_is_404(client):
     assert client.get("/cards/999/edit").status_code == 404
+
+
+# --- Putting a left-out card back ------------------------------------------------------------------
+
+
+def add_left_out_cards(web_db, count: int) -> list[Card]:
+    source = make_source(web_db, make_topic(web_db))
+    cards = [make_card(web_db, source, question=f"Detail {number}?") for number in range(1, count + 1)]
+    for card in cards:
+        card.set_aside = True
+    web_db.commit()
+    return cards
+
+
+def put_back(client, card: Card):
+    return client.post(f"/cards/{card.id}/put-back", headers={"HX-Request": "true"})
+
+
+def test_the_button_takes_the_place_of_its_row(client, web_db):
+    (card,) = add_left_out_cards(web_db, 1)
+
+    page = client.get(f"/topics/{card.topic_id}").text
+
+    button = (
+        f'<button class="button button-small" hx-post="/cards/{card.id}/put-back"\n'
+        '            hx-target="closest .card-row" hx-swap="outerHTML">Put back</button>'
+    )
+    assert button in page
+    assert f'id="card-{card.id}"' not in page
+
+
+def test_putting_a_card_back_brings_the_lists_and_the_new_numbers(client, web_db):
+    first, second = add_left_out_cards(web_db, 2)
+    page = client.get(f"/topics/{first.topic_id}").text
+    assert "0 cards · 2 left out" in visible_text(page)
+
+    response = put_back(client, first)
+
+    assert reload(web_db, first.id).set_aside is False
+    assert reload(web_db, second.id).set_aside is True
+    assert '<section class="panel" id="cards" hx-swap-oob="true">' in response.text
+    assert "Cards (1)" in response.text
+    assert f'id="card-{first.id}"' in response.text
+    assert '<span id="left-out-title" hx-swap-oob="true">Left out (1)</span>' in response.text
+    assert 'id="left-out-title"' in page
+    assert '<div id="notes" hx-swap-oob="true">' in response.text
+    assert 'id="notes"' in page
+    assert "1 card · 1 left out" in visible_text(response.text)
+    # Nothing is left for the row that was tapped, and the panel stays as it is.
+    assert "Detail 2?" not in response.text
+    assert "Put back" not in response.text
+    assert "<details" not in response.text
+    assert 'id="left-out"' not in response.text
+    # What is typed in the form to add notes stays too.
+    assert 'name="pasted_text"' not in response.text
+
+
+def test_putting_a_card_back_twice_changes_nothing(client, web_db):
+    (card,) = add_left_out_cards(web_db, 1)
+    first_answer = put_back(client, card)
+
+    second_answer = put_back(client, card)
+
+    assert second_answer.text == first_answer.text
+    assert "Left out (0)" in second_answer.text
+    assert reload(web_db, card.id).set_aside is False
+
+
+def test_putting_back_an_unknown_card_is_404(client):
+    assert client.post("/cards/999/put-back").status_code == 404
+
+
+def test_a_card_that_was_put_back_is_in_the_quiz(client, web_db):
+    (card,) = add_left_out_cards(web_db, 1)
+    assert "Start today's quiz" not in visible_text(client.get("/").text)
+
+    put_back(client, card)
+
+    assert "Detail 1?" in start_quiz(client).text
 
 
 # --- Cards with content ---------------------------------------------------------------------------

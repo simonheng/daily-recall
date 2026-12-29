@@ -19,6 +19,12 @@ twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
   say who the notes are about. A card about it is dropped, because its quote is not in the section.
 - once for one card of a special type, such as sort into groups. The special types take turns.
 
+Not every good card is worth a place in the quiz. When the normal cards of a section are saved, the model is asked, in
+one more request, to rate each of them from 1 to 3 ([importance.py](../quiz/llm/importance.py)). The ones about a small
+detail are set aside: they are in no quiz, and the topic page lists them under "Left out", where you can put them back.
+In making cards, this is the only time the model may use what it knows besides your notes, and it only chooses: no
+question, answer or quote changes. When the request fails, all cards stay.
+
 With this many cards, making them takes a while: on a small home computer about 1.5 minutes per section for the
 normal cards (with 2 to 4 cards it was about 45 seconds), not counting the checks below.
 
@@ -185,11 +191,11 @@ the [mock](../quiz/llm/mock.py) for the demo all have it. The code that asks som
 answers.
 
 There are two roles. The **card maker** is asked for everything while cards are being made: the cards, their checks,
-shorter answers and comparisons. The **answer checker** is asked for everything in a quiz: the grade, a guess, the
-objection and the verdict of a debate. `.env` says for each role which provider and model it has
-([config.py](../quiz/config.py)), and usually both are the same. The app and the scripts do not start until all that the
-two roles need is filled in: one message names what is missing. When one model fails, the app does not try the other:
-that could send notes to Anthropic or OpenAI unasked.
+shorter answers, which cards are small details, and comparisons. The **answer checker** is asked for everything in a
+quiz: the grade, a guess, the objection and the verdict of a debate. `.env` says for each role which provider and model
+it has ([config.py](../quiz/config.py)), and usually both are the same. The app and the scripts do not start until all
+that the two roles need is filled in: one message names what is missing. When one model fails, the app does not try the
+other: that could send notes to Anthropic or OpenAI unasked.
 
 Ollama, Claude and OpenAI are all given the form of the answer to keep to. Claude does not know every part of such a
 form, such as the most items a list may have. The package `anthropic` turns that part into words, and a puzzle with too
@@ -260,7 +266,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards, saves reviews, counts the streak |
 | [history.py](../quiz/history.py) | The answers of every quiz day, to look back at |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
-| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and removing cards |
+| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards, and setting cards aside and putting them back |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
 | [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
@@ -314,6 +320,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [answer_prompts.py](../quiz/llm/answer_prompts.py) | The prompt that grades what you typed. Checking a guess, the debate and the check of a new free-text card are with their type |
 | [schemas.py](../quiz/llm/schemas.py) | Small helpers to describe the form of the model's answers |
 | [card_requests.py](../quiz/llm/card_requests.py) | Asks the model for cards |
+| [importance.py](../quiz/llm/importance.py) | Asks the model which normal cards are about small details |
 | [puzzle_checks.py](../quiz/llm/puzzle_checks.py) | Asks the model whether a new order, match or sort puzzle, or a view to defend, is good. What it asks about each is with its type |
 | [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
 

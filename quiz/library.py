@@ -7,15 +7,18 @@ Like quiz.sessions, these functions add and change rows but do not commit; the c
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
-from quiz.models import Card, NoteSource, SourceStatus, Topic
+from quiz.models import ACTIVE_CARDS, Card, NoteSource, SourceStatus, Topic
 
 PASTED_NOTES_NAME = "Pasted notes"
 
 # Notes with one of these statuses still have cards coming.
 UNFINISHED_STATUSES = (SourceStatus.PENDING, SourceStatus.GENERATING)
+
+# Set aside as a small detail, and not removed by the user since.
+LEFT_OUT_CARDS = (Card.set_aside.is_(True), Card.suspended.is_(False))
 
 
 @dataclass
@@ -34,24 +37,36 @@ class NotesInProgress:
     sections_done: int
     sections_total: int
     card_count: int
+    left_out_count: int
 
 
 def list_topics(db: Session) -> list[TopicOverview]:
-    """All topics, newest first, each with its number of active (not removed) cards."""
+    """All topics, newest first, each with its number of active cards: not removed and not set aside."""
     topics = db.scalars(select(Topic).order_by(Topic.created_at.desc(), Topic.id.desc()))
     return [TopicOverview(topic=topic, card_count=count_active_cards(db, topic.id)) for topic in topics]
 
 
 def count_active_cards(db: Session, topic_id: int) -> int:
-    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.suspended.is_(False))
+    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, *ACTIVE_CARDS)
     return db.scalar(query) or 0
 
 
 def active_card_counts_by_source(db: Session, topic_id: int) -> dict[int, int]:
     """For each note source of the topic: how many active cards it has. Sources without cards are absent."""
+    return _card_counts_by_source(db, topic_id, ACTIVE_CARDS)
+
+
+def left_out_counts_by_source(db: Session, topic_id: int) -> dict[int, int]:
+    """Like active_card_counts_by_source, for the cards that were set aside."""
+    return _card_counts_by_source(db, topic_id, LEFT_OUT_CARDS)
+
+
+def _card_counts_by_source(
+    db: Session, topic_id: int, conditions: tuple[ColumnElement[bool], ...]
+) -> dict[int, int]:
     query = (
         select(Card.source_id, func.count(Card.id))
-        .where(Card.topic_id == topic_id, Card.suspended.is_(False))
+        .where(Card.topic_id == topic_id, *conditions)
         .group_by(Card.source_id)
     )
     return {source_id: card_count for source_id, card_count in db.execute(query)}
@@ -65,6 +80,7 @@ def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
     """
     unfinished = [source for source in topic.sources if source.status in UNFINISHED_STATUSES]
     card_counts = active_card_counts_by_source(db, topic.id)
+    left_out_counts = left_out_counts_by_source(db, topic.id)
     return [
         NotesInProgress(
             source_id=source.id,
@@ -73,6 +89,7 @@ def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
             sections_done=source.sections_done,
             sections_total=source.sections_total,
             card_count=card_counts.get(source.id, 0),
+            left_out_count=left_out_counts.get(source.id, 0),
         )
         for source in sorted(unfinished, key=lambda source: source.id)
     ]
@@ -104,12 +121,17 @@ def delete_topic(db: Session, topic: Topic) -> None:
 
 
 def active_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
-    """The topic's cards in the order they were made, without the ones the user removed."""
-    query = (
-        select(Card)
-        .where(Card.topic_id == topic_id, Card.suspended.is_(False))
-        .order_by(Card.created_at, Card.id)
-    )
+    """The topic's cards in the order they were made, without the ones removed or set aside."""
+    return _cards_of_topic(db, topic_id, ACTIVE_CARDS)
+
+
+def left_out_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
+    """The topic's cards that were set aside and not removed, oldest first."""
+    return _cards_of_topic(db, topic_id, LEFT_OUT_CARDS)
+
+
+def _cards_of_topic(db: Session, topic_id: int, conditions: tuple[ColumnElement[bool], ...]) -> list[Card]:
+    query = select(Card).where(Card.topic_id == topic_id, *conditions).order_by(Card.created_at, Card.id)
     return list(db.scalars(query))
 
 
@@ -168,4 +190,17 @@ def topic_titles_of_card(card: Card) -> list[str]:
 def remove_card(db: Session, card: Card) -> None:
     """Take the card out of all quizzes. Suspended, not deleted: deleting it would delete its reviews too."""
     card.suspended = True
+    db.flush()
+
+
+def set_card_aside(db: Session, card: Card) -> None:
+    """Keep a new card out of all quizzes. Does nothing when the user answered or removed it meanwhile."""
+    if card.review_count == 0 and not card.suspended:
+        card.set_aside = True
+        db.flush()
+
+
+def put_card_back(db: Session, card: Card) -> None:
+    """Make a card that was set aside a normal card again. Doing it twice is fine."""
+    card.set_aside = False
     db.flush()

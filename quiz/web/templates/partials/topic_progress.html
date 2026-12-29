@@ -24,6 +24,7 @@
             {% else %}
               no cards yet
             {% endif %}
+            {% if notes.left_out_count %}&middot; {{ notes.left_out_count }} left out{% endif %}
           {% endif %}
         </div>
       </li>
@@ -31,7 +32,7 @@
     {% for notes in finished_notes if notes.source.error %}
       <li class="source">
         <span class="source-name">{{ notes.source.name }}</span>
-        {% with source=notes.source, card_count=notes.card_count %}
+        {% with source=notes.source, made_count=notes.made_count %}
           {% include "partials/source_problem.html" %}
         {% endwith %}
       </li>

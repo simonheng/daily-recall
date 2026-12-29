@@ -7,6 +7,7 @@ types is judged by the key words it shares with the expected answer. The results
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError
 from quiz.llm.card_prompts import GENERATION_PROMPT
+from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT, MINOR
 from quiz.llm.mock_cards import (
     WORD,
     is_stop_word,
@@ -33,6 +34,8 @@ class MockProvider:
         """Every kind of request has its own system prompt, which tells what is asked for."""
         if system == GENERATION_PROMPT.system:
             return {"cards": make_mock_cards(_text_in_tag(user, "section"))}
+        if system == IMPORTANCE_SYSTEM_PROMPT:
+            return {"cards": make_mock_ratings(len(_text_in_tag(user, "cards").splitlines()))}
         if system == ANSWER_CHECK_SYSTEM_PROMPT:
             return {"not_asked": "nothing", "answers": True, "good": True}
         for kind, prompt in SPECIAL_PROMPTS.items():
@@ -100,6 +103,17 @@ def content_words(text: str) -> set[str]:
         for word in WORD.findall(text.lower())
         if len(word) >= MIN_GRADING_WORD_LENGTH and not is_stop_word(word)
     }
+
+
+def make_mock_ratings(card_count: int) -> list[dict]:
+    """Call the last of three or more cards a detail, so that the demo has a card that is left out."""
+    ratings = ["2"] * card_count
+    if card_count >= 3:
+        ratings[-1] = MINOR
+    return [
+        {"number": str(number), "reason": "Mock rating (no LLM).", "rating": rating}
+        for number, rating in enumerate(ratings, start=1)
+    ]
 
 
 def make_mock_objection(notes: str) -> str:

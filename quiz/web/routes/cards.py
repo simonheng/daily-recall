@@ -1,4 +1,5 @@
-"""Edit or remove a single card, from the topic's card list or during the quiz.
+"""Edit or remove a single card, from the topic's card list or during the quiz, and put back a card that was
+set aside.
 
 The edit form takes the place of what it was opened from. `origin` says what that is:
 
@@ -16,11 +17,12 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from quiz.cards.editing import CardEdit, CardEditError, card_edit_from, update_card
-from quiz.library import remove_card
+from quiz.library import put_card_back, remove_card
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
 from quiz.web.helpers import get_or_404, htmx_redirect, open_db, templates
+from quiz.web.routes.topics import note_lists_context
 
 router = APIRouter()
 
@@ -79,6 +81,20 @@ def remove_card_from_topic(request: Request, card_id: int) -> Response:
         card = get_or_404(db, Card, card_id)
         remove_card(db, card)
     return Response("")
+
+
+@router.post("/cards/{card_id}/put-back")
+def put_left_out_card_back(request: Request, card_id: int) -> Response:
+    """Put a card that was set aside back into the quizzes.
+
+    The answer holds only parts that go to other places on the page: the lists of notes and cards, and the
+    number of left-out cards. Nothing is left for the card's row in the left-out list, so HTMX drops it.
+    """
+    with open_db(request) as db:
+        card = get_or_404(db, Card, card_id)
+        put_card_back(db, card)
+        context = {**note_lists_context(db, card.topic), "is_update": True}
+        return templates.TemplateResponse(request, "partials/card_put_back.html", context)
 
 
 def label_texts(card: Card, texts: list[str]) -> dict[str, str]:

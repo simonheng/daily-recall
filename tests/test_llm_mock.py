@@ -6,6 +6,7 @@ import pytest
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.grading import grade_answer
+from quiz.llm.importance import find_minor_cards
 from quiz.llm.mock import MockProvider
 from quiz.llm.mock_cards import make_mock_cards
 from quiz.notes.chunking import split_into_sections
@@ -112,6 +113,13 @@ def test_who_am_i_skips_words_that_the_clues_use():
     section = "The king had his letters read to him. His son was often missing at war."
 
     assert generate_special_card(MockProvider(), Kind.WHO_AM_I, "Notes", section) is None
+
+
+@pytest.mark.parametrize(("card_count", "minor"), [(1, []), (2, []), (3, [2]), (4, [3])])
+def test_the_last_of_three_or_more_cards_is_a_detail(card_count, minor):
+    (card, *_) = all_cards(MockProvider(), "Meditations", SECTION)
+
+    assert list(find_minor_cards(MockProvider(), "Meditations", [card] * card_count)) == minor
 
 
 def test_compares_two_sections():

@@ -11,11 +11,15 @@
               {% if source.status in UNFINISHED_STATUSES %}
                 Making cards&hellip;
               {% else %}
-                {% with card_count = card_counts.get(source.id, 0) %}
-                  {% if source.status == SourceStatus.DONE or card_count %}
+                {% with card_count = card_counts.get(source.id, 0),
+                        left_out_count = left_out_counts.get(source.id, 0) %}
+                  {% if source.status == SourceStatus.DONE or card_count or left_out_count %}
                     {{ card_count }} card{{ "s" if card_count != 1 }}
+                    {% if left_out_count %}&middot; {{ left_out_count }} left out{% endif %}
                   {% endif %}
-                  {% include "partials/source_problem.html" %}
+                  {% with made_count = card_count + left_out_count %}
+                    {% include "partials/source_problem.html" %}
+                  {% endwith %}
                 {% endwith %}
               {% endif %}
             </div>

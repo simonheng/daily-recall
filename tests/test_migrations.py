@@ -206,3 +206,32 @@ def test_updated_and_new_databases_have_the_same_columns(first_version_engine, t
     assert {name: set(columns) for name, columns in updated_tables.items()} == {
         name: set(columns) for name, columns in new_tables.items()
     }
+
+
+def test_existing_cards_are_not_set_aside_and_removed_ones_stay_removed(first_version_engine):
+    with first_version_engine.begin() as connection:
+        connection.execute(text("UPDATE cards SET suspended = 1 WHERE id = 2"))
+
+    init_db(first_version_engine)
+
+    with make_session_factory(first_version_engine)() as db:
+        cards = db.query(Card).order_by(Card.id).all()
+        assert [(card.set_aside, card.suspended) for card in cards] == [(False, False), (False, True)]
+
+
+def test_an_older_version_of_the_app_can_still_add_cards(empty_engine):
+    init_db(empty_engine)
+
+    with empty_engine.begin() as connection:
+        # Without the columns it does not know.
+        connection.execute(
+            text(
+                "INSERT INTO cards (topic_id, source_id, kind, question, answer, source_quote, "
+                "fsrs_state, due, review_count, suspended, created_at) "
+                "VALUES (1, 1, 'free_text', 'Q', 'A', 'quote', '{}', "
+                "'2026-12-06 08:00:00.000000', 0, 0, '2026-12-06 08:00:00.000000')"
+            )
+        )
+
+    with make_session_factory(empty_engine)() as db:
+        assert db.get(Card, 1).set_aside is False

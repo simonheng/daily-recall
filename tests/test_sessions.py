@@ -2,6 +2,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
+from quiz.library import put_card_back
 from quiz.models import Card, NoteSource, Rating, Review, StudyDay, Topic
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import LONG_KINDS
@@ -75,6 +76,19 @@ def test_session_skips_suspended_cards_and_cards_not_yet_due(db, source):
     add_card(db, source, review_count=1, due=NOW + timedelta(days=1))
 
     assert build_daily_session(db, NOW) == []
+
+
+def test_a_card_that_is_set_aside_is_chosen_only_once_it_is_put_back(db, source):
+    new_card = add_card(db, source)
+    due_card = add_card(db, source, review_count=2, due=NOW - timedelta(days=1))
+    for card_id in [new_card, due_card]:
+        db.get(Card, card_id).set_aside = True
+    db.flush()
+    assert build_daily_session(db, NOW) == []
+
+    put_card_back(db, db.get(Card, new_card))
+
+    assert build_daily_session(db, NOW) == [new_card]
 
 
 def test_session_is_limited_to_size(db, source):

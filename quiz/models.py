@@ -6,7 +6,7 @@ A change to a table that is already in use also needs a step in quiz/migrations.
 from datetime import UTC, date, datetime
 from enum import IntEnum, StrEnum
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -94,6 +94,10 @@ class Card(Base):
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     # Removed by the user: kept in the database, never shown in quizzes.
     suspended: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set aside by the card maker as a small detail: in no quiz until the user puts it back. `suspended` is
+    # what the user chose with Remove; this the user never chose. The default in the database is for older
+    # versions of the app, which don't know the column.
+    set_aside: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     topic: Mapped[Topic] = relationship(back_populates="cards")
@@ -102,6 +106,15 @@ class Card(Base):
         back_populates="comparison_cards", foreign_keys=[other_source_id]
     )
     reviews: Mapped[list["Review"]] = relationship(back_populates="card", cascade="all, delete-orphan")
+
+    @property
+    def is_active(self) -> bool:
+        """Neither removed by the user nor set aside."""
+        return not self.suspended and not self.set_aside
+
+
+# The same rule as Card.is_active, for queries: .where(*ACTIVE_CARDS)
+ACTIVE_CARDS = (Card.suspended.is_(False), Card.set_aside.is_(False))
 
 
 class Rating(IntEnum):

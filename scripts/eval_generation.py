@@ -7,8 +7,8 @@ cards, and one card of a special kind, taking the next kind each time as the app
 section gets a card of every special kind, which takes much longer. With two or more files it also makes a
 card that compares the first two.
 
-Prints the cards, every answer that was shortened or could not be, and how many cards the checks dropped, so
-prompt changes can be compared by eye.
+Prints the cards, every answer that was shortened or could not be, which cards the app would leave out as
+small details, and how many cards the checks dropped, so prompt changes can be compared by eye.
 """
 
 import argparse
@@ -26,6 +26,7 @@ from quiz.generation.comparisons import most_related_sections  # noqa: E402
 from quiz.llm.base import LLMError, LLMProvider, get_card_maker  # noqa: E402
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card  # noqa: E402
 from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
+from quiz.llm.importance import find_minor_cards  # noqa: E402
 from quiz.notes.chunking import split_into_sections  # noqa: E402
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND  # noqa: E402
 
@@ -78,6 +79,20 @@ def print_indented(label: str, text: str) -> None:
         print(f"        {line}")
 
 
+def print_left_out(provider: LLMProvider, topic_title: str, normal_cards: list[GeneratedCard]) -> None:
+    """Print which of a section's normal cards the app would set aside as small details."""
+    if not normal_cards:
+        return
+    try:
+        minor_cards = find_minor_cards(provider, topic_title, normal_cards)
+    except LLMError as error:
+        # As in the app, a failed rating stops nothing: all cards of the section would stay.
+        print(f"  NOT RATED: {error}")
+        return
+    for position, reason in minor_cards.items():
+        print(f"  LEFT OUT: {normal_cards[position].question} ({reason})")
+
+
 def evaluate_section(
     provider: LLMProvider, topic_title: str, section: str, previous_section: str, special_kinds: list[str]
 ) -> list[GeneratedCard]:
@@ -85,6 +100,7 @@ def evaluate_section(
     cards = list(chain.from_iterable(generate_cards(provider, topic_title, section, previous_section)))
     for card in cards:
         print_card(card)
+    print_left_out(provider, topic_title, cards)
 
     for kind in special_kinds:
         special_card = generate_special_card(provider, kind, topic_title, section)

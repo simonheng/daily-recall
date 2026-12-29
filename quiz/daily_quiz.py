@@ -56,11 +56,11 @@ def choose_card_ids(db: Session, now: datetime) -> list[int]:
 def current_card(db: Session, quiz: DailyQuiz) -> Card | None:
     """The card to ask now, or None when the quiz is done.
 
-    Moves the quiz past cards that were removed or deleted since it started.
+    Moves the quiz past cards that were removed, set aside or deleted since it started.
     """
     while not quiz.is_finished:
         card = db.get(Card, quiz.current_card_id)
-        if card is not None and not card.suspended:
+        if card is not None and card.is_active:
             return card
         go_to_next_card(db, quiz)
     return None

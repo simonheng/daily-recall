@@ -11,7 +11,7 @@ from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.progress_page import ask_for_update, update_urls, visible_text
-from tests.raw_cards import GOOD_ANSWER
+from tests.raw_cards import GOOD_ANSWER, importance_answer
 
 NOTES = "Things themselves do not touch the soul; our disturbance comes only from our own judgements."
 
@@ -173,6 +173,7 @@ def test_pasted_notes_become_cards(client, web_db, fake_provider):
     web_db.commit()
     fake_provider.queue(generated_cards())
     fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
@@ -190,6 +191,7 @@ def test_uploaded_markdown_file_is_named_after_the_file(client, web_db, fake_pro
     web_db.commit()
     fake_provider.queue(generated_cards())
     fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
     fake_provider.queue(NOTHING_SUITABLE)
 
     files = {"notes_file": ("topic-one.md", NOTES.encode(), "text/markdown")}
@@ -243,6 +245,7 @@ def test_regenerate_replaces_the_cards_of_a_source(client, web_db, fake_provider
     web_db.commit()
     fake_provider.queue(generated_cards(question="A fresh question"))
     fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(f"/sources/{source.id}/regenerate")
@@ -648,6 +651,7 @@ def test_cards_made_before_the_page_loads_are_announced_on_top(client, web_db, f
     web_db.commit()
     fake_provider.queue(generated_cards())
     fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
     fake_provider.queue(NOTHING_SUITABLE)
 
     page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
@@ -784,6 +788,204 @@ def test_an_update_lists_no_notes_in_the_making_that_it_does_not_follow(client, 
     assert "Making cards&hellip;" not in update
 
 
+# --- Cards that are left out -----------------------------------------------------------------------
+
+
+def add_left_out_cards(web_db, source: NoteSource, count: int, question: str = "A small detail?") -> None:
+    for _ in range(count):
+        make_card(web_db, source, question=question).set_aside = True
+    web_db.commit()
+
+
+def left_out_panel(page: str) -> str:
+    """The text of the folded panel with the left-out cards."""
+    return visible_text(page[page.index('id="left-out"') :])
+
+
+def cards_list(page: str) -> str:
+    start = page.index('id="cards"')
+    return visible_text(page[start : page.index("</section>", start)])
+
+
+def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web_db):
+    topic = make_topic(web_db)
+    source = make_source(web_db, topic)
+    make_card(web_db, source, question="A big idea?")
+    add_left_out_cards(web_db, source, 2)
+
+    page = topic_page(client, topic)
+
+    assert "Cards (1)" in cards_list(page)
+    assert "A big idea?" in cards_list(page)
+    assert "A small detail?" not in cards_list(page)
+    assert "Pasted notes 1 card · 2 left out" in visible_text(page)
+    assert '<details class="panel folded">' in page
+    assert '<span id="left-out-title">Left out (2)</span>' in page
+    panel = left_out_panel(page)
+    assert "These looked like small details, so they don't come up in a quiz." in panel
+    assert "Put back what you want to remember." in panel
+    assert panel.count("A small detail?") == 2
+    assert panel.count(KIND_LABELS[Kind.FREE_TEXT]) == 2
+    assert panel.count("From our own judgements.") == 2
+    assert page.count(">Put back</button>") == 2
+    # No Edit or Remove: put it back first. Those two buttons belong to the one card in the other list.
+    assert (page.count(">Edit</button>"), page.count(">Remove</button>")) == (1, 1)
+    assert page.index('id="cards"') < page.index('id="left-out"')
+    assert re.search(r"Meditations.*?1 card\b", visible_text(client.get("/topics").text))
+
+
+def test_a_removed_card_is_in_neither_list(client, web_db):
+    topic = make_topic(web_db)
+    source = make_source(web_db, topic)
+    removed = make_card(web_db, source, question="A removed question?")
+    removed.suspended, removed.set_aside = True, True
+    web_db.commit()
+
+    page = topic_page(client, topic)
+
+    assert "A removed question?" not in page
+    assert "left out" not in visible_text(page).lower()
+    assert "<details" not in page
+    assert '<div id="left-out">' in page
+
+
+@pytest.mark.parametrize(
+    ("left_out", "message"),
+    [
+        (1, '1 small detail was left out. You can put it back under "Left out" below.'),
+        (3, '3 small details were left out. You can put them back under "Left out" below.'),
+    ],
+)
+@pytest.mark.parametrize(("cards", "heading"), [(9, "9 cards ready"), (0, "No cards for the quiz")])
+def test_when_done_the_panel_says_what_was_left_out(client, web_db, left_out, message, cards, heading):
+    topic = make_topic(web_db)
+    source = make_notes(web_db, topic)
+    page = topic_page(client, topic)
+    add_cards_to(web_db, source, cards)
+    add_left_out_cards(web_db, source, left_out)
+    finish(web_db, source)
+
+    update = ask_for_update(client, page).text
+
+    panel = update[: update.index('id="notes"')]
+    assert f"<h2>{heading}</h2>" in panel
+    assert message in visible_text(panel)
+    assert "No cards made" not in update
+    assert f"Book four.md {cards} cards · {left_out} left out" in visible_text(topic_page(client, topic))
+    # The update after the last section brings the list.
+    assert '<div id="left-out" hx-swap-oob="true">' in update
+    assert f"Left out ({left_out})" in update
+
+
+def test_without_left_out_cards_nothing_is_said_about_them(client, web_db):
+    topic = make_topic(web_db)
+    source = make_notes(web_db, topic)
+    page = topic_page(client, topic)
+    add_cards_to(web_db, source, 2)
+    finish(web_db, source)
+
+    update = ask_for_update(client, page).text
+
+    assert "left out" not in visible_text(update).lower()
+    assert "<details" not in update
+
+
+@pytest.mark.parametrize(
+    ("cards", "status", "heading", "problem"),
+    [
+        (2, SourceStatus.DONE, "2 cards ready", "Some cards could not be made: One section got no answer."),
+        (0, SourceStatus.DONE, "No cards for the quiz", "Some cards could not be made: One section got"),
+        (0, SourceStatus.FAILED, "No cards for the quiz", "Making cards stopped early: One section got"),
+    ],
+)
+def test_what_went_wrong_is_told_together_with_what_was_left_out(
+    client, web_db, cards, status, heading, problem
+):
+    topic = make_topic(web_db)
+    source = make_notes(web_db, topic)
+    page = topic_page(client, topic)
+    add_cards_to(web_db, source, cards)
+    add_left_out_cards(web_db, source, 4)
+    source.status = status
+    source.error = "One section got no answer."
+    web_db.commit()
+
+    update = ask_for_update(client, page).text
+
+    panel = update[: update.index('id="notes"')]
+    assert f"<h2>{heading}</h2>" in panel
+    assert "4 small details were left out." in visible_text(panel)
+    assert problem in visible_text(panel)
+    assert "No cards made" not in update
+    assert problem in visible_text(topic_page(client, topic))
+
+
+@pytest.mark.parametrize(
+    ("cards", "left_out", "counted"),
+    [
+        (9, 3, "9 cards so far · 3 left out"),
+        (1, 1, "1 card so far · 1 left out"),
+        (0, 4, "no cards yet · 4 left out"),
+    ],
+)
+def test_the_progress_line_says_how_many_were_left_out(client, web_db, cards, left_out, counted):
+    topic = make_topic(web_db)
+    source = make_notes(web_db, topic, done=1, total=7)
+    add_cards_to(web_db, source, cards)
+    add_left_out_cards(web_db, source, left_out)
+
+    page = topic_page(client, topic)
+
+    assert f"Book four.md Section 2 of 7 · {counted}" in visible_text(page)
+
+
+def test_cards_that_are_left_out_update_the_panel(client, web_db):
+    topic = make_topic(web_db)
+    source = make_notes(web_db, topic, done=0, total=2)
+    add_cards_to(web_db, source, 2)
+    page = topic_page(client, topic)
+    for card in web_db.scalars(select(Card)):
+        card.set_aside = True
+    add_cards_to(web_db, source, 2)
+
+    update = ask_for_update(client, page)
+
+    assert "2 cards so far · 2 left out" in visible_text(update.text)
+
+
+def test_cards_left_out_before_the_page_loads_are_announced_on_top(client, web_db, fake_provider):
+    topic = make_topic(web_db)
+    web_db.commit()
+    fake_provider.queue(generated_cards())
+    fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("1"))
+    fake_provider.queue(NOTHING_SUITABLE)
+
+    page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
+
+    assert "<h2>No cards for the quiz</h2>" in panel_of(page)
+    assert "1 small detail was left out." in visible_text(panel_of(page))
+    assert "Start today's quiz" not in visible_text(page)
+    assert "Where does disturbance come from?" in left_out_panel(page)
+
+
+def test_regenerate_deletes_left_out_cards_too(client, web_db, fake_provider):
+    topic = make_topic(web_db)
+    source = make_source(web_db, topic, text=NOTES)
+    add_left_out_cards(web_db, source, 2)
+    make_card(web_db, source, question="One that was put back")
+    web_db.commit()
+    fake_provider.queue(generated_cards(question="A fresh question"))
+    fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
+    fake_provider.queue(NOTHING_SUITABLE)
+
+    client.post(f"/sources/{source.id}/regenerate")
+
+    web_db.expire_all()
+    assert [card.question for card in web_db.scalars(select(Card))] == ["A fresh question"]
+
+
 # --- Coming back with the Back button --------------------------------------------------------------
 
 
@@ -825,6 +1027,7 @@ def test_notes_sent_by_htmx_load_the_topic_page(client, web_db, fake_provider):
     web_db.commit()
     fake_provider.queue(generated_cards())
     fake_provider.queue(GOOD_ANSWER)
+    fake_provider.queue(importance_answer("2"))
     fake_provider.queue(NOTHING_SUITABLE)
 
     response = client.post(

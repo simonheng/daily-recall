@@ -3,6 +3,10 @@
 For each section of the notes: the normal cards (multiple choice and free text), then one card of a special
 type. After the last section: up to two comparisons with other topics (comparisons.py chooses the sections).
 
+When all normal cards of a section are saved, one more request asks which of them are about small details,
+and those are set aside: they are in no quiz unless the user puts them back. When that request fails, all of
+them stay, without a message on the page.
+
 Progress is written to the NoteSource row after every section (sections_done / sections_total), and the topic
 page and the home page ask for it while cards are being made. All sections done but still generating means
 that comparisons are being made. Cards are saved as soon as they are ready, so a failing request never loses
@@ -22,9 +26,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from quiz.cards.checks import GeneratedCard
 from quiz.db import session_scope
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
-from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source
+from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source, set_card_aside
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.importance import find_minor_cards
 from quiz.models import Card, NoteSource, SourceStatus
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.registry import SPECIAL_KINDS
@@ -140,12 +145,7 @@ def make_section_cards(job: GenerationJob, section_index: int) -> None:
     # Starting at the source's id gives short notes, which have only one section, different kinds too.
     special_kind = SPECIAL_KINDS[(job.source_key.id + section_index) % len(SPECIAL_KINDS)]
 
-    try:
-        # Saving also stops the job when the notes were deleted meanwhile, so no more is asked then.
-        for ready_cards in generate_cards(job.provider, job.topic_title, section, previous_section):
-            save_cards(job, ready_cards)
-    except LLMError as error:
-        remember_error(job, error)
+    make_normal_cards(job, section, previous_section)
 
     try:
         special_card = generate_special_card(job.provider, special_kind, job.topic_title, section)
@@ -158,12 +158,55 @@ def make_section_cards(job: GenerationJob, section_index: int) -> None:
         get_source(db, job.source_key).sections_done += 1
 
 
-def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> None:
+def make_normal_cards(job: GenerationJob, section: str, previous_section: str) -> None:
+    """The multiple-choice and free-text cards of a section. Once all are saved, the small details among them
+    are set aside.
+    """
+    cards: list[GeneratedCard] = []
+    card_ids: list[int] = []
+    try:
+        # Saving also stops the job when the notes were deleted meanwhile, so no more is asked then.
+        for ready_cards in generate_cards(job.provider, job.topic_title, section, previous_section):
+            card_ids += save_cards(job, ready_cards)
+            cards += ready_cards
+    except LLMError as error:
+        remember_error(job, error)
+        return
+
+    if cards:
+        set_minor_cards_aside(job, cards, card_ids)
+
+
+def set_minor_cards_aside(job: GenerationJob, cards: list[GeneratedCard], card_ids: list[int]) -> None:
+    """`card_ids` are the ids under which `cards` were saved. When in doubt, a card stays in the quiz."""
+    try:
+        minor_cards = find_minor_cards(job.provider, job.topic_title, cards)
+    except LLMError as error:
+        # Not remembered for the page: it would say that some cards could not be made, and all were.
+        logger.warning(
+            "All cards of a section of note source %s stay, as rating them failed: %s",
+            job.source_key.id,
+            error,
+        )
+        return
+
+    with session_scope(job.session_factory) as db:
+        get_source(db, job.source_key)
+        for position, reason in minor_cards.items():
+            set_card_aside(db, db.get(Card, card_ids[position]))
+            logger.info("A card about a small detail (%s): %r", reason, cards[position].question)
+
+
+def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> list[int]:
+    """Save the cards and return their ids, in the same order."""
     with session_scope(job.session_factory) as db:
         source = get_source(db, job.source_key)
-        for generated_card in generated_cards:
-            db.add(make_card(source, generated_card))
-    job.cards_saved += len(generated_cards)
+        cards = [make_card(source, generated_card) for generated_card in generated_cards]
+        db.add_all(cards)
+        db.flush()
+        card_ids = [card.id for card in cards]
+    job.cards_saved += len(card_ids)
+    return card_ids
 
 
 def make_card(source: NoteSource, generated_card: GeneratedCard, other_source_id: int | None = None) -> Card:

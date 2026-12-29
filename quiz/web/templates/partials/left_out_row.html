@@ -1,0 +1,9 @@
+<div class="card-row">
+  <p class="card-kind">{{ KIND_LABELS[card.kind] }}</p>
+  <p class="card-question">{{ card.question }}</p>
+  <p class="multiline">{{ card.answer }}</p>
+  <div class="row-actions">
+    <button class="button button-small" hx-post="/cards/{{ card.id }}/put-back"
+            hx-target="closest .card-row" hx-swap="outerHTML">Put back</button>
+  </div>
+</div>

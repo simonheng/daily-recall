@@ -25,6 +25,7 @@ from tests.llm_settings import (
     MOCK_MAKES_CARDS,
     llm_settings,
 )
+from tests.raw_cards import importance_answer
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import check_llm  # noqa: E402
@@ -328,7 +329,9 @@ def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
         "source_quote": "Things themselves do not touch the soul.",
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
-    provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
+    provider = FakeProvider(
+        [{"cards": [card]}, extra, {"answer": "The soul."}, importance_answer("2"), {"cards": []}]
+    )
     monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
@@ -364,7 +367,9 @@ def test_evaluation_shows_an_answer_that_could_not_be_shortened(
         "source_quote": "Things themselves do not touch the soul.",
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
-    provider = FakeProvider([{"cards": [card]}, extra, {"answer": "The soul."}, {"cards": []}])
+    provider = FakeProvider(
+        [{"cards": [card]}, extra, {"answer": "The soul."}, importance_answer("2"), {"cards": []}]
+    )
     monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
     monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
@@ -386,3 +391,32 @@ def test_evaluation_uses_the_card_maker_and_names_it(monkeypatch, capsys, tmp_pa
     assert eval_generation.main() == 0
 
     assert "Provider: No LLM, only simple rules to try out the app." in capsys.readouterr().out
+
+
+def test_evaluation_prints_the_cards_that_would_be_left_out(capsys):
+    eval_generation.evaluate_file(MockProvider(), SAMPLE, all_kinds=False)
+
+    left_out = [line for line in capsys.readouterr().out.splitlines() if "LEFT OUT: " in line]
+    sections = eval_generation.read_sections(SAMPLE)
+    assert len(left_out) == len(sections)
+    assert left_out[0].startswith("  LEFT OUT: ")
+    assert left_out[0].endswith("(Mock rating (no LLM).)")
+
+
+def test_evaluation_goes_on_when_a_section_could_not_be_rated(capsys, tmp_path):
+    notes = tmp_path / "notes.md"
+    first = f"{EXAMPLE_QUOTE} " + "The oven broke. " * 80
+    second = f"{EXAMPLE_QUOTE} " + "The mill closed. " * 80
+    notes.write_text(f"{first}\n\n{second}", encoding="utf-8")
+    nothing = {"cards": []}
+    cards = {"cards": [multiple_choice_card()]}
+    provider = FakeProvider(
+        [cards, LLMError("Ollama timed out"), nothing, cards, importance_answer("1"), nothing]
+    )
+
+    assert eval_generation.evaluate_file(provider, notes, all_kinds=False) == 2
+
+    printed = capsys.readouterr().out
+    assert "  NOT RATED: Ollama timed out" in printed
+    assert "  LEFT OUT: Where does harm come from? (A reason.)" in printed
+    assert len(provider.calls) == 6

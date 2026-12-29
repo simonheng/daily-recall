@@ -103,6 +103,16 @@ def test_removed_and_deleted_cards_are_skipped(db, source):
     assert (quiz.position, quiz.total) == (3, 3)
 
 
+def test_a_quiz_in_progress_skips_a_card_that_was_set_aside(db, source):
+    left_out, kept = add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    left_out.set_aside = True
+    db.flush()
+
+    assert current_card(db, quiz) == kept
+    assert (quiz.position, quiz.total) == (2, 2)
+
+
 def test_answering_the_last_card_finishes_the_quiz_and_the_day(db, source):
     first, second = add_cards(db, source, 2)
     quiz = start_quiz(db, NOW)

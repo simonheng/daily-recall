@@ -23,6 +23,8 @@ from quiz.library import (
     create_topic,
     delete_note_source,
     delete_topic,
+    left_out_cards_of_topic,
+    left_out_counts_by_source,
     list_topics,
     notes_in_progress,
     reset_source_for_regeneration,
@@ -53,6 +55,12 @@ class FinishedNotes:
 
     source: NoteSource
     card_count: int
+    left_out_count: int
+
+    @property
+    def made_count(self) -> int:
+        """All cards that were made and not removed, also those that are not in the quiz."""
+        return self.card_count + self.left_out_count
 
 
 @router.get("/topics")
@@ -260,6 +268,7 @@ def panel_context(
         "in_progress": in_progress,
         "finished_notes": finished,
         "new_card_count": sum(notes.card_count for notes in finished),
+        "left_out_count": sum(notes.left_out_count for notes in finished),
         "progress_url": progress_url(topic.id, in_progress, finished_ids),
         **quiz_button_context(db),
     }
@@ -268,8 +277,13 @@ def panel_context(
 def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[FinishedNotes]:
     """Those of the topic's notes that are in `finished_ids`, oldest first. Deleted ones are left out."""
     card_counts = active_card_counts_by_source(db, topic.id)
+    left_out_counts = left_out_counts_by_source(db, topic.id)
     return [
-        FinishedNotes(source=source, card_count=card_counts.get(source.id, 0))
+        FinishedNotes(
+            source=source,
+            card_count=card_counts.get(source.id, 0),
+            left_out_count=left_out_counts.get(source.id, 0),
+        )
         for source in sorted(topic.sources, key=lambda source: source.id)
         if source.id in finished_ids
     ]
@@ -281,6 +295,8 @@ def note_lists_context(db: Session, topic: Topic) -> dict:
         "sources": sorted(topic.sources, key=lambda source: source.id),
         "card_counts": active_card_counts_by_source(db, topic.id),
         "cards": active_cards_of_topic(db, topic.id),
+        "left_out_counts": left_out_counts_by_source(db, topic.id),
+        "left_out_cards": left_out_cards_of_topic(db, topic.id),
     }
 
 

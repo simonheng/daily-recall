@@ -535,8 +535,14 @@ progress::-moz-progress-bar {
   cursor: pointer;
 }
 
-.folded .stacked-form {
+.folded .stacked-form,
+.folded .folded-content {
   padding: 0 1rem 1rem;
+}
+
+/* The title above and the first row below have space of their own. */
+.folded-content > p {
+  margin: 0;
 }
 
 /* --- Quiz -------------------------------------------------------------------------------------------- */

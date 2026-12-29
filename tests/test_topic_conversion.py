@@ -120,6 +120,12 @@ def add_feedback(rows: Rows) -> None:
         review["feedback"] = ""
 
 
+def add_set_aside(rows: Rows) -> None:
+    """Cards saved before cards could be set aside are not."""
+    for card in rows["cards"]:
+        card["set_aside"] = 0
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -143,6 +149,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
     expected = converted(before)
     add_color_scheme(expected)
     add_feedback(expected)
+    add_set_aside(expected)
     assert read_rows(old_database) == expected
 
 
@@ -162,6 +169,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
     expected.setdefault("preferences", [])
     add_color_scheme(expected)
     add_feedback(expected)
+    add_set_aside(expected)
     expected["daily_quizzes"] = []
     assert read_rows(database_file) == expected
 
@@ -308,6 +316,7 @@ def test_a_failure_between_the_statements_changes_nothing(
     expected = converted(before)
     add_color_scheme(expected)
     add_feedback(expected)
+    add_set_aside(expected)
     assert read_rows(old_database) == expected
 
 

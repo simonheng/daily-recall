@@ -17,7 +17,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
-from quiz.models import Card, Review, StudyDay
+from quiz.models import ACTIVE_CARDS, Card, Review, StudyDay
 from quiz.question_types.registry import LONG_KINDS
 from quiz.quiz_days import as_utc, quiz_day_bounds_in_utc, quiz_day_of
 from quiz.scheduler import apply_rating
@@ -68,7 +68,7 @@ def find_due_cards(db: Session, now: datetime) -> list[Row]:
     query = (
         select(Card.id, Card.kind)
         .where(
-            Card.suspended.is_(False),
+            *ACTIVE_CARDS,
             Card.review_count > 0,
             Card.due < day_end,
             Card.id.not_in(answered_today),
@@ -82,7 +82,7 @@ def find_new_cards(db: Session) -> list[Row]:
     """Id and kind of the cards never reviewed, oldest first."""
     query = (
         select(Card.id, Card.kind)
-        .where(Card.suspended.is_(False), Card.review_count == 0)
+        .where(*ACTIVE_CARDS, Card.review_count == 0)
         .order_by(Card.created_at, Card.id)
     )
     return list(db.execute(query))

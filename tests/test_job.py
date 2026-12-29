@@ -13,12 +13,13 @@ from quiz.generation.job import (
 from quiz.library import reset_source_for_regeneration
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
+from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT
 from quiz.llm.mock import MockProvider
 from quiz.models import Card, NoteSource, SourceStatus
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND, load_content
 from tests.factories import make_source, make_topic
-from tests.raw_cards import GOOD_ANSWER, GOOD_PUZZLE
+from tests.raw_cards import GOOD_ANSWER, GOOD_PUZZLE, importance_answer
 
 # Two paragraphs of about 1,000 characters each, so the notes are split into two sections.
 FIRST_PARAGRAPH = "Things themselves do not touch the soul. " + "The Stoic examines each impression. " * 27
@@ -50,8 +51,10 @@ def cards_response(quote: str) -> dict:
 
 
 def kept_card(quote: str) -> list[dict]:
-    """The two answers of the LLM that make one free-text card: the card, and that it is good."""
-    return [cards_response(quote), GOOD_ANSWER]
+    """The answers of the LLM that keep one free-text card: the card, that it is good, and that it is no
+    small detail.
+    """
+    return [cards_response(quote), GOOD_ANSWER, importance_answer("2")]
 
 
 def add_source(session_factory, text: str = TWO_SECTION_NOTES, title: str = "Meditations") -> int:
@@ -427,7 +430,7 @@ def test_a_free_text_card_is_saved_with_its_shortened_answer(session_factory):
     card["cards"][0]["answer"] = "Things do not touch the soul, and the Stoic knows it"
     extra = {"not_asked": "and the Stoic knows it", "answers": True, "good": False}
     shorter = {"answer": "Things do not touch the soul"}
-    provider = FakeProvider([card, extra, shorter, NOTHING_SUITABLE])
+    provider = FakeProvider([card, extra, shorter, importance_answer("2"), NOTHING_SUITABLE])
 
     run_generation(session_factory, lambda: provider, source_id)
 
@@ -477,7 +480,7 @@ def test_a_section_counts_as_done_only_after_its_last_request(session_factory):
 
     run_generation(session_factory, lambda: provider, source_id)
 
-    assert provider.progress == [(0, 0), (0, 0), (0, 1), (1, 1), (1, 1), (1, 2)]
+    assert provider.progress == [(0, 0), (0, 0), (0, 1), (0, 1), (1, 1), (1, 1), (1, 2), (1, 2)]
 
 
 def test_generation_stops_when_the_notes_are_deleted(session_factory):
@@ -795,7 +798,7 @@ def test_a_comparison_is_dropped_when_the_other_notes_are_deleted_meanwhile(sess
     class DeletesTheOtherNotes(FakeProvider):
         def complete_json(self, system: str, user: str, schema: dict) -> dict:
             response = super().complete_json(system, user, schema)
-            if len(self.calls) == 4:
+            if len(self.calls) == 5:
                 with session_factory() as db:
                     db.delete(db.get(NoteSource, plato_id))
                     db.commit()
@@ -825,3 +828,179 @@ def test_the_mock_provider_makes_cards_that_can_be_saved(session_factory):
     source = load_source(session_factory, source_id)
     assert (source.status, source.error) == (SourceStatus.DONE, "")
     assert count_cards(session_factory) > 0
+
+
+# --- Cards that are left out ----------------------------------------------------------------------
+
+
+def set_aside_by_quote(session_factory) -> list[tuple[str, bool]]:
+    with session_factory() as db:
+        return [(card.source_quote, card.set_aside) for card in db.scalars(select(Card).order_by(Card.id))]
+
+
+def rating_requests(provider: FakeProvider) -> list[str]:
+    """What the LLM was sent each time it was asked which cards are small details."""
+    return [call.user for call in provider.calls if call.system == IMPORTANCE_SYSTEM_PROMPT]
+
+
+def run_three_cards(session_factory, rating, special=NOTHING_SUITABLE) -> tuple[int, FakeProvider]:
+    """One section with a multiple-choice card and two free-text cards, rated with `rating`."""
+    source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
+    provider = FakeProvider([three_cards_response(), GOOD_ANSWER, GOOD_ANSWER, rating, special])
+    run_generation(session_factory, lambda: provider, source_id)
+    return source_id, provider
+
+
+def test_a_card_rated_as_a_detail_is_saved_and_set_aside(session_factory):
+    # The multiple-choice card is saved first, so it is card 1.
+    source_id, _provider = run_three_cards(session_factory, importance_answer("1", "3", "2"))
+
+    assert set_aside_by_quote(session_factory) == [
+        ("Things themselves do not touch the soul", True),
+        ("Things themselves do not touch the soul", False),
+        ("The Stoic examines each impression", False),
+    ]
+    source = load_source(session_factory, source_id)
+    assert (source.status, source.error) == (SourceStatus.DONE, "")
+
+
+def test_the_number_of_a_rating_is_the_card_it_is_about(session_factory):
+    run_three_cards(session_factory, importance_answer("2", "2", "1"))
+
+    assert [set_aside for _quote, set_aside in set_aside_by_quote(session_factory)] == [False, False, True]
+
+
+def test_each_section_is_rated_once_after_its_last_check_and_before_its_special_card(session_factory):
+    source_id = add_source(session_factory)
+    provider = FakeProvider(
+        [
+            *kept_card("Things themselves do not touch the soul"),
+            NOTHING_SUITABLE,
+            *kept_card("Virtue is the only good"),
+            NOTHING_SUITABLE,
+        ]
+    )
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    asked = [call.system == IMPORTANCE_SYSTEM_PROMPT for call in provider.calls]
+    assert asked == [False, False, True, False] * 2
+    first, second = rating_requests(provider)
+    assert "Title: Meditations" in first
+    assert "Things themselves do not touch the soul" in first
+    assert "Virtue is the only good" in second
+    assert "Things themselves" not in second
+
+
+def test_without_normal_cards_nothing_is_rated(session_factory):
+    source_id = add_source(session_factory)
+    provider = FakeProvider([NOTHING_SUITABLE] * 4)
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    assert rating_requests(provider) == []
+
+
+@pytest.mark.parametrize(
+    "rating",
+    [LLMError("Ollama timed out"), importance_answer("2", "1", "1", "1"), {"cards": ["1"]}],
+    ids=["no answer", "numbers that do not fit", "wrong form"],
+)
+def test_a_failed_rating_keeps_all_cards_without_an_error(session_factory, rating):
+    source_id, provider = run_three_cards(session_factory, rating, special=NOTHING_SUITABLE)
+
+    assert [set_aside for _quote, set_aside in set_aside_by_quote(session_factory)] == [False] * 3
+    source = load_source(session_factory, source_id)
+    assert (source.status, source.error) == (SourceStatus.DONE, "")
+    # The special card is still asked for.
+    assert len(provider.calls) == 5
+    assert len(special_kinds_asked(provider)) == 1
+
+
+def test_a_failed_answer_check_means_no_rating(session_factory):
+    source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
+    responses = [three_cards_response(), GOOD_ANSWER, LLMError("Ollama timed out"), NOTHING_SUITABLE]
+    provider = FakeProvider(responses)
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    assert rating_requests(provider) == []
+    assert [set_aside for _quote, set_aside in set_aside_by_quote(session_factory)] == [False, False]
+
+
+def test_notes_of_which_everything_is_left_out_are_done(session_factory):
+    source_id, _provider = run_three_cards(session_factory, importance_answer("1", "1", "1"))
+
+    source = load_source(session_factory, source_id)
+    assert (source.status, source.error) == (SourceStatus.DONE, "")
+    assert [set_aside for _quote, set_aside in set_aside_by_quote(session_factory)] == [True] * 3
+
+
+def answer_the_card(card: Card) -> None:
+    card.review_count = 1
+
+
+def remove_the_card(card: Card) -> None:
+    card.suspended = True
+
+
+class ChangesACard(FakeProvider):
+    """The user does something with the first card while the LLM rates the cards."""
+
+    def __init__(self, responses, session_factory, change):
+        super().__init__(responses)
+        self.session_factory = session_factory
+        self.change = change
+
+    def complete_json(self, system: str, user: str, schema: dict) -> dict:
+        if system == IMPORTANCE_SYSTEM_PROMPT:
+            with self.session_factory() as db:
+                self.change(db.scalars(select(Card).order_by(Card.id)).first())
+                db.commit()
+        return super().complete_json(system, user, schema)
+
+
+@pytest.mark.parametrize("change", [answer_the_card, remove_the_card])
+def test_a_card_answered_or_removed_during_the_rating_is_not_set_aside(session_factory, change):
+    source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
+    responses = [three_cards_response(), GOOD_ANSWER, GOOD_ANSWER, importance_answer("1", "1", "2")]
+    provider = ChangesACard([*responses, NOTHING_SUITABLE], session_factory, change)
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    assert [set_aside for _quote, set_aside in set_aside_by_quote(session_factory)] == [False, True, False]
+
+
+def test_the_old_job_stops_when_the_notes_are_replaced_during_the_rating(session_factory):
+    source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
+    responses = [*kept_card("Things themselves do not touch the soul"), NOTHING_SUITABLE]
+    responses[2] = importance_answer("1")
+    provider = ReplacesTheNotes(responses, session_factory, source_id, during_request=3)
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    assert len(provider.calls) == 3
+    assert_new_notes_are_untouched(session_factory, source_id)
+
+
+def test_special_cards_and_comparisons_are_not_rated(session_factory):
+    add_source(session_factory, text=PLATO_NOTES, title="The Republic")
+    source_id = SPECIAL_KINDS.index(Kind.SPOT_MISTAKE)
+    with session_factory() as db:
+        topic = make_topic(db)
+        text = f"{STOIC_NOTES} Things themselves do not touch the soul."
+        db.add(NoteSource(id=source_id, topic_id=topic.id, name="Pasted notes", text=text))
+        db.commit()
+    provider = FakeProvider(
+        [
+            *kept_card("fortune cannot harm the sage"),
+            spot_mistake_response(),
+            comparison_response("virtue alone brings happiness", "virtue brings happiness"),
+        ]
+    )
+
+    run_generation(session_factory, lambda: provider, source_id)
+
+    assert count_cards(session_factory) == 3
+    (request,) = rating_requests(provider)
+    assert "2. " not in request
