@@ -177,6 +177,10 @@ def test_the_card_prompt_asks_why_only_when_the_notes_give_the_cause():
     ) in GENERATION_PROMPT.system
 
 
+def test_the_card_prompt_asks_why_only_when_one_answer_is_sensible():
+    assert '- A "why" or "what caused" must have only one sensible answer.' in GENERATION_PROMPT.system
+
+
 def test_the_card_prompt_asks_for_a_card_per_idea_up_to_ten():
     assert "Make a card for every idea in the notes that is worth remembering" in GENERATION_PROMPT.system
     assert GENERATION_PROMPT.schema["properties"]["cards"]["maxItems"] == 10

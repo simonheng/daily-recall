@@ -108,6 +108,10 @@ answer must hold what the question asks for and nothing more.
   reason. When the notes don't say it, the model asks another question. It asks "why" or "what caused" only when the
   notes give the cause: from "It was the bakery's hardest winter: the oven broke twice and the bread was gone by noon"
   it may ask what happened that winter, not what caused it.
+- The prompt also asks that a "why" has only one sensible answer, because another good reason would count as wrong. When
+  someone who knows the subject could give another reason than the notes do, the question says what the reason in the
+  notes is about without giving it away: not "Why did the bakery do well?" but "What about the bakery's location helped it
+  do well?". When that cannot be done, the model makes no card about it.
 - A card that passes the app's checks is judged by the LLM in a second request. It gets the question and the answer, but
   **not** the section, on purpose: with the notes in view the model finds everything in the same sentence fitting, and
   missed the bad cards. It says what in the answer was not asked for and whether the answer answers the question. So

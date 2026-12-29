@@ -96,6 +96,10 @@ against them. So:
   notes do not say it, ask another question.
 - Ask "why" or "what caused" only when the notes themselves give the cause. What something was like, or what
   happened during it, is not its cause: then ask what happened.
+- A "why" or "what caused" must have only one sensible answer. When someone who knows the subject could also
+  give another reason than the notes do, say in the question what the notes' reason is about, without giving
+  it away: not "Why did the bakery do well?" but "What about the bakery's location helped it do well?". When
+  that cannot be done, make no card about it.
 
 The reader sees a question weeks later, without the notes. So every question:
 - is clear on its own: it names the person or the thing, and never says only "he" or "it". When the notes do
