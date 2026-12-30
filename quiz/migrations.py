@@ -2,17 +2,28 @@
 
 `Base.metadata.create_all()` creates missing tables but never changes existing ones, so changes to a table
 that is already in use are made here. Every step checks what is still needed, which makes it safe to run on
-every start: running it again, or after a crash halfway, changes only what is not done yet.
+every start: running it again changes nothing.
 
-Renaming "book" to "topic" comes first and is done apart, before `create_all()`: it has to be all or nothing,
-and it keeps a copy of the database from before (see `convert_books_to_topics`).
+The database has a number, DATABASE_VERSION. It only says whether a copy has to be made before the steps run,
+so a forgotten number breaks nothing. All of an update happens, or nothing (see `update_database`).
+
+Renaming "book" to "topic" comes first and is done apart, before `create_all()`: it has to be all or nothing
+too, and it keeps a copy of its own (see `convert_books_to_topics`).
 """
 
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy import Connection, Engine, inspect, text
+
+from quiz.copies import CopyReason, delete_old_copies, make_copy
+from quiz.models import Base
+
+# The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
+# SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
+DATABASE_VERSION = 1
 
 # Columns added to `cards` after the first version, with the statement that adds each one.
 ADD_CARD_COLUMN_STATEMENTS = {
@@ -49,7 +60,7 @@ CONVERSION_STATEMENTS = (
 
 
 class ConversionError(Exception):
-    """A database could not be converted. It is as it was before."""
+    """A database could not be converted or updated. What failed changed nothing."""
 
 
 def convert_books_to_topics(database_file: Path) -> None:
@@ -78,7 +89,7 @@ def convert_books_to_topics(database_file: Path) -> None:
                 connection.execute("ROLLBACK")
                 return
 
-            copy_file = make_copy(database_file)
+            copy_file = make_copy(database_file, "before-topics")
             for statement in CONVERSION_STATEMENTS:
                 if statement == RENAME_SWITCHED_OFF_KIND and "preferences" not in tables:
                     continue
@@ -102,57 +113,47 @@ def still_says_book(tables: set[str]) -> bool:
     return "books" in tables and "topics" not in tables
 
 
-def make_copy(database_file: Path) -> Path:
-    """Copy the database next to itself and return the copy, which gets its name only when it is complete.
+def database_version(connection: Connection) -> int:
+    return connection.exec_driver_sql("PRAGMA user_version").scalar_one()
 
-    Call it while holding the write lock, so that no other start is making a copy at the same time.
+
+def update_database(engine: Engine, database_file: Path | None) -> None:
+    """Create missing tables and columns and give the database its number, all or nothing. A database that has
+    tables and a lower number is copied first; `database_file` is None for one in memory, which is not.
+
+    Raises ConversionError when the copy or the update fails. Then nothing is changed, and the app must not go
+    on.
     """
-    unfinished_file = database_file.with_name(
-        f"{database_file.stem}.before-topics-unfinished{database_file.suffix}"
-    )
-    # Left behind when a start was killed during the copy.
-    remove_database_file(unfinished_file)
+    copy_file = None
     try:
-        copy_database(database_file, unfinished_file)
-        # Chosen only now, and under the lock no other start can take it: the rename overwrites nothing.
-        copy_file = unused_copy_file(database_file)
-        unfinished_file.rename(copy_file)
-    except Exception:
-        remove_database_file(unfinished_file)
-        raise
-    return copy_file
+        with engine.begin() as connection:
+            # Before the first look, so that of two starts at once only one makes a copy. And only after a
+            # BEGIN of our own does a rollback also undo ALTER TABLE and CREATE TABLE.
+            connection.exec_driver_sql("BEGIN IMMEDIATE")
+            is_older = database_version(connection) < DATABASE_VERSION
+            # A new database has no tables yet, and nothing to copy.
+            if is_older and database_file is not None and inspect(connection).get_table_names():
+                copy_file = make_copy(database_file, CopyReason.UPDATE, datetime.now())
+            Base.metadata.create_all(connection)
+            run_update_steps(connection)
+            if is_older:
+                connection.exec_driver_sql(f"PRAGMA user_version = {DATABASE_VERSION}")
+    except Exception as error:
+        # Docker starts a failed app again and again, which would fill the disk with copies.
+        if copy_file is not None:
+            copy_file.unlink(missing_ok=True)
+        raise ConversionError(
+            f"Could not update {database_file or 'the database'}: {error}. Nothing was changed."
+        ) from error
+    if copy_file is not None:
+        delete_old_copies(database_file, CopyReason.UPDATE, just_made=copy_file)
 
 
-def remove_database_file(database_file: Path) -> None:
-    """Remove a database that nothing has open, with its journal. Either of them may be missing."""
-    database_file.unlink(missing_ok=True)
-    database_file.with_name(f"{database_file.name}-journal").unlink(missing_ok=True)
-
-
-def copy_database(database_file: Path, copy_file: Path) -> None:
-    """Copy a whole database, also what is still in its journal."""
-    with closing(sqlite3.connect(database_file)) as original, closing(sqlite3.connect(copy_file)) as copy:
-        original.backup(copy)
-
-
-def unused_copy_file(database_file: Path) -> Path:
-    """A name next to the database that no earlier copy has: x.before-topics.db, x.before-topics-2.db, ..."""
-    stem, suffix = database_file.stem, database_file.suffix
-    copy_file = database_file.with_name(f"{stem}.before-topics{suffix}")
-    number = 2
-    while copy_file.exists():
-        copy_file = database_file.with_name(f"{stem}.before-topics-{number}{suffix}")
-        number += 1
-    return copy_file
-
-
-def update_database(engine: Engine) -> None:
-    """Run all updates. Expects the tables to exist (see quiz.db.init_db)."""
-    with engine.begin() as connection:
-        add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
-        add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)
-        add_missing_columns(connection, "reviews", ADD_REVIEW_COLUMN_STATEMENTS)
-        turn_flashcards_into_free_text(connection)
+def run_update_steps(connection: Connection) -> None:
+    add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
+    add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)
+    add_missing_columns(connection, "reviews", ADD_REVIEW_COLUMN_STATEMENTS)
+    turn_flashcards_into_free_text(connection)
 
 
 def add_missing_columns(

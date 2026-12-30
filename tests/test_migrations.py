@@ -1,13 +1,23 @@
 """Updating a database made by the first version of the app, and calling init_db() on every start."""
 
+import hashlib
+import sqlite3
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from datetime import date
+from pathlib import Path
 
 import pytest
-from sqlalchemy import inspect, text
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.pool import StaticPool
 
+from quiz import copies, migrations
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.library import delete_topic
-from quiz.models import Card, NoteSource, Review, StudyDay, Topic
+from quiz.migrations import DATABASE_VERSION, ConversionError
+from quiz.models import Base, Card, NoteSource, Review, StudyDay, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
 from tests.old_databases import BEFORE_TOPICS_TABLES, FIRST_VERSION_ROWS, FIRST_VERSION_TABLES
@@ -257,3 +267,269 @@ def test_an_older_version_of_the_app_can_still_add_cards(empty_engine):
     with make_session_factory(empty_engine)() as db:
         card = db.get(Card, 1)
         assert (card.set_aside, card.other_answer) == (False, "")
+
+
+# --- The version number and the copy before an update ----------------------------------------------------
+
+# Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
+VERSION_AND_TABLES = (1, "f970144afd6d")
+
+
+def run_sql(database_file: Path, *statements: str) -> None:
+    with closing(sqlite3.connect(database_file)) as connection, connection:
+        for statement in statements:
+            connection.execute(statement)
+
+
+def contents(database_file: Path) -> tuple[int, dict, dict]:
+    """The version number, the SQL of every table and index, and every row."""
+    with closing(sqlite3.connect(database_file)) as connection:
+        number = connection.execute("PRAGMA user_version").fetchone()[0]
+        definitions = dict(connection.execute("SELECT name, sql FROM sqlite_master"))
+        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        rows = {name: connection.execute(f"SELECT * FROM {name}").fetchall() for (name,) in tables}
+    return number, definitions, rows
+
+
+def start(database_file: Path) -> None:
+    engine = make_engine(f"sqlite:///{database_file}")
+    try:
+        init_db(engine)
+    finally:
+        engine.dispose()
+
+
+def update_copies(database_file: Path) -> list[Path]:
+    """Every file with "before-update" in its name, also unfinished ones."""
+    return sorted(database_file.parent.glob("*before-update*"))
+
+
+@pytest.fixture
+def old_database(tmp_path) -> Path:
+    """From before the version numbers: without the newer columns and tables."""
+    database_file = tmp_path / "daily_recall.db"
+    run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
+    migrations.convert_books_to_topics(database_file)
+    return database_file
+
+
+def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_database):
+    before = contents(old_database)
+
+    start(old_database)
+
+    number, definitions, rows = contents(old_database)
+    assert number == DATABASE_VERSION == 1
+    assert "daily_quizzes" in definitions
+    assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
+        name: len(table_rows) for name, table_rows in before[2].items()
+    }
+    [copy_file] = update_copies(old_database)
+    assert [copy.file for copy in copies.saved_copies(old_database)] == [copy_file]
+    assert contents(copy_file) == before
+
+
+def test_a_database_that_only_lacks_the_number_is_copied_once(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    start(database_file)
+    run_sql(database_file, "PRAGMA user_version = 0")
+    before = contents(database_file)
+
+    start(database_file)
+    start(database_file)
+
+    assert contents(database_file) == (DATABASE_VERSION, *before[1:])
+    [copy_file] = update_copies(database_file)
+    assert contents(copy_file) == before
+
+
+def test_a_second_start_makes_no_copy(old_database):
+    start(old_database)
+    after_first_start = contents(old_database)
+    copies_after_first_start = update_copies(old_database)
+
+    start(old_database)
+
+    assert contents(old_database) == after_first_start
+    assert update_copies(old_database) == copies_after_first_start
+
+
+def test_a_new_database_gets_the_number_and_no_copy(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+
+    start(database_file)
+    start(database_file)
+
+    assert contents(database_file)[0] == DATABASE_VERSION
+    assert update_copies(database_file) == []
+
+
+def test_a_database_in_memory_is_updated_without_a_copy(monkeypatch):
+    def refuse(_database_file: Path, _copy_file: Path) -> None:
+        raise AssertionError("Nothing to copy")
+
+    monkeypatch.setattr(copies, "copy_database", refuse)
+    engine = create_engine("sqlite://", poolclass=StaticPool)
+    with engine.begin() as connection:
+        for statement in FIRST_VERSION_TABLES:
+            connection.execute(text(statement))
+
+    init_db(engine)
+
+    with engine.connect() as connection:
+        assert migrations.database_version(connection) == DATABASE_VERSION
+    engine.dispose()
+
+
+def test_a_database_of_a_newer_version_starts_and_keeps_its_number(old_database):
+    run_sql(old_database, f"PRAGMA user_version = {DATABASE_VERSION + 1}")
+
+    start(old_database)
+
+    assert contents(old_database)[0] == DATABASE_VERSION + 1
+    assert update_copies(old_database) == []
+
+
+def test_a_database_with_books_keeps_both_copies(tmp_path):
+    database_file = tmp_path / "book_recall.db"
+    run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
+
+    start(database_file)
+
+    [before_topics] = database_file.parent.glob("*before-topics*")
+    assert before_topics.name == "book_recall.before-topics.db"
+    [before_update] = update_copies(database_file)
+    assert before_update.name.startswith("book_recall.before-update-")
+
+
+def test_an_update_that_fails_halfway_changes_nothing(old_database, monkeypatch):
+    before = contents(old_database)
+
+    def fail(_connection) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    # The last step, so the tables and columns are there by then.
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations, "turn_flashcards_into_free_text", fail)
+        with pytest.raises(ConversionError, match="disk is full.*Nothing was changed"):
+            start(old_database)
+
+    assert contents(old_database) == before
+    assert update_copies(old_database) == []
+
+    start(old_database)
+
+    assert contents(old_database)[0] == DATABASE_VERSION
+    assert len(update_copies(old_database)) == 1
+
+
+def test_when_the_copy_before_an_update_fails_nothing_is_changed(old_database, monkeypatch):
+    before = contents(old_database)
+
+    def copy_half(_database_file: Path, copy_file: Path) -> None:
+        copy_file.write_bytes(b"half a copy")
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(copies, "copy_database", copy_half)
+
+    with pytest.raises(ConversionError, match="disk is full.*Nothing was changed"):
+        start(old_database)
+
+    assert contents(old_database) == before
+    assert update_copies(old_database) == []
+
+
+def test_a_start_killed_during_the_copy_is_cleared_up_by_the_next(old_database, monkeypatch):
+    before = contents(old_database)
+
+    def copy_half_and_be_killed(_database_file: Path, copy_file: Path) -> None:
+        copy_file.write_bytes(b"half a copy")
+        copy_file.with_name(f"{copy_file.name}-journal").write_bytes(b"half a journal")
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(copies, "copy_database", copy_half_and_be_killed)
+        with pytest.raises(KeyboardInterrupt):
+            start(old_database)
+
+    assert [path.name for path in update_copies(old_database)] == [
+        "daily_recall.before-update-unfinished.db",
+        "daily_recall.before-update-unfinished.db-journal",
+    ]
+
+    start(old_database)
+
+    [copy_file] = update_copies(old_database)
+    assert contents(copy_file) == before
+
+
+def test_two_starts_at_once_make_one_copy(old_database, monkeypatch):
+    copy_database = copies.copy_database
+    copying, go_on = threading.Event(), threading.Event()
+
+    def copy_slowly(database_file: Path, copy_file: Path) -> None:
+        copying.set()
+        go_on.wait(timeout=3)
+        copy_database(database_file, copy_file)
+
+    monkeypatch.setattr(copies, "copy_database", copy_slowly)
+
+    with ThreadPoolExecutor() as starts:
+        first = starts.submit(start, old_database)
+        assert copying.wait(timeout=3)
+        second = starts.submit(start, old_database)
+        # Time for the second start to reach the lock.
+        time.sleep(0.5)
+        go_on.set()
+        first.result()
+        second.result()
+
+    assert len(update_copies(old_database)) == 1
+
+
+def test_old_copies_go_after_an_update_that_succeeded(old_database, monkeypatch):
+    earlier = [
+        old_database.with_name(f"daily_recall.before-update-2026-01-0{day}-120000.db") for day in range(1, 4)
+    ]
+    for copy_file in earlier:
+        copy_file.write_bytes(b"an earlier copy")
+
+    def fail(_connection) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(migrations, "turn_flashcards_into_free_text", fail)
+        with pytest.raises(ConversionError):
+            start(old_database)
+
+    assert update_copies(old_database) == earlier
+
+    start(old_database)
+
+    assert len(update_copies(old_database)) == 3
+    assert not earlier[0].exists()
+
+
+def test_the_copies_are_next_to_the_database_wherever_it_is(tmp_path):
+    database_file = tmp_path / "somewhere else" / "my notes.sqlite"
+    database_file.parent.mkdir()
+    run_sql(database_file, *FIRST_VERSION_TABLES)
+
+    start(database_file)
+
+    [copy_file] = update_copies(database_file)
+    assert copy_file.name.startswith("my notes.before-update-")
+    assert copy_file.suffix == ".sqlite"
+
+
+def test_a_changed_table_needs_a_new_version_number():
+    columns = sorted(
+        (table.name, column.name, str(column.type), column.nullable)
+        for table in Base.metadata.sorted_tables
+        for column in table.columns
+    )
+    fingerprint = hashlib.sha256(repr(columns).encode()).hexdigest()[:12]
+
+    assert (DATABASE_VERSION, fingerprint) == VERSION_AND_TABLES, (
+        "The tables changed. Raise DATABASE_VERSION and update this fingerprint."
+    )

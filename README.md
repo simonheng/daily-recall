@@ -53,20 +53,28 @@ You need Docker with Compose.
    docker compose up -d --build
    ```
 
-> **Who can use it?** There is no password. Everyone on your network can open port 8000, read and delete your notes, and
-> spend your credit if you use Claude or OpenAI. Use it on a home network only, and never forward the port in your
-> router.
+> **Who can use it?** There is no password. Everyone on your network can open port 8000, read, download and delete your
+> notes, and spend your credit if you use Claude or OpenAI. Use it on a home network only, and never forward the port in
+> your router.
 
 **Update:** run `git pull`, then `docker compose up -d --build` again.
 
 **Your data** is one file, `/data/daily_recall.db`, in the Docker volume `daily-recall_data`. It stays when you update or
-run `docker compose down`. `docker compose down -v` deletes it. To make a backup in the folder `data`:
+run `docker compose down`. `docker compose down -v` deletes it. To make a backup, open **Settings** and tap **Download
+backup**. Keep that file on another device: the copies the app makes itself are on the same disk as your notes.
+
+Before an update changes the database, the app saves a copy next to it, and keeps the last three. When the app does not
+start any more, you can put such a copy back. The second command lists them:
 
 ```bash
 docker compose stop
-docker compose cp app:/data/daily_recall.db data/backup.db
+docker compose run --rm app ls /data
+docker compose run --rm app sh -c 'cp /data/NAME-OF-THE-COPY.db /data/daily_recall.db && rm -f /data/daily_recall.db-journal'
 docker compose start
 ```
+
+After an update, first get the version from before, as in
+[Going back to an older version](docs/SETUP-LLM.md#going-back-to-an-older-version).
 
 ### Try it without a language model
 

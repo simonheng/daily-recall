@@ -1,6 +1,7 @@
 """Database tables, which all modules share.
 
-A change to a table that is already in use also needs a step in quiz/migrations.py.
+A change to a table that is already in use also needs a step in quiz/migrations.py. Every change to the
+tables needs a higher DATABASE_VERSION there.
 """
 
 from datetime import UTC, date, datetime

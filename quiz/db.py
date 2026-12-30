@@ -8,7 +8,6 @@ from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from quiz.migrations import convert_books_to_topics, update_database
-from quiz.models import Base
 
 
 def make_engine(database_url: str) -> Engine:
@@ -19,15 +18,22 @@ def make_engine(database_url: str) -> Engine:
     return create_engine(database_url, connect_args={"check_same_thread": False})
 
 
+def database_file_of(engine: Engine) -> Path | None:
+    """The file of the database, or None for one in memory."""
+    database = engine.url.database
+    if not database or database == ":memory:":
+        return None
+    return Path(database)
+
+
 def init_db(engine: Engine) -> None:
     """Create missing tables and bring an existing database up to date. Safe to call on every start."""
-    # Before create_all, which would make an empty `topics` table that is in the way of renaming `books`.
-    database = engine.url.database
-    # An in-memory database has no file, and a new one has none yet.
-    if database and Path(database).is_file():
-        convert_books_to_topics(Path(database))
-    Base.metadata.create_all(engine)
-    update_database(engine)
+    database_file = database_file_of(engine)
+    # Before update_database, which would make an empty `topics` table that is in the way of renaming `books`.
+    # A new database has no file yet.
+    if database_file is not None and database_file.is_file():
+        convert_books_to_topics(database_file)
+    update_database(engine, database_file)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

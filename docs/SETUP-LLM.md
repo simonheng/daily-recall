@@ -335,6 +335,21 @@ From then on use only the Docker version, because the two copies don't stay in s
 
 ## Going back to an older version
 
+An update that changes the database first saves a copy next to it, such as
+`daily_recall.before-update-2026-12-30-141205.db`, and the last three of these stay. To go back to the version from
+before an update:
+
+1. Stop the app.
+2. Get the older version, and with Docker build it: `docker compose build`.
+3. Put the copy in place. With Docker, use the commands under **Your data** in the
+   [README](../README.md#run-it-with-docker), but end with `docker compose up -d`: `docker compose start` would start the
+   newer version again. Without Docker, move `daily_recall.db` away, with `daily_recall.db-journal` if there is one, and
+   give the copy the name `daily_recall.db`, and only then start the older version.
+
+What you did after the update is not in the copy.
+
+### From before topics
+
 Topics were called books at first. A newer version converts such a database at its first start, after making a copy next
 to it: `book_recall.before-topics.db` for `book_recall.db`.
 

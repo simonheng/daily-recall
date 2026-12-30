@@ -237,6 +237,19 @@ The core changes rows but does not save them by itself. The code that opened the
 together or nothing at all ([db.py](../quiz/db.py)). So a rating is never saved without the step to the next card. At every
 start, [migrations.py](../quiz/migrations.py) brings a database from an older version of the app up to date.
 
+The database has a number, `DATABASE_VERSION`, which SQLite keeps in the file (`PRAGMA user_version`). It is 0 in a
+database from before the numbers, and every change to the tables, or to rows that are there, raises it. A database with
+tables and a lower number is copied before it is updated. The copy, the missing tables and columns and the new number all
+happen under one write lock: all of it, or nothing, and then the app does not start. A database from a newer version starts
+and keeps its number. The update steps look at what is missing, not at the number.
+
+A copy made before an update is next to the database, with the local time in its name
+(`daily_recall.before-update-2026-12-30-141205.db`). The newest three stay. People keep files of their own there too, so
+[copies.py](../quiz/copies.py) only deletes files whose whole name is one it gives its copies.
+
+**Download backup** in Settings sends the whole database as one file: a copy made in a temporary folder with SQLite's own
+backup, which has all of a save or none of it. The copy is deleted after it is sent.
+
 A new installation keeps its database in `data/daily_recall.db`. A `data/book_recall.db` from when the app was called
 Book Recall stays where it is and is used.
 
@@ -279,6 +292,8 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
 | [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
+| [copies.py](../quiz/copies.py) | Copies of the database: making them, and deleting the old ones |
+| [backup.py](../quiz/backup.py) | The backup that is downloaded in Settings |
 
 From a file to clean pieces of text, in `quiz/notes/`:
 
@@ -341,7 +356,7 @@ From notes to saved cards, in `quiz/generation/`:
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
-| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` the download of a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history shows with the question |

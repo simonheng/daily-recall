@@ -273,8 +273,9 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
 
 `quiz/migrations.py`, called by `init_db()`, brings an existing database up to date. First, before missing tables are
 created, a database that still says "book" is converted to "topic" (`compare_books` becomes `compare_topics`, also in the
-switched off types). Then missing columns are added, such as `Review.feedback`, and `flashcard` cards become `free_text`. Running it again
-changes nothing.
+switched off types). Then missing tables and columns are added, such as `Review.feedback`, and `flashcard` cards become
+`free_text`. Running it again changes nothing. A change to the tables, or to rows that are there, also raises
+`DATABASE_VERSION` there, so that the database is copied before the update.
 
 ## How to add a question type
 

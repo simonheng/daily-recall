@@ -9,7 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect
 
-from quiz import migrations
+from quiz import copies, migrations
 from quiz.config import Settings
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.library import delete_topic
@@ -287,7 +287,7 @@ def test_when_the_copy_fails_nothing_is_changed(old_database, monkeypatch):
         copy_file.write_bytes(b"half a copy")
         raise sqlite3.OperationalError("database or disk is full")
 
-    monkeypatch.setattr(migrations, "copy_database", copy_half)
+    monkeypatch.setattr(copies, "copy_database", copy_half)
 
     with pytest.raises(migrations.ConversionError, match="disk is full.*Nothing was changed"):
         start(old_database)
@@ -364,7 +364,7 @@ def test_a_start_killed_during_the_copy_leaves_no_broken_copy_behind(old_databas
         raise KeyboardInterrupt
 
     with monkeypatch.context() as patch:
-        patch.setattr(migrations, "copy_database", copy_half_and_be_killed)
+        patch.setattr(copies, "copy_database", copy_half_and_be_killed)
         with pytest.raises(KeyboardInterrupt):
             start(old_database)
 

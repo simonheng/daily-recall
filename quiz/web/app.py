@@ -4,13 +4,22 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
 from quiz.config import Settings, get_settings
-from quiz.db import init_db, make_engine, make_session_factory
+from quiz.db import database_file_of, init_db, make_engine, make_session_factory
 from quiz.generation.job import mark_interrupted_sources_failed
 from quiz.llm.base import LLMProvider
 from quiz.web.current_question import NotTheCurrentCardError
 from quiz.web.helpers import STATIC_DIR
 from quiz.web.quiz_pages import show_current_card
-from quiz.web.routes import cards, history, puzzles, quiz, settings_page, topics, typed_answers
+from quiz.web.routes import (
+    backup,
+    cards,
+    history,
+    puzzles,
+    quiz,
+    settings_page,
+    topics,
+    typed_answers,
+)
 
 
 def create_app(
@@ -35,6 +44,7 @@ def create_app(
     # Shared with the routes through request.app.state (see quiz/web/helpers.py).
     app.state.settings = settings
     app.state.session_factory = session_factory
+    app.state.database_file = database_file_of(engine)
     app.state.answer_checker = provider
     app.state.card_maker = card_maker or provider
     app.state.run_jobs_in_background = run_jobs_in_background
@@ -48,6 +58,7 @@ def create_app(
     app.include_router(cards.router)
     app.include_router(history.router)
     app.include_router(settings_page.router)
+    app.include_router(backup.router)
     return app
 
 
