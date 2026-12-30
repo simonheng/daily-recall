@@ -217,7 +217,7 @@ def make_mock_comparison(section: str, other_section: str) -> list[dict]:
 # How many are given at a time: with seven facts, three taps give 5, 2 and 0.
 MOCK_SUGGESTIONS_AT_A_TIME = 5
 
-# Question, the four choices with the right one first, and why it is interesting.
+# Question, the four choices with the right one first, and why it matters.
 MOCK_FACTS = [
     (
         "how many minutes are there in two hours?",

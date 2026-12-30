@@ -117,7 +117,7 @@ class Card(Base):
     other_answer: Mapped[str] = mapped_column(Text, default="", server_default="")
     # A fact from the internet, not from the notes, so `source_quote` is empty.
     ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
-    # Only for an AI-chosen card: why the fact is interesting.
+    # Only for an AI-chosen card: why the fact matters.
     explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
     # Only for an AI-chosen card: the page that says the fact, with its title. Not "source_...", which means
     # notes here.

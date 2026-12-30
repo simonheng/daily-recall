@@ -17,6 +17,10 @@ class LLMProvider(Protocol):
         ...
 
 
+# The most searches of one request. Every search costs money.
+MAX_SEARCHES = 3
+
+
 @dataclass(frozen=True)
 class SearchedAnswer:
     answer: dict

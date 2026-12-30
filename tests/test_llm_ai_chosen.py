@@ -6,6 +6,7 @@ import pytest
 
 from quiz.cards.checks import validate_ai_chosen_card
 from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT, suggest_cards, suggest_schema
+from quiz.llm.anthropic import WEB_SEARCH_TOOL
 from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
 from tests.raw_cards import PAGE, PAGE_TITLES, ai_chosen_card
@@ -84,13 +85,17 @@ def test_never_more_cards_than_asked_for():
     assert [card.question for card in cards] == ["Question 0?", "Question 1?"]
 
 
+def test_the_prompt_names_the_number_of_searches_that_the_request_allows():
+    assert f"search the web at most {WEB_SEARCH_TOOL['max_uses']} times" in SUGGEST_SYSTEM_PROMPT
+
+
 def test_the_example_in_the_prompt_passes_the_check():
-    example = SUGGEST_SYSTEM_PROMPT.split("for example on Roman food:\n")[1]
+    example = SUGGEST_SYSTEM_PROMPT.split("Good:\n")[1]
     [raw_card] = json.loads(example)["cards"]
 
-    card = validate_ai_chosen_card(raw_card, {raw_card["page_url"]: "Tomato"})
+    card = validate_ai_chosen_card(raw_card, {raw_card["page_url"]: "Cura annonae"})
 
-    assert card.answer == "Tomatoes"
+    assert card.answer == "With grain shipped in from provinces overseas"
 
 
 @pytest.mark.parametrize(

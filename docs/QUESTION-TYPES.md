@@ -264,10 +264,13 @@ demo.
 
 How they are made (see also "Questions from the internet" in [docs/ARCHITECTURE.md](ARCHITECTURE.md)):
 
-- One request per tap, with at most 5 searches of the internet. When Claude pauses a long search, the app lets it go on,
-  at most 3 times, and the limit of 5 searches holds for all of it together. The request gets the title of the topic and
+- One request per tap, with at most 3 searches of the internet. When Claude pauses a long search, the app lets it go on,
+  at most 3 times, and the limit of 3 searches holds for all of it together. The request gets the title of the topic and
   all its questions, also removed and left-out ones, and not the notes. Nothing is repeated by itself after a failure or
   a restart. A connection that breaks off is told as one that may still have cost money.
+- It asks for two kinds of questions, in this order: basics of the topic that its questions miss, such as where and when
+  it was, and facts that show something bigger, such as why something happened or what it changed. It asks for no trivia,
+  and for fewer cards rather than weak ones. The app does not check this.
 - At most 5 new cards. A question the topic has already, apart from case and punctuation, is not saved.
 - They are saved together at the end, in the special source of the topic, and are asked like other new cards: in random
   order.
@@ -282,8 +285,8 @@ What such a card is:
 
 - It is always a multiple-choice card. So another right answer that is not among the choices does no harm, and what is
   typed is never judged against something that is not in the notes.
-- It has no quote: `Card.ai_chosen` is true, `Card.source_quote` is empty, `Card.explanation` says why the fact is
-  interesting, and `Card.web_url` and `Card.web_title` are the page it is from. All other cards still need a quote from
+- It has no quote: `Card.ai_chosen` is true, `Card.source_quote` is empty, `Card.explanation` says why the fact
+  matters, and `Card.web_url` and `Card.web_title` are the page it is from. All other cards still need a quote from
   the notes.
 - The app checks each one itself: a question, four different choices with the answer among them, an explanation, and an
   `http` or `https` address that is exactly one of the pages the search of this same answer found. The title comes from

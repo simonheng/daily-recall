@@ -224,11 +224,12 @@ answers are then still checked by the model in `ANSWER_LLM_MODEL`.
 ### Questions from the internet
 
 With Claude as card maker, the page of a topic has a button, **Generate 5 questions**. Claude searches the internet and
-adds up to 5 questions with facts that are not in your notes, each marked "AI-chosen" and with a link to its source.
-They can be wrong.
+adds up to 5 questions with facts that are not in your notes: basics that your questions miss, and facts that show
+something bigger. Each is marked "AI-chosen" and has a link to its source. They can be wrong.
 
 - **Each tap costs extra.** Claude charges for searching the internet, on top of its usual price. In one trial with Sonnet
-  5.6, in December 2026, a tap on a topic with 196 questions cost about 32 cents.
+  5.6, in December 2026, a tap on a topic with 196 questions cost about 14 cents. The price
+  depends on how much Claude has to read, so it can differ from tap to tap.
 - Nothing is searched by itself, and a search that failed is not repeated.
 - Web search can be switched off for your account in the Claude Console, under Capabilities. The button then says so
   after a tap.

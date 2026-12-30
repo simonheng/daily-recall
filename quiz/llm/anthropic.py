@@ -3,13 +3,13 @@
 import anthropic
 import httpx2
 
-from quiz.llm.base import LLMError, SearchedAnswer, parse_json_object
+from quiz.llm.base import MAX_SEARCHES, LLMError, SearchedAnswer, parse_json_object
 
 # The most the model may write, its thinking included. Above 21,333 the package only allows streaming.
 MAX_OUTPUT_TOKENS = 16_000
 
-# Every search costs money. Claude counts them over all parts of a paused answer.
-WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
+# Claude counts the searches over all parts of a paused answer.
+WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": MAX_SEARCHES}
 # How often a long search that Claude paused may go on.
 MAX_CONTINUATIONS = 3
 

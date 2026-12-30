@@ -69,12 +69,14 @@ The topic page has a button, "Generate 5 questions". It is the one way to get ca
 and nothing presses it for you: a search costs money. It works when the card maker is Claude, or the mock for the demo.
 
 **One request per tap.** [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) runs it in the background. It sends the
-title of the topic and all its questions, also removed and left-out ones, and not the notes. Claude searches at most 5
-times ([ai_chosen.py](../quiz/llm/ai_chosen.py)). When Claude pauses a long search, the app lets it go on, at most 3
-times, and the limit of 5 searches holds for all of it together. Nothing is repeated by itself: not after a failure, also
-not by the package `anthropic`, and not after a restart, because a request that broke off can have cost money. The panel
-says so when the connection broke off ([anthropic.py](../quiz/llm/anthropic.py)). The route checks that the button works
-and notes that a search runs under one lock, so a double tap or a second device starts nothing more.
+title of the topic and all its questions, also removed and left-out ones, and not the notes. It asks for the basics that
+those questions miss and for facts that show something bigger, not for trivia
+([ai_chosen.py](../quiz/llm/ai_chosen.py)). Claude searches at most 3 times (`MAX_SEARCHES` in
+[base.py](../quiz/llm/base.py)). When Claude pauses a long search, the app lets it go on, at most 3 times, and the limit
+of 3 searches holds for all of it together. Nothing is repeated by itself: not after a failure, also not by the package
+`anthropic`, and not after a restart, because a request that broke off can have cost money. The panel says so when the
+connection broke off ([anthropic.py](../quiz/llm/anthropic.py)). The route checks that the button works and notes that a
+search runs under one lock, so a double tap or a second device starts nothing more.
 
 **Every question is checked** ([checks.py](../quiz/cards/checks.py)): a question, four different choices with the answer
 among them, an explanation, and an address that is exactly one of the pages the search found. A question the topic has
@@ -429,7 +431,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [numbered_cards.py](../quiz/llm/numbered_cards.py) | How the rating and the fairness check send a section's cards in one request, and read the answer |
 | [puzzle_checks.py](../quiz/llm/puzzle_checks.py) | Asks the model whether a new order, match or sort puzzle, or a view to defend, is good. What it asks about each is with its type |
 | [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
-| [ai_chosen.py](../quiz/llm/ai_chosen.py) | Asks the card maker to search the internet for facts that are not in the notes |
+| [ai_chosen.py](../quiz/llm/ai_chosen.py) | Asks the card maker to search the internet for basics and bigger facts that the topic's questions miss |
 
 **3. Web: `quiz/web/`**
 

@@ -524,7 +524,7 @@ def search(provider: AnthropicProvider) -> SearchedAnswer:
     return provider.search_and_complete_json("system text", "user text", SCHEMA)
 
 
-def test_anthropic_searches_at_most_five_times_for_one_request_with_a_fixed_form():
+def test_anthropic_searches_at_most_three_times_for_one_request_with_a_fixed_form():
     provider, requests = searching_claude(claude_reply(found(1, TOMATO), written(NO_CARDS)))
 
     assert search(provider) == SearchedAnswer({"cards": []}, dict([TOMATO]))
@@ -534,7 +534,7 @@ def test_anthropic_searches_at_most_five_times_for_one_request_with_a_fixed_form
     assert request["max_tokens"] == 16_000
     assert request["system"] == "system text"
     assert request["messages"] == [{"role": "user", "content": "user text"}]
-    assert request["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}]
+    assert request["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 3}]
     assert request["output_config"] == {
         "format": {"type": "json_schema", "schema": anthropic.transform_schema(SCHEMA)}
     }
