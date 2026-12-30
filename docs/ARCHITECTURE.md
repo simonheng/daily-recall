@@ -157,18 +157,20 @@ The server makes the HTML, and the browser keeps no data of its own. There is no
 - **Changing a part of the page** goes through HTMX. A tap in the quiz sends a small request, the server returns only the
   HTML of the question, and HTMX puts it in place.
 - **Asking how far it is** happens while cards are being made: the topic page every 2 seconds, the home page every 5. So
-  does the panel about AI-chosen questions while it searches, with an update of its own. The
-  address says what the page shows now, so the server can answer "nothing changed" and HTMX leaves the page alone. When
-  notes are done, the same answer also carries the new lists of notes and cards, each to its own place on the page. The
-  form to add notes is never part of it, so what you are typing there stays. Cards can also be made, or fail, before the
-  topic page has loaded. So adding notes leads to `/topics/5?added=12`, and the page says on top what came of those notes.
+  does the panel about AI-chosen questions while it searches, with an update of its own. The address says what the page
+  shows now, so the server can answer "nothing changed" and HTMX leaves the page alone. When notes are done or the search
+  is over, the answer brings the panel with the result and says that the cards changed, and the page then asks for its
+  lists, as below. The form to add notes is never part of an update, so what you are typing there stays. Cards can also
+  be made, or fail, before the topic page has loaded. So adding notes leads to `/topics/5?added=12`, and the page says on
+  top what came of those notes.
   And when the Back button brings the topic page from the browser's cache, it loads itself again, because its button
   would still say "Adding…".
-- **Searching while typing** is the field "Search cards" on the page Topics. It asks for `/topics?search=…` 0.3 seconds
-  after the last key, a newer search stops the older one, and the address changes with it, so that reloading and the
-  Back button show the same results. The server always answers with the whole page, and HTMX takes the results and their
-  number out of it. A piece of the page under the same address could come back from the browser's cache as the page.
-  HTMX stores no copy of this page in the browser, so no cards are kept there.
+- **Searching while typing** is the field "Search cards" in the folded list of cards on the topic page. It asks for
+  `/topics/5/cards?search=…` 0.3 seconds after the last key, and a newer request stops the older one. The answer is the
+  results or the whole list, and for their own places the list of notes, the numbers and the left-out cards. It is also
+  how the page is refreshed: whatever changes the cards, such as Remove or Put back, answers with the header
+  `HX-Trigger`, and the field then asks for the lists with what is in it. So there is one way to get everything right,
+  and the panels stay open or folded.
 
 The colours are in [style.css](../quiz/web/static/style.css), one block of variables per colour scheme, and nowhere else.
 `data-scheme` on `<html>` says which block counts. [helpers.py](../quiz/web/helpers.py) gives every whole page the scheme
@@ -211,9 +213,9 @@ browser and to the app, its requests are then the app's own.
 `/history` lists the quiz days with answers, and `/history/2026-12-27` shows the answers of one day. Both only read
 ([history.py](../quiz/history.py)). They are made from the saved reviews, so their count for today is the number on the
 home page. A removed card is only hidden from quizzes, so its answers stay, and you can put it back: find it with the
-search on the page Topics. It keeps its schedule, so when its day has passed it is due at once. Deleting a topic or notes, or "Regenerate
-cards", deletes the cards and with them their answers. What a typed answer got as feedback from the model is saved with
-the review.
+search in the list of cards of its topic. It keeps its schedule, so when its day has passed it is due at once. Deleting
+a topic or notes, or "Regenerate cards", deletes the cards and with them their answers. What a typed answer got as
+feedback from the model is saved with the review.
 
 ### Question types
 
@@ -416,7 +418,7 @@ What holds for every card, in `quiz/cards/`:
 |---|---|
 | [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
-| [search.py](../quiz/cards/search.py) | Finds the cards of all topics with the words you type, also removed and left-out ones |
+| [search.py](../quiz/cards/search.py) | Finds the cards of a topic with the words you type, also removed and left-out ones |
 
 From notes to saved cards, in `quiz/generation/`:
 
@@ -457,7 +459,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
-| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history and the search show with the question |
+| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history and the list of cards on the topic page show with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests

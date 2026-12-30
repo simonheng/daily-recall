@@ -10,8 +10,6 @@
   <section id="making-panel" hx-swap-oob="delete"></section>
 {% endif %}
 {% if lists_changed %}
-  {% include "partials/notes_list.html" %}
+  {# The lists of notes and cards are asked for apart, see CARDS_CHANGED. #}
   {% include "partials/ai_questions.html" %}
-  {% include "partials/topic_cards.html" %}
-  {% include "partials/left_out.html" %}
 {% endif %}

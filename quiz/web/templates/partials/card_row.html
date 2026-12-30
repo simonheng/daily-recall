@@ -1,10 +1,34 @@
-<div class="card-row" id="card-{{ card.id }}">
-  {% include "partials/card_texts.html" %}
-  <div class="row-actions">
-    <button class="button button-small" hx-get="/cards/{{ card.id }}/edit?origin={{ origin }}"
-            hx-target="#card-{{ card.id }}" hx-swap="outerHTML">Edit</button>
-    <button class="button button-small button-danger" hx-post="/cards/{{ card.id }}/remove?origin={{ origin }}"
-            hx-target="#card-{{ card.id }}" hx-swap="outerHTML"
-            hx-confirm="Remove this card from all quizzes?">Remove</button>
-  </div>
+{# A card in a list of the topic page. A removed or left-out card says why, and can be put back. It has no id,
+   because a left-out card can be on the page twice: in the results of a search and under "Left out". #}
+{% from "macros.html" import ai_chosen_mark %}
+<div class="card-row">
+  <p class="card-kind">
+    {{ KIND_LABELS[card.kind] }}{% if card.other_source %} &middot; with {{ card.other_source.topic.title }}{% endif %}
+    {{- ai_chosen_mark(card) }}
+  </p>
+  <p class="card-question">{{ card.question }}</p>
+  {# The clues or the passage, without which some questions say nothing. #}
+  {% with content = load_content(card) %}
+    {% include "asked/" ~ card.kind ~ ".html" ignore missing %}
+  {% endwith %}
+  <p class="multiline">{{ card.answer }}</p>
+  {% if card.is_active %}
+    <div class="row-actions">
+      <button class="button button-small" hx-get="/cards/{{ card.id }}/edit?origin=topic"
+              hx-target="closest .card-row" hx-swap="outerHTML">Edit</button>
+      <button class="button button-small button-danger" hx-post="/cards/{{ card.id }}/remove" hx-swap="none"
+              hx-confirm="Remove this card from all quizzes?">Remove</button>
+    </div>
+  {% else %}
+    {% if card.suspended %}
+      <p class="hint">Removed. It does not come up in a quiz.</p>
+    {% elif card.other_answer %}
+      <p class="hint">Left out because another answer may be right too: “{{ card.other_answer }}”</p>
+    {% else %}
+      <p class="hint">Left out as a small detail.</p>
+    {% endif %}
+    <div class="row-actions">
+      <button class="button button-small" hx-post="/cards/{{ card.id }}/put-back" hx-swap="none">Put back</button>
+    </div>
+  {% endif %}
 </div>

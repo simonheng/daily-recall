@@ -1,0 +1,7 @@
+{# The active cards of the topic, or what a search found, also among the removed and left-out ones. #}
+{% for card in cards %}
+  {% include "partials/card_row.html" %}
+{% else %}
+  {# With a search, the number under the field says that nothing was found. #}
+  {% if found_count is none %}<p>No cards for the quiz.</p>{% endif %}
+{% endfor %}

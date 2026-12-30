@@ -1,5 +1,5 @@
 """Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; the button for
-AI-chosen questions; and the search for cards on the page Topics.
+AI-chosen questions; and the search in the card list of a topic.
 
 While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
 notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
@@ -7,6 +7,9 @@ fail, before the page has loaded, so adding and regenerating send the id of the 
 
 While the internet is searched for AI-chosen questions, their panel asks for its own updates too
 (ai_questions_progress). Its address has how many such cards there were, to tell how many are new.
+
+Neither update brings the lists of cards: it says that the cards changed (CARDS_CHANGED), and the search field
+of the card list asks for them (card_lists).
 """
 
 from dataclasses import dataclass
@@ -40,6 +43,7 @@ from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.helpers import (
+    CARDS_CHANGED,
     app_settings,
     fingerprint,
     get_or_404,
@@ -73,12 +77,9 @@ class FinishedNotes:
 
 
 @router.get("/topics")
-def topics_page(request: Request, search: str = "") -> Response:
-    """The whole page, also for the search while typing, which takes its part out of it (card_search.html).
-    A piece of the page under this address could come back from the browser's cache as the page.
-    """
+def topics_page(request: Request) -> Response:
     with open_db(request) as db:
-        return render_topics_page(request, db, search=search)
+        return render_topics_page(request, db)
 
 
 @router.post("/topics")
@@ -101,6 +102,15 @@ def topic_page(request: Request, topic_id: int, added: str = "") -> Response:
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
         return render_topic_page(request, db, topic, added=added)
+
+
+@router.get("/topics/{topic_id}/cards")
+def card_lists(request: Request, topic_id: int, search: str = "") -> Response:
+    """What the search field of the card list asks for, while typing and after the cards changed."""
+    with open_db(request) as db:
+        topic = get_or_404(db, Topic, topic_id)
+        context = {"is_update": True, **note_lists_context(db, topic, search)}
+        return templates.TemplateResponse(request, "partials/card_lists_update.html", context)
 
 
 @router.get("/topics/{topic_id}/edit")
@@ -179,8 +189,8 @@ def making_progress(
     """Polled by the topic page every 2 seconds while cards are being made.
 
     The address says what the page shows now: the notes `making_ids` in progress, the notes `finished_ids`
-    that are done, and the fingerprint `shown`. When notes are done or gone, the lists further down and the
-    panel about AI-chosen questions are sent too.
+    that are done, and the fingerprint `shown`. When notes are done or gone, the panel about AI-chosen
+    questions is sent too, and the page asks for its lists again.
     """
     with open_db(request) as db:
         topic = db.get(Topic, topic_id)
@@ -193,16 +203,18 @@ def making_progress(
         ids_before = set(making_ids or [])
         ids_now = {notes.source_id for notes in in_progress}
         ids_done = (ids_before | set(finished_ids or [])) - ids_now
+        lists_changed = ids_now != ids_before
         context = {
             "topic": topic,
-            "lists_changed": ids_now != ids_before,
-            "is_update": True,
+            "lists_changed": lists_changed,
             "ai_panel": ai_questions_panel(app_settings(request), db, topic),
             "panel_is_oob": True,
             **panel_context(db, topic, in_progress, ids_done),
-            **note_lists_context(db, topic),
         }
-        return templates.TemplateResponse(request, "partials/topic_progress_update.html", context)
+        headers = CARDS_CHANGED if lists_changed else None
+        return templates.TemplateResponse(
+            request, "partials/topic_progress_update.html", context, headers=headers
+        )
 
 
 @router.post("/topics/{topic_id}/ai-questions")
@@ -231,7 +243,7 @@ def ask_for_ai_questions(request: Request, topic_id: int) -> Response:
 @router.get("/topics/{topic_id}/ai-questions/progress")
 def ai_questions_progress(request: Request, topic_id: int, cards_before: int = 0) -> Response:
     """Polled by the panel every 2 seconds while the internet is searched. When that is over, it gets the new
-    panel and the list of cards.
+    panel, and the page asks for its lists again.
     """
     with open_db(request) as db:
         topic = db.get(Topic, topic_id)
@@ -240,14 +252,10 @@ def ai_questions_progress(request: Request, topic_id: int, cards_before: int = 0
         panel = ai_questions_panel(app_settings(request), db, topic, cards_before)
         if panel.is_searching:
             return unchanged()
-        context = {
-            "topic": topic,
-            "ai_panel": panel,
-            "panel_is_oob": False,
-            "is_update": True,
-            **note_lists_context(db, topic),
-        }
-        return templates.TemplateResponse(request, "partials/ai_questions_update.html", context)
+        context = {"topic": topic, "ai_panel": panel, "panel_is_oob": False}
+        return templates.TemplateResponse(
+            request, "partials/ai_questions.html", context, headers=CARDS_CHANGED
+        )
 
 
 @router.get("/reload-page")
@@ -356,26 +364,23 @@ def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[Fi
     ]
 
 
-def note_lists_context(db: Session, topic: Topic) -> dict:
-    """What the lists of notes and cards need."""
+def note_lists_context(db: Session, topic: Topic, search: str = "") -> dict:
+    """What the lists of notes and cards need. With a search, `cards` are what it found."""
+    active_cards = active_cards_of_topic(db, topic.id)
+    found = search_cards(db, topic.id, search)
     return {
         "sources": topic.notes,
         "card_counts": active_card_counts_by_source(db, topic.id),
-        "cards": active_cards_of_topic(db, topic.id),
+        "cards": active_cards if found is None else found,
+        "active_count": len(active_cards),
+        "found_count": None if found is None else len(found),
         "left_out_counts": left_out_counts_by_source(db, topic.id),
         "left_out_cards": left_out_cards_of_topic(db, topic.id),
     }
 
 
-def render_topics_page(
-    request: Request, db: Session, error: str = "", status_code: int = 200, search: str = ""
-) -> Response:
-    context = {
-        "topics": list_topics(db),
-        "error": error,
-        "search": search,
-        "found": search_cards(db, search),
-    }
+def render_topics_page(request: Request, db: Session, error: str = "", status_code: int = 200) -> Response:
+    context = {"topics": list_topics(db), "error": error}
     return templates.TemplateResponse(request, "topics.html", context, status_code=status_code)
 
 

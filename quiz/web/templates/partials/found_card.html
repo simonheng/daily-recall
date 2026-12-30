@@ -1,7 +1,0 @@
-{# A card in the results of the search: the row of the topic page, or of its "Left out" list. #}
-{% set origin = "search" %}
-{% if card.is_active %}
-  {% include "partials/card_row.html" %}
-{% else %}
-  {% include "partials/left_out_row.html" %}
-{% endif %}

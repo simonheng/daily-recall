@@ -132,6 +132,11 @@ def left_out_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
     return _cards_of_topic(db, topic_id, LEFT_OUT_CARDS)
 
 
+def all_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
+    """All the topic's cards in the order they were made, also the removed and left-out ones."""
+    return _cards_of_topic(db, topic_id, ())
+
+
 def _cards_of_topic(db: Session, topic_id: int, conditions: tuple[ColumnElement[bool], ...]) -> list[Card]:
     query = select(Card).where(Card.topic_id == topic_id, *conditions).order_by(Card.created_at, Card.id)
     return list(db.scalars(query))
@@ -178,7 +183,7 @@ def known_questions(db: Session, topic_id: int) -> list[str]:
     """The questions of all the topic's cards, also removed and left-out ones, oldest first, each on one
     line.
     """
-    return [" ".join(card.question.split()) for card in _cards_of_topic(db, topic_id, ())]
+    return [" ".join(card.question.split()) for card in all_cards_of_topic(db, topic_id)]
 
 
 def count_ai_chosen_cards(db: Session, topic_id: int) -> int:

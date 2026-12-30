@@ -1,18 +1,13 @@
-{# The cards that were set aside while cards were made, folded away. The wrapper is there without them too,
-   so an update has a place to go. #}
-{% set origin = "topic" %}
-<div id="left-out"{% if is_update %} hx-swap-oob="true"{% endif %}>
-  {% if left_out_cards %}
-    <details class="panel folded">
-      <summary><span id="left-out-title">Left out ({{ left_out_cards | length }})</span></summary>
-      <div class="folded-content">
-        <p>These don't come up in a quiz. Each one says why. Put back what you want to be asked after all.</p>
-        <div class="card-list">
-          {% for card in left_out_cards %}
-            {% include "partials/left_out_row.html" %}
-          {% endfor %}
-        </div>
-      </div>
-    </details>
-  {% endif %}
-</div>
+{# The cards that were set aside while cards were made, folded away. It is there without them too, so an update
+   has a place to go; the style sheet then hides it. #}
+<details class="panel folded" id="left-out">
+  <summary><span id="left-out-title">Left out ({{ left_out_cards | length }})</span></summary>
+  <div class="folded-content">
+    <p>These don't come up in a quiz. Each one says why. Put back what you want to be asked after all.</p>
+    <div class="card-list" id="left-out-list">
+      {% for card in left_out_cards %}
+        {% include "partials/card_row.html" %}
+      {% endfor %}
+    </div>
+  </div>
+</details>

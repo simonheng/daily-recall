@@ -1,10 +1,12 @@
+from datetime import UTC, datetime
+
 import pytest
 
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
 from tests.factories import make_card, make_example_card, make_source, make_topic
-from tests.progress_page import visible_text
+from tests.progress_page import ask_for_card_lists, says_cards_changed, visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
 CHOICES = ["Our judgements", "Other people", "Bad luck", "The gods"]
@@ -40,7 +42,7 @@ def test_saving_from_the_topic_page_returns_the_updated_row(client, web_db):
         f"/cards/{card.id}", data={"question": "New question?", "answer": " New answer ", "origin": "topic"}
     )
 
-    assert f'id="card-{card.id}"' in response.text
+    assert '<div class="card-row">' in response.text
     assert "New question?" in response.text
     saved = reload(web_db, card.id)
     assert saved.question == "New question?"
@@ -85,7 +87,7 @@ def test_cancel_shows_the_row_again(client, web_db):
 
     response = client.get(f"/cards/{card.id}?origin=topic")
 
-    assert f'id="card-{card.id}"' in response.text
+    assert '<div class="card-row">' in response.text
     assert "Edit" in response.text
 
 
@@ -106,7 +108,7 @@ def test_cancel_brings_back_what_the_edit_form_replaced(client, web_db, origin, 
 
     assert shown.labels == labels
     assert shown.find_button("Edit").attributes["hx-get"] == f"/cards/{card.id}/edit?origin={origin}"
-    assert (f'id="card-{card.id}"' in shown.html) == (origin == "topic")
+    assert ('<div class="card-row">' in shown.html) == (origin == "topic")
 
 
 @pytest.mark.parametrize("query", ["", "?origin=", "?origin=settings"])
@@ -116,24 +118,47 @@ def test_cancel_without_a_known_origin_is_refused(client, web_db, query):
     assert client.get(f"/cards/{card.id}{query}").status_code == 422
 
 
-def test_remove_suspends_the_card_and_drops_the_row(client, web_db):
+def test_remove_suspends_the_card_and_says_that_the_cards_changed(client, web_db):
     card = add_card(web_db)
 
     response = client.post(f"/cards/{card.id}/remove")
 
     assert response.text == ""
+    assert says_cards_changed(response)
     assert reload(web_db, card.id).suspended is True
 
 
-def test_the_remove_button_of_the_topic_page_drops_its_row(client, web_db):
+@pytest.mark.parametrize("search", ["", "disturbance"])
+def test_after_remove_the_lists_show_the_new_state(client, web_db, search):
     card = add_card(web_db)
-    button = QuizPage(client, client.get(f"/cards/{card.id}?origin=topic")).find_button("Remove")
-    assert button.attributes["hx-post"] == f"/cards/{card.id}/remove?origin=topic"
 
-    response = client.post(button.attributes["hx-post"])
+    client.post(f"/cards/{card.id}/remove")
 
-    assert response.text == ""
-    assert reload(web_db, card.id).suspended is True
+    lists = visible_text(ask_for_card_lists(client, card.topic_id, search))
+    assert "Cards (0)" in lists
+    assert "Pasted notes 0 cards" in lists
+    # A removed card leaves the whole list. A search still finds it.
+    assert ("Removed. It does not come up in a quiz. Put back" in lists) == bool(search)
+    assert ("No cards for the quiz." in lists) == (not search)
+
+
+@pytest.mark.parametrize("search", ["", "disturbance"])
+def test_putting_a_removed_card_back_keeps_its_schedule(client, web_db, search):
+    card = add_card(web_db)
+    card.suspended, card.review_count, card.due = True, 3, datetime(2027, 3, 1, tzinfo=UTC)
+    web_db.commit()
+    schedule = (reload(web_db, card.id).due, card.review_count, card.fsrs_state)
+
+    response = client.post(f"/cards/{card.id}/put-back")
+
+    assert says_cards_changed(response)
+    put_back_card = reload(web_db, card.id)
+    assert put_back_card.is_active
+    assert (put_back_card.due, put_back_card.review_count, put_back_card.fsrs_state) == schedule
+    lists = visible_text(ask_for_card_lists(client, card.topic_id, search))
+    assert "Cards (1)" in lists
+    assert "From our own judgements. Edit Remove" in lists
+    assert "Removed." not in lists
 
 
 def test_unknown_card_is_404(client):
@@ -156,53 +181,42 @@ def put_back(client, card: Card):
     return client.post(f"/cards/{card.id}/put-back", headers={"HX-Request": "true"})
 
 
-def test_the_button_takes_the_place_of_its_row(client, web_db):
+def test_a_left_out_card_has_the_button_to_put_it_back(client, web_db):
     (card,) = add_left_out_cards(web_db, 1)
 
     page = client.get(f"/topics/{card.topic_id}").text
 
-    button = (
-        f'<button class="button button-small" hx-post="/cards/{card.id}/put-back?origin=topic"\n'
-        '            hx-target="closest .card-row" hx-swap="outerHTML">Put back</button>'
-    )
+    button = f'<button class="button button-small" hx-post="/cards/{card.id}/put-back" hx-swap="none">'
     assert button in page
-    assert f'id="card-{card.id}"' not in page
 
 
 def test_putting_a_card_back_brings_the_lists_and_the_new_numbers(client, web_db):
     first, second = add_left_out_cards(web_db, 2)
-    page = client.get(f"/topics/{first.topic_id}").text
-    assert "0 cards · 2 left out" in visible_text(page)
+    assert "0 cards · 2 left out" in visible_text(client.get(f"/topics/{first.topic_id}").text)
 
     response = put_back(client, first)
 
+    assert response.text == ""
+    assert says_cards_changed(response)
     assert reload(web_db, first.id).set_aside is False
     assert reload(web_db, second.id).set_aside is True
-    assert '<section class="panel" id="cards" hx-swap-oob="true">' in response.text
-    assert "Cards (1)" in response.text
-    assert f'id="card-{first.id}"' in response.text
-    assert '<span id="left-out-title" hx-swap-oob="true">Left out (1)</span>' in response.text
-    assert 'id="left-out-title"' in page
-    assert '<div id="notes" hx-swap-oob="true">' in response.text
-    assert 'id="notes"' in page
-    assert "1 card · 1 left out" in visible_text(response.text)
-    # Nothing is left for the row that was tapped, and the panel stays as it is.
-    assert "Detail 2?" not in response.text
-    assert "Put back" not in response.text
-    assert "<details" not in response.text
-    assert 'id="left-out"' not in response.text
-    # What is typed in the form to add notes stays too.
-    assert 'name="pasted_text"' not in response.text
+    lists = visible_text(ask_for_card_lists(client, first.topic_id))
+    assert "1 card · 1 left out" in lists
+    assert "Cards (1)" in lists
+    assert "Left out (1)" in lists
+    assert "Detail 1? From our own judgements. Edit Remove" in lists
+    assert "Detail 2? From our own judgements. Left out as a small detail. Put back" in lists
 
 
 def test_putting_a_card_back_twice_changes_nothing(client, web_db):
     (card,) = add_left_out_cards(web_db, 1)
-    first_answer = put_back(client, card)
+    put_back(client, card)
+    lists_after_one = ask_for_card_lists(client, card.topic_id)
 
-    second_answer = put_back(client, card)
+    put_back(client, card)
 
-    assert second_answer.text == first_answer.text
-    assert "Left out (0)" in second_answer.text
+    assert ask_for_card_lists(client, card.topic_id) == lists_after_one
+    assert "Left out (0)" in lists_after_one
     assert reload(web_db, card.id).set_aside is False
 
 
@@ -211,12 +225,11 @@ def test_putting_back_forgets_the_other_answer(client, web_db):
     card.other_answer = "The new oven made better bread."
     web_db.commit()
 
-    response = put_back(client, card)
+    put_back(client, card)
 
     put_back_card = reload(web_db, card.id)
     assert (put_back_card.set_aside, put_back_card.other_answer) == (False, "")
-    assert f'id="card-{card.id}"' in response.text
-    assert "new oven" not in response.text
+    assert "new oven" not in ask_for_card_lists(client, card.topic_id)
 
 
 def test_putting_back_an_unknown_card_is_404(client):
@@ -280,7 +293,7 @@ def test_editing_the_texts_also_changes_the_answer(client, web_db, kind, texts, 
 
     response = edit(client, card, texts)
 
-    assert f'id="card-{card.id}"' in response.text
+    assert '<div class="card-row">' in response.text
     saved = reload(web_db, card.id)
     assert saved.answer == new_answer
     assert list(load_content(saved).editable_texts().values()) == texts

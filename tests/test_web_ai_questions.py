@@ -22,7 +22,13 @@ from quiz.web import ai_questions
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
-from tests.progress_page import ask_for_update, update_urls, visible_text
+from tests.progress_page import (
+    ask_for_card_lists,
+    ask_for_update,
+    says_cards_changed,
+    update_urls,
+    visible_text,
+)
 from tests.raw_cards import (
     GOOD_ANSWER,
     NO_OTHER_ANSWERS,
@@ -117,7 +123,7 @@ def finish_search(web_app, source_id: int, *responses: SearchedAnswer | Exceptio
 def panel_of(page: str) -> str:
     """The part that changes: the button, or how far the search is."""
     start = page.index('<div id="ai-questions"')
-    end = page.find("<section", start)
+    end = page.find("<details", start)
     return page[start:end] if end != -1 else page[start:]
 
 
@@ -133,7 +139,8 @@ def is_grey(page: str) -> bool:
 
 
 def cards_list(page: str) -> str:
-    return visible_text(page[page.index('id="cards"') :])
+    start = page.index('id="cards"')
+    return visible_text(page[start : page.index("</details>", start)])
 
 
 # --- The panel and one tap -----------------------------------------------------------------------
@@ -200,14 +207,20 @@ def test_one_tap_makes_one_request_to_the_card_maker_only(tmp_path):
 def test_the_update_after_a_search_tells_how_many_are_new_and_lists_them(client, topic, fake_provider):
     fake_provider.queue(found(ai_chosen_card(), asking("Which bread was free?"), asking("Who drank it?")))
 
-    update = search(client, topic)
+    page = topic_page(client, topic)
+    tapped = tap(client, topic).text
 
-    assert panel_text(update) == f"3 new questions, last in the list of cards below. {BUTTON} {COST}"
-    assert "Cards (4)" in cards_list(update)
-    assert "Which bread was free?" in cards_list(update)
-    assert '<section class="panel" id="cards" hx-swap-oob="true">' in update
+    response = ask_for_update(client, page, tapped)
+
+    update = response.text
+    assert panel_text(update) == f'3 new questions, last in "Cards" below. {BUTTON} {COST}'
+    assert says_cards_changed(response)
+    lists = ask_for_card_lists(client, topic.id)
+    assert "Cards (4)" in lists
+    assert "Which bread was free?" in lists
     assert update_urls(update) == []
-    # The form for notes is not part of it, so what is typed there stays.
+    # Neither the lists nor the form for notes are part of it, so what is typed there stays.
+    assert 'id="cards"' not in update
     assert "<textarea" not in update
 
 
@@ -216,7 +229,7 @@ def test_one_new_question(client, topic, fake_provider):
 
     update = search(client, topic)
 
-    assert panel_text(update).startswith("1 new question, last in the list of cards below.")
+    assert panel_text(update).startswith('1 new question, last in "Cards" below.')
 
 
 def test_the_message_is_gone_at_the_next_visit(client, topic, fake_provider):
@@ -293,7 +306,9 @@ def test_a_search_that_ends_while_the_panel_is_read_is_counted_right(
     assert "No new questions" not in panel_text(shown)
     if is_update:
         assert panel_text(shown).startswith("1 new question, ")
-    assert "Which of these did cooks" in cards_list(shown)
+        assert "Which of these did cooks" in ask_for_card_lists(client, topic.id)
+    else:
+        assert "Which of these did cooks" in cards_list(shown)
 
 
 def test_updates_of_a_deleted_topic_leave_the_page(client, topic, waiting_searches):

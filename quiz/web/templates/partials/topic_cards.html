@@ -1,13 +1,19 @@
-{% set origin = "topic" %}
-<section class="panel" id="cards"{% if is_update %} hx-swap-oob="true"{% endif %}>
-  <h2>Cards ({{ cards | length }})</h2>
-  {% if cards %}
-    <div class="card-list">
-      {% for card in cards %}
-        {% include "partials/card_row.html" %}
-      {% endfor %}
+{# All cards of the topic, folded away, with the field that searches them. The list is outside the form, or its
+   buttons would take over the form's HTMX attributes. Whatever changes the cards sends "cards-changed", so the
+   form asks for the lists with what is in its field. #}
+<details class="panel folded" id="cards">
+  <summary><span id="cards-title">Cards ({{ active_count }})</span></summary>
+  <div class="folded-content">
+    <form id="card-search" class="stacked-form" role="search" hx-get="/topics/{{ topic.id }}/cards"
+          hx-trigger="submit, input delay:300ms, cards-changed" hx-sync="this:replace" hx-target="#card-list"
+          hx-swap="innerHTML">
+      <label class="label" for="search">Search cards</label>
+      <input id="search" type="search" name="search" autocomplete="off">
+      {# Only its text is replaced, so a screen reader reads just that. #}
+      <p class="hint" id="found-count" role="status"></p>
+    </form>
+    <div class="card-list" id="card-list">
+      {% include "partials/card_list.html" %}
     </div>
-  {% else %}
-    <p>No cards yet.</p>
-  {% endif %}
-</section>
+  </div>
+</details>

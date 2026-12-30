@@ -12,7 +12,7 @@
   {% else %}
     {% if ai_panel.error %}<p class="error">No questions were added. {{ ai_panel.error }}</p>{% endif %}
     {% if ai_panel.new_count %}
-      <p>{{ ai_panel.new_count }} new question{{ "s" if ai_panel.new_count != 1 }}, last in the list of cards below.</p>
+      <p>{{ ai_panel.new_count }} new question{{ "s" if ai_panel.new_count != 1 }}, last in "Cards" below.</p>
     {% elif ai_panel.new_count == 0 %}
       <p>No new questions this time.</p>
     {% endif %}

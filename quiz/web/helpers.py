@@ -23,12 +23,16 @@ from quiz.llm.base import LLMProvider, WebSearcher, get_answer_checker, get_card
 from quiz.models import ModelRole, SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
-from quiz.question_types.registry import KIND_LABELS
+from quiz.question_types.registry import KIND_LABELS, load_content
 from quiz.quiz_days import quiz_day_of
 from quiz.token_counts import token_counter
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
+
+# The header of an answer that changed the cards of a topic. The topic page's search field then asks for the
+# lists again, with what is typed in it.
+CARDS_CHANGED = {"HX-Trigger": '{"cards-changed": {"target": "#card-search"}}'}
 
 
 def file_version(path: Path) -> str:
@@ -96,6 +100,7 @@ templates.env.globals.update(
     UNFINISHED_STATUSES=UNFINISHED_STATUSES,
     STYLE_VERSION=file_version(STATIC_DIR / "style.css"),
     host_name=host_name,
+    load_content=load_content,
 )
 
 

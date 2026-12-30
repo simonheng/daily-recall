@@ -1,15 +1,12 @@
-from datetime import UTC, datetime
-
 import pytest
 
-from quiz.cards.search import MAX_FOUND_CARDS, search_cards
+from quiz.cards.search import search_cards
 from quiz.question_types.kinds import Kind
 from tests.factories import make_ai_chosen_card, make_card, make_example_card, make_source, make_topic
 
 
-def found_questions(db, search: str) -> list[str]:
-    result = search_cards(db, search)
-    return [found.card.question for found in result.cards]
+def found_questions(db, topic_id: int, search: str) -> list[str]:
+    return [card.question for card in search_cards(db, topic_id, search)]
 
 
 def add_card(db, **card_fields):
@@ -31,11 +28,7 @@ def add_card(db, **card_fields):
 def test_a_word_of_what_a_card_asks_is_found(db, kind, word):
     card = make_example_card(db, kind)
 
-    result = search_cards(db, word)
-
-    assert [found.card for found in result.cards] == [card]
-    assert result.cards[0].content.kind == kind
-    assert result.total == 1
+    assert search_cards(db, card.topic_id, word) == [card]
 
 
 @pytest.mark.parametrize(
@@ -49,7 +42,7 @@ def test_a_word_of_what_a_card_asks_is_found(db, kind, word):
     ],
 )
 def test_a_word_that_a_result_does_not_show_is_not_found(db, word):
-    add_card(
+    card = add_card(
         db,
         kind=Kind.MULTIPLE_CHOICE,
         answer="Our judgements",
@@ -58,9 +51,7 @@ def test_a_word_that_a_result_does_not_show_is_not_found(db, word):
         explanation="It is explained here.",
     )
 
-    result = search_cards(db, word)
-
-    assert (result.cards, result.total) == ([], 0)
+    assert search_cards(db, card.topic_id, word) == []
 
 
 @pytest.mark.parametrize(
@@ -76,74 +67,68 @@ def test_a_word_that_a_result_does_not_show_is_not_found(db, word):
     ],
 )
 def test_case_accents_punctuation_and_order_do_not_matter(db, search):
-    add_card(db, question="Which Assyrian king built a palace?", answer="Šargon, the second.")
+    card = add_card(db, question="Which Assyrian king built a palace?", answer="Šargon, the second.")
 
-    assert found_questions(db, search) == ["Which Assyrian king built a palace?"]
+    assert found_questions(db, card.topic_id, search) == ["Which Assyrian king built a palace?"]
 
 
 def test_all_words_are_needed(db):
-    add_card(db, question="Which Assyrian king built a palace?")
+    card = add_card(db, question="Which Assyrian king built a palace?")
 
-    assert found_questions(db, "king babylon") == []
+    assert found_questions(db, card.topic_id, "king babylon") == []
 
 
 def test_the_start_of_a_word_is_enough_but_the_middle_is_not(db):
-    add_card(db, question="Who was making bread?", answer="The baker.")
+    card = add_card(db, question="Who was making bread?", answer="The baker.")
 
-    assert found_questions(db, "mak") == ["Who was making bread?"]
-    assert found_questions(db, "king") == []
+    assert found_questions(db, card.topic_id, "mak") == ["Who was making bread?"]
+    assert found_questions(db, card.topic_id, "king") == []
 
 
 @pytest.mark.parametrize("search", ["the", "th", "the stoa"])
 def test_the_word_the_is_found_like_any_other_also_at_the_start(db, search):
-    add_card(db, question="The Stoa was founded by whom?", answer="Zeno.")
+    card = add_card(db, question="The Stoa was founded by whom?", answer="Zeno.")
 
-    assert found_questions(db, search) == ["The Stoa was founded by whom?"]
+    assert found_questions(db, card.topic_id, search) == ["The Stoa was founded by whom?"]
 
 
-def test_cards_in_every_state_of_all_topics_are_found_in_the_order_of_the_page(db):
-    older = make_topic(db, title="Assyria")
-    older.created_at = datetime(2026, 12, 1, tzinfo=UTC)
-    newer = make_topic(db, title="Babylon")
-    newer.created_at = datetime(2026, 12, 2, tzinfo=UTC)
-    older_source, newer_source = make_source(db, older), make_source(db, newer)
-    make_card(db, older_source, question="Palace, active?")
-    make_card(db, older_source, question="Palace, removed?").suspended = True
-    make_card(db, older_source, question="Palace, left out?").set_aside = True
-    make_card(db, newer_source, question="Palace, another topic?")
-    make_ai_chosen_card(db, newer_source, question="Palace, AI-chosen?")
+def test_the_cards_of_the_topic_are_found_in_every_state_in_the_order_made(db):
+    topic = make_topic(db, title="Assyria")
+    source = make_source(db, topic)
+    make_card(db, source, question="Palace, active?")
+    make_card(db, source, question="Palace, removed?").suspended = True
+    make_card(db, source, question="Palace, left out?").set_aside = True
+    make_ai_chosen_card(db, make_source(db, topic, ai_chosen=True), question="Palace, AI-chosen?")
+    make_card(db, make_source(db, make_topic(db, title="Babylon")), question="Palace, another topic?")
     db.flush()
 
-    assert found_questions(db, "palace") == [
-        "Palace, another topic?",
-        "Palace, AI-chosen?",
+    assert found_questions(db, topic.id, "palace") == [
         "Palace, active?",
         "Palace, removed?",
         "Palace, left out?",
+        "Palace, AI-chosen?",
     ]
 
 
 @pytest.mark.parametrize("search", ["", "   ", "a", " é ", "?!", "a."])
 def test_a_search_of_fewer_than_two_letters_or_digits_is_none(db, search):
-    add_card(db)
+    card = add_card(db)
 
-    assert search_cards(db, search) is None
+    assert search_cards(db, card.topic_id, search) is None
 
 
 @pytest.mark.parametrize("search", ["wh", "w d", "42"])
 def test_two_letters_or_digits_are_enough(db, search):
-    add_card(db, question="Where does it say 42?", answer="Down there.")
+    card = add_card(db, question="Where does it say 42?", answer="Down there.")
 
-    assert search_cards(db, search).total == 1
+    assert search_cards(db, card.topic_id, search) == [card]
 
 
-def test_only_the_first_cards_are_given_and_all_are_counted(db):
+def test_all_cards_that_match_are_given(db):
     source = make_source(db, make_topic(db))
-    for number in range(1, MAX_FOUND_CARDS + 2):
+    for number in range(1, 52):
         make_card(db, source, question=f"Palace {number}?")
 
-    result = search_cards(db, "palace")
+    found = found_questions(db, source.topic_id, "palace")
 
-    assert MAX_FOUND_CARDS == 50
-    assert [found.card.question for found in result.cards] == [f"Palace {n}?" for n in range(1, 51)]
-    assert result.total == 51
+    assert found == [f"Palace {number}?" for number in range(1, 52)]

@@ -10,7 +10,13 @@ from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
-from tests.progress_page import ask_for_update, update_urls, visible_text
+from tests.progress_page import (
+    ask_for_card_lists,
+    ask_for_update,
+    says_cards_changed,
+    update_urls,
+    visible_text,
+)
 from tests.raw_cards import GOOD_ANSWER, NO_OTHER_ANSWERS, importance_answer
 
 NOTES = "Things themselves do not touch the soul; our disturbance comes only from our own judgements."
@@ -347,7 +353,7 @@ def test_without_notes_in_the_making_the_form_is_on_top_as_before(client, web_db
     page = topic_page(client, topic)
 
     assert "<h2>Add notes</h2>" in page
-    assert "<details" not in page
+    assert "Add more notes" not in page
     assert "Making cards" not in page
     assert "spinner" not in page
     assert update_urls(page) == []
@@ -451,6 +457,7 @@ def test_an_update_shows_how_far_it_is_and_leaves_the_rest_alone(client, web_db)
 
     assert "Section 2 of 3 · 4 cards so far" in visible_text(update.text)
     assert 'hx-trigger="every 2s"' in update.text
+    assert "HX-Trigger" not in update.headers
     # The spinner, the form and the lists stay as they are on the page.
     for untouched in ["spinner", 'name="pasted_text"', 'name="notes_file"', 'id="notes"', 'id="cards"']:
         assert untouched not in update.text
@@ -474,15 +481,15 @@ def test_when_done_the_panel_says_how_many_cards_are_ready(client, web_db):
     assert 'action="/quiz/start"' in update.text
     assert update_urls(update.text) == []
     assert "HX-Refresh" not in update.headers
-    # The spinner and the hint go, the lists show the new state, and the form is not touched.
+    # The spinner and the hint go, the page asks for its lists again, and the form is not touched.
     assert '<div id="making-title" hx-swap-oob="delete">' in update.text
     assert '<p id="making-hint" hx-swap-oob="delete">' in update.text
-    assert '<div id="notes" hx-swap-oob="true">' in update.text
-    assert '<section class="panel" id="cards" hx-swap-oob="true">' in update.text
-    assert "Cards (16)" in update.text
-    assert "Regenerate cards" in update.text
-    assert 'name="pasted_text"' not in update.text
-    assert 'name="notes_file"' not in update.text
+    assert says_cards_changed(update)
+    for untouched in ['id="notes"', 'id="cards"', 'id="left-out"', 'name="pasted_text"', 'name="notes_file"']:
+        assert untouched not in update.text
+    lists = ask_for_card_lists(client, topic.id)
+    assert "Cards (16)" in lists
+    assert "Regenerate cards" in lists
 
 
 def test_one_card_ready(client, web_db):
@@ -558,10 +565,9 @@ def test_when_done_the_panel_and_the_list_say_what_went_wrong(
 
     update = ask_for_update(client, page).text
 
-    panel = update[: update.index('id="notes"')]
-    assert f"<h2>{heading}</h2>" in panel
-    assert message in visible_text(panel)
-    assert panel.count("No cards made") == (1 if cards == 0 else 0)
+    assert f"<h2>{heading}</h2>" in update
+    assert message in visible_text(update)
+    assert update.count("No cards made") == (1 if cards == 0 else 0)
     assert listed in topic_page(client, topic)
 
 
@@ -573,13 +579,15 @@ def test_one_of_two_notes_is_done_while_the_other_is_still_working(client, web_d
     assert visible_text(page).index("Book four.md") < visible_text(page).index("Book five.md")
     finish(web_db, first, cards=3)
 
-    update = ask_for_update(client, page).text
+    response = ask_for_update(client, page)
+    update = response.text
 
-    panel = update[: update.index('id="notes"')]
+    panel = update[: update.index('id="ai-questions"')]
     assert "Book five.md" in panel
     assert "Book four.md" not in panel
     assert "cards ready" not in panel
-    notes_list = update[update.index('id="notes"') :]
+    assert says_cards_changed(response)
+    notes_list = ask_for_card_lists(client, topic.id)
     assert "3 cards" in notes_list
     assert "Making cards&hellip;" in notes_list
 
@@ -598,7 +606,7 @@ def test_notes_added_elsewhere_join_the_panel(client, web_db):
 
     update = ask_for_update(client, page).text
 
-    assert "Book five.md" in update[: update.index('id="notes"')]
+    assert "Book five.md" in update[: update.index('id="ai-questions"')]
 
 
 def test_the_panel_goes_when_the_notes_are_deleted(client, web_db):
@@ -608,13 +616,15 @@ def test_the_panel_goes_when_the_notes_are_deleted(client, web_db):
     web_db.delete(source)
     web_db.commit()
 
-    update = ask_for_update(client, page).text
+    response = ask_for_update(client, page)
+    update = response.text
 
     assert '<section id="making-panel" hx-swap-oob="delete">' in update
     assert update_urls(update) == []
     assert "cards ready" not in update
-    assert '<div id="notes" hx-swap-oob="true">' in update
+    assert says_cards_changed(response)
     assert "Book four.md" not in update
+    assert "Book four.md" not in ask_for_card_lists(client, topic.id)
 
 
 def test_updates_of_a_deleted_topic_leave_the_page(client, web_db):
@@ -812,7 +822,7 @@ def left_out_panel(page: str) -> str:
 
 def cards_list(page: str) -> str:
     start = page.index('id="cards"')
-    return visible_text(page[start : page.index("</section>", start)])
+    return visible_text(page[start : page.index("</details>", start)])
 
 
 def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web_db):
@@ -827,7 +837,7 @@ def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web
     assert "A big idea?" in cards_list(page)
     assert "A small detail?" not in cards_list(page)
     assert "Pasted notes 1 card · 2 left out" in visible_text(page)
-    assert '<details class="panel folded">' in page
+    assert '<details class="panel folded" id="left-out">' in page
     assert '<span id="left-out-title">Left out (2)</span>' in page
     panel = left_out_panel(page)
     assert "These don't come up in a quiz. Each one says why." in panel
@@ -873,9 +883,9 @@ def test_a_removed_card_is_in_neither_list(client, web_db):
     page = topic_page(client, topic)
 
     assert "A removed question?" not in page
-    assert "left out" not in visible_text(page).lower()
-    assert "<details" not in page
-    assert '<div id="left-out">' in page
+    # The empty panel "Left out" is on the page, and the style sheet hides it.
+    assert "Left out (0)" in page
+    assert 'class="card-row"' not in page
 
 
 @pytest.mark.parametrize(
@@ -894,17 +904,16 @@ def test_when_done_the_panel_says_what_was_left_out(client, web_db, left_out, me
     add_left_out_cards(web_db, source, left_out)
     finish(web_db, source)
 
-    update = ask_for_update(client, page).text
+    update = ask_for_update(client, page)
 
-    panel = update[: update.index('id="notes"')]
-    assert f"<h2>{heading}</h2>" in panel
-    assert message in visible_text(panel)
-    assert "small detail" not in visible_text(panel)
-    assert "No cards made" not in update
+    assert f"<h2>{heading}</h2>" in update.text
+    assert message in visible_text(update.text)
+    assert "small detail" not in visible_text(update.text)
+    assert "No cards made" not in update.text
     assert f"Book four.md {cards} cards · {left_out} left out" in visible_text(topic_page(client, topic))
-    # The update after the last section brings the list.
-    assert '<div id="left-out" hx-swap-oob="true">' in update
-    assert f"Left out ({left_out})" in update
+    # After the last section the page asks for its lists.
+    assert says_cards_changed(update)
+    assert f"Left out ({left_out})" in ask_for_card_lists(client, topic.id)
 
 
 def test_without_left_out_cards_nothing_is_said_about_them(client, web_db):
@@ -942,10 +951,9 @@ def test_what_went_wrong_is_told_together_with_what_was_left_out(
 
     update = ask_for_update(client, page).text
 
-    panel = update[: update.index('id="notes"')]
-    assert f"<h2>{heading}</h2>" in panel
-    assert "4 cards were left out." in visible_text(panel)
-    assert problem in visible_text(panel)
+    assert f"<h2>{heading}</h2>" in update
+    assert "4 cards were left out." in visible_text(update)
+    assert problem in visible_text(update)
     assert "No cards made" not in update
     assert problem in visible_text(topic_page(client, topic))
 

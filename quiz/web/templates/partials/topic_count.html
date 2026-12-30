@@ -1,2 +1,0 @@
-{# The number of cards of a topic in the list on the page Topics. Remove and Put back in a search result send it again. #}
-<span class="topic-count" id="topic-count-{{ topic_id }}"{% if is_update %} hx-swap-oob="true"{% endif %}>{{ card_count }} card{{ "s" if card_count != 1 }}</span>
