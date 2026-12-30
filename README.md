@@ -57,6 +57,9 @@ You need Docker with Compose.
 > replace all your notes, and spend your credit if you use Claude or OpenAI. Use it on a home network only, and never
 > forward the port in your router.
 
+The app refuses forms that another website sends to it. If you put a reverse proxy in front of the app, let the proxy pass
+on the `Host` header, or your own forms can be refused too.
+
 **Update:** run `git pull`, then `docker compose up -d --build` again.
 
 **Your data** is one file, `/data/daily_recall.db`, in the Docker volume `daily-recall_data`. It stays when you update or

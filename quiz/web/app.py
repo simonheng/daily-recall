@@ -13,6 +13,7 @@ from quiz.generation.job import mark_interrupted_sources_failed
 from quiz.llm.base import LLMProvider
 from quiz.web.current_question import NotTheCurrentCardError
 from quiz.web.helpers import STATIC_DIR
+from quiz.web.other_websites import RefuseOtherWebsites
 from quiz.web.quiz_pages import show_current_card
 from quiz.web.routes import (
     backup,
@@ -64,6 +65,7 @@ def create_app(
     app.state.card_maker = card_maker or provider
     app.state.run_jobs_in_background = run_jobs_in_background
 
+    app.add_middleware(RefuseOtherWebsites)
     app.add_exception_handler(NotTheCurrentCardError, show_current_card)
     app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
     app.include_router(quiz.router)

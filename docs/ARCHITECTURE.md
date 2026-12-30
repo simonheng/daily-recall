@@ -137,6 +137,29 @@ A half-finished puzzle, the clues seen so far or a debate exist only in the open
 with every tap. So do a typed answer and the model's feedback on it, until you tap "Next". The database holds finished
 answers only. On another device, such a question starts from its beginning.
 
+### Other websites
+
+The app has no login, so a harmful website that is open in a browser at home could send a form to the app's address,
+for example to delete a topic. [other_websites.py](../quiz/web/other_websites.py) refuses that, before any route runs and
+before the body is read. It checks every request that can change something, which is all methods except GET, HEAD and
+OPTIONS, so a new form is covered without doing anything. So a GET route must not change anything that a link from
+elsewhere could misuse.
+
+The browser says where a request comes from, in one of two headers:
+
+1. `Sec-Fetch-Site`: only `same-origin` and `none` are allowed. `same-site` is not, because another port on the same
+   machine is another website.
+2. Browsers leave that one out on plain `http` addresses such as `http://192.168.1.20:8000`. Then the host and port of
+   `Origin` must be those of the `Host` header. So a reverse proxy in front of the app has to pass on the `Host` header as
+   the browser sent it. The scheme is not compared, so the proxy may end `https`.
+
+A request with neither header is allowed: it comes from curl or a script, as every current browser sends `Origin` with a
+form. A refused request gets status 403 and a page that says why. HTMX does not put such an answer on the page. Reading
+is not checked, so a dashboard on another site can show the app in an iframe, and the forms in it are the app's own.
+
+This does not help against a website that points its own domain name at the app's address (DNS rebinding): to the
+browser and to the app, its requests are then the app's own.
+
 ### History
 
 `/history` lists the quiz days with answers, and `/history/2026-12-27` shows the answers of one day. Both only read
@@ -365,6 +388,7 @@ From notes to saved cards, in `quiz/generation/`:
 | File | What it does |
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
+| [other_websites.py](../quiz/web/other_websites.py) | Refuses changes that another website asks for |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
 | [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
