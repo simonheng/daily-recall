@@ -51,9 +51,11 @@ SessionFactory = sessionmaker[Session]
 # Returns the card maker or the answer checker.
 ProviderFactory = Callable[[], LLMProvider]
 
-INTERRUPTED_MESSAGE = "Card generation was interrupted because the app restarted. Press Regenerate."
+INTERRUPTED_MESSAGE = "Making cards was interrupted. Press Regenerate cards."
 NO_CARDS_MESSAGE = "No cards could be made from these notes."
 
+# How the threads that make cards are told apart from others.
+THREAD_NAME_PREFIX = "generate-cards-"
 # Comparisons are long questions of which one a day is asked, so a few per upload are plenty.
 MAX_COMPARISONS = 2
 
@@ -68,11 +70,16 @@ def start_generation(
     thread = threading.Thread(
         target=run_generation,
         args=(session_factory, make_card_maker, make_answer_checker, source_id),
-        name=f"generate-cards-{source_id}",
+        name=f"{THREAD_NAME_PREFIX}{source_id}",
         daemon=True,
     )
     thread.start()
     return thread
+
+
+def cards_are_being_made() -> bool:
+    """Whether a thread is making cards now, also for notes that were deleted meanwhile."""
+    return any(thread.name.startswith(THREAD_NAME_PREFIX) for thread in threading.enumerate())
 
 
 def run_generation(
@@ -392,7 +399,7 @@ def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message:
 
 
 def mark_interrupted_sources_failed(session_factory: SessionFactory) -> None:
-    """Called at startup: a source still 'generating' lost its thread when the app stopped."""
+    """Called at startup and for a backup: notes still 'generating' in it have no thread any more."""
     with session_scope(session_factory) as db:
         query = select(NoteSource).where(NoteSource.status.in_(UNFINISHED_STATUSES))
         for source in db.scalars(query):

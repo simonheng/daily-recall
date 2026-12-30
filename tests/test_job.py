@@ -1,4 +1,5 @@
 import re
+import threading
 from pathlib import Path
 
 import pytest
@@ -7,6 +8,7 @@ from sqlalchemy import select
 from quiz.generation.job import (
     INTERRUPTED_MESSAGE,
     NO_CARDS_MESSAGE,
+    cards_are_being_made,
     mark_interrupted_sources_failed,
     run_generation,
     start_generation,
@@ -200,6 +202,25 @@ def test_an_unexpected_crash_in_the_thread_is_shown_on_the_source(session_factor
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.FAILED
     assert source.error == "Something went wrong: boom"
+
+
+def test_cards_are_being_made_as_long_as_a_thread_runs(session_factory):
+    source_id = add_source(session_factory)
+    release = threading.Event()
+
+    def wait_for_the_test() -> FakeProvider:
+        release.wait(timeout=5)
+        raise RuntimeError("enough")
+
+    assert not cards_are_being_made()
+    thread = start_generation(session_factory, wait_for_the_test, wait_for_the_test, source_id)
+    try:
+        assert cards_are_being_made()
+    finally:
+        release.set()
+        thread.join(timeout=5)
+
+    assert not cards_are_being_made()
 
 
 def test_sources_left_generating_by_a_restart_are_marked_failed(session_factory):

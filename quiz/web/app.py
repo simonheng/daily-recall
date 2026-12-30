@@ -1,5 +1,9 @@
 """The FastAPI application: database setup, static files and routes."""
 
+import threading
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 
@@ -22,6 +26,14 @@ from quiz.web.routes import (
 )
 
 
+@asynccontextmanager
+async def remove_checked_backup_at_shutdown(app: FastAPI) -> AsyncIterator[None]:
+    """A backup that still waits is removed here: after SIGTERM, Python's own clean-up does not run."""
+    yield
+    if app.state.checked_backup is not None:
+        app.state.checked_backup.folder.cleanup()
+
+
 def create_app(
     settings: Settings | None = None,
     provider: LLMProvider | None = None,
@@ -40,11 +52,14 @@ def create_app(
     session_factory = make_session_factory(engine)
     mark_interrupted_sources_failed(session_factory)
 
-    app = FastAPI(title="Daily Recall")
+    app = FastAPI(title="Daily Recall", lifespan=remove_checked_backup_at_shutdown)
     # Shared with the routes through request.app.state (see quiz/web/helpers.py).
     app.state.settings = settings
     app.state.session_factory = session_factory
     app.state.database_file = database_file_of(engine)
+    # The backup that is checked and waits for "Replace everything", and what keeps two restores apart.
+    app.state.checked_backup = None
+    app.state.restore_lock = threading.Lock()
     app.state.answer_checker = provider
     app.state.card_maker = card_maker or provider
     app.state.run_jobs_in_background = run_jobs_in_background

@@ -243,19 +243,29 @@ tables and a lower number is copied before it is updated. The copy, the missing 
 happen under one write lock: all of it, or nothing, and then the app does not start. A database from a newer version starts
 and keeps its number. The update steps look at what is missing, not at the number.
 
-A copy made before an update is next to the database, with the local time in its name
-(`daily_recall.before-update-2026-12-30-141205.db`). The newest three stay. People keep files of their own there too, so
-[copies.py](../quiz/copies.py) only deletes files whose whole name is one it gives its copies.
+A copy made before an update or a restore is next to the database, with the local time in its name
+(`daily_recall.before-update-2026-12-30-141205.db`, or `before-restore`). The newest three of each stay. People keep files
+of their own there too, so [copies.py](../quiz/copies.py) only lists and deletes files whose whole name is one it gives its
+copies.
 
 **Download backup** in Settings sends the whole database as one file: a copy made in a temporary folder with SQLite's own
 backup, which has all of a save or none of it. The copy is deleted after it is sent.
+
+**Restore a backup** takes two steps ([backup.py](../quiz/backup.py)). First the file, or a copy the app made, is checked
+in a temporary folder: is it a database of this app, intact and not from a newer version? It is brought up to date as at a
+start, and every value is read and has to be of the right type, JSON also of the right shape. Then a page shows what is in
+the app and what is in the file. Only that page has the random token that "Replace everything" sends, so another website
+can't restore. Under one write lock the app copies what is there and replaces the rows of every table. The database file is
+never swapped, because open connections would go on writing to the old one. All of it happens, or nothing. While cards are
+being made it refuses, as that job would add cards to the restored notes. The checked file is removed after the restore, or
+when the app shuts down, and an old confirmation page restores nothing a second time.
 
 A new installation keeps its database in `data/daily_recall.db`. A `data/book_recall.db` from when the app was called
 Book Recall stays where it is and is used.
 
 Topics were called books at first. Such a database is converted at its first start: the table, two columns and the name of
 the comparison type are renamed, and every card, review and streak stays. A copy is made first, next to the database
-(`book_recall.before-topics.db`). If anything fails, nothing is changed and the app does not start. To use an older version
+(`book_recall.before-topics.db`). If renaming fails, it changes nothing and the app does not start. To use an older version
 again, see [docs/SETUP-LLM.md](SETUP-LLM.md#going-back-to-an-older-version).
 
 ## Files
@@ -293,7 +303,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
 | [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
 | [copies.py](../quiz/copies.py) | Copies of the database: making them, and deleting the old ones |
-| [backup.py](../quiz/backup.py) | The backup that is downloaded in Settings |
+| [backup.py](../quiz/backup.py) | The backup: checking such a file and restoring it |
 
 From a file to clean pieces of text, in `quiz/notes/`:
 
@@ -356,7 +366,7 @@ From notes to saved cards, in `quiz/generation/`:
 |---|---|
 | [app.py](../quiz/web/app.py) | Puts the app together |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
-| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` the download of a backup |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history shows with the question |

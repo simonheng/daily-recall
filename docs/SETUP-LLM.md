@@ -320,16 +320,13 @@ docker compose exec app python scripts/check_llm.py
 
 ### Take your notes along
 
-To move the topics, cards and streak you already have into Docker, stop the app that runs without Docker. Then run this in
-the project folder that has your `data/daily_recall.db`. If your file is called `data/book_recall.db`, from when the app
-was called Book Recall, write that name after `/import/`. It **replaces** what is in the Docker version:
+To move the topics, cards and streak you already have from the app without Docker into Docker:
 
-```
-docker compose build
-docker compose stop
-docker compose run --rm --user root -v "$PWD/data:/import:ro" app install -o app -g app -m 644 /import/daily_recall.db /data/daily_recall.db
-docker compose up -d
-```
+1. In the app you use now, open **Settings** and tap **Download backup**.
+2. Stop that app, and start the one in Docker as in the [README](../README.md#run-it-with-docker).
+3. In the Docker version, open **Settings**, choose the file under **Restore a backup** and tap **Check this backup**.
+4. The next page shows what is in the app and what is in the file. **Replace everything** replaces what is in the Docker
+   version.
 
 From then on use only the Docker version, because the two copies don't stay in sync.
 
@@ -341,10 +338,12 @@ before an update:
 
 1. Stop the app.
 2. Get the older version, and with Docker build it: `docker compose build`.
-3. Put the copy in place. With Docker, use the commands under **Your data** in the
-   [README](../README.md#run-it-with-docker), but end with `docker compose up -d`: `docker compose start` would start the
-   newer version again. Without Docker, move `daily_recall.db` away, with `daily_recall.db-journal` if there is one, and
-   give the copy the name `daily_recall.db`, and only then start the older version.
+3. Look at the date in the name of the copy. Is there none from the time of that update? Then the update did not change the
+   database, and you skip this step. Otherwise put the copy in place. With Docker, use the commands under **Your data** in
+   the [README](../README.md#run-it-with-docker). Without Docker, move `daily_recall.db` away, with
+   `daily_recall.db-journal` if there is one, and give the copy the name `daily_recall.db`.
+4. Start the older version. With Docker that is `docker compose up -d`, because `docker compose start` would start the newer
+   one again.
 
 What you did after the update is not in the copy.
 

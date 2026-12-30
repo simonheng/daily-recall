@@ -121,8 +121,8 @@ def update_database(engine: Engine, database_file: Path | None) -> None:
     """Create missing tables and columns and give the database its number, all or nothing. A database that has
     tables and a lower number is copied first; `database_file` is None for one in memory, which is not.
 
-    Raises ConversionError when the copy or the update fails. Then nothing is changed, and the app must not go
-    on.
+    Raises ConversionError when the copy or the update fails. Then this update has changed nothing, and the
+    app must not go on.
     """
     copy_file = None
     try:
@@ -143,7 +143,8 @@ def update_database(engine: Engine, database_file: Path | None) -> None:
         if copy_file is not None:
             copy_file.unlink(missing_ok=True)
         raise ConversionError(
-            f"Could not update {database_file or 'the database'}: {error}. Nothing was changed."
+            # Not "nothing was changed": a database that said "book" is renamed by then.
+            f"Could not update {database_file or 'the database'}: {error}. This update was undone."
         ) from error
     if copy_file is not None:
         delete_old_copies(database_file, CopyReason.UPDATE, just_made=copy_file)

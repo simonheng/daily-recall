@@ -411,7 +411,7 @@ def test_an_update_that_fails_halfway_changes_nothing(old_database, monkeypatch)
     # The last step, so the tables and columns are there by then.
     with monkeypatch.context() as patch:
         patch.setattr(migrations, "turn_flashcards_into_free_text", fail)
-        with pytest.raises(ConversionError, match="disk is full.*Nothing was changed"):
+        with pytest.raises(ConversionError, match="disk is full.*This update was undone"):
             start(old_database)
 
     assert contents(old_database) == before
@@ -423,6 +423,24 @@ def test_an_update_that_fails_halfway_changes_nothing(old_database, monkeypatch)
     assert len(update_copies(old_database)) == 1
 
 
+def test_a_failed_update_of_a_renamed_database_does_not_claim_that_nothing_changed(tmp_path, monkeypatch):
+    database_file = tmp_path / "book_recall.db"
+    run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
+
+    def fail(_connection) -> None:
+        raise sqlite3.OperationalError("database or disk is full")
+
+    monkeypatch.setattr(migrations, "turn_flashcards_into_free_text", fail)
+
+    with pytest.raises(ConversionError) as error:
+        start(database_file)
+
+    # The renaming from "book" is done, and stays.
+    assert "topics" in contents(database_file)[1]
+    assert "Nothing was changed" not in str(error.value)
+    assert "This update was undone." in str(error.value)
+
+
 def test_when_the_copy_before_an_update_fails_nothing_is_changed(old_database, monkeypatch):
     before = contents(old_database)
 
@@ -432,7 +450,7 @@ def test_when_the_copy_before_an_update_fails_nothing_is_changed(old_database, m
 
     monkeypatch.setattr(copies, "copy_database", copy_half)
 
-    with pytest.raises(ConversionError, match="disk is full.*Nothing was changed"):
+    with pytest.raises(ConversionError, match="disk is full.*This update was undone"):
         start(old_database)
 
     assert contents(old_database) == before

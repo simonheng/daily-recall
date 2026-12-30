@@ -708,6 +708,8 @@ with sections from other topics.
   nothing. A failed `find_minor_cards` is only logged. Notes of which every card was left out are done, not failed.
 - `run_generation` and `start_generation` take two functions: one gives the card maker, the other the answer checker.
   Both are needed, so that no card is sent to a model that was not chosen for it.
+- `cards_are_being_made()` says whether such a thread is running, also for notes that were deleted meanwhile. A backup is
+  not restored then.
 - `check_typed_questions` saves what came of each card right away, with `save_question_check`: it looks whether the notes
   are still there, whether the card is untouched (`is_untouched` in `quiz/library.py`) and not being asked, and writes, all
   in one transaction. No database session is open during a request.

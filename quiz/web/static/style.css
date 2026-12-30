@@ -376,7 +376,8 @@ input[type="file"] {
 }
 
 .topic-list,
-.source-list {
+.source-list,
+.copy-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -401,9 +402,14 @@ input[type="file"] {
   font-size: 0.95rem;
 }
 
-.source {
+.source,
+.copy {
   padding: 0.75rem 0;
   border-bottom: 1px solid var(--line);
+}
+
+.copy p {
+  margin: 0;
 }
 
 .source-name {
@@ -543,6 +549,15 @@ progress::-moz-progress-bar {
 /* The title above and the first row below have space of their own. */
 .folded-content > p {
   margin: 0;
+}
+
+/* Inside a panel, the panel's padding is around it already. */
+.panel .folded summary {
+  padding: 0.75rem 0;
+}
+
+.panel .folded .folded-content {
+  padding: 0;
 }
 
 /* --- Quiz -------------------------------------------------------------------------------------------- */

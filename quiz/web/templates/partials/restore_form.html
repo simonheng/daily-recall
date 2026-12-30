@@ -1,0 +1,5 @@
+{# No `accept` on the file field: an iPhone may grey out files with an ending it does not know. #}
+<form class="stacked-form" method="post" action="/settings/restore" enctype="multipart/form-data">
+  <input name="backup_file" type="file" aria-label="Backup file">
+  <button class="button" type="submit">Check this backup</button>
+</form>

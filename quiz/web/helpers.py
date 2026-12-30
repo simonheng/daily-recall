@@ -56,6 +56,14 @@ def short_date(day: date, today: date) -> str:
     return words if day.year == today.year else f"{words} {day.year}"
 
 
+def date_and_time(moment: datetime, today: date) -> str:
+    """ "30 December, 14:12", with the year when that is not this year's."""
+    words = f"{moment.day} {moment:%B}"
+    if moment.year != today.year:
+        words = f"{words} {moment.year}"
+    return f"{words}, {moment:%H:%M}"
+
+
 def color_scheme_context(request: Request) -> dict:
     """What base.html needs on every page. A function, so that pieces of a page don't read the database."""
 

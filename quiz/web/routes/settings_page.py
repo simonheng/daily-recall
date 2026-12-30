@@ -1,11 +1,16 @@
-"""The settings page: how many questions a day, which question types and which colours."""
+"""The settings page: how many questions a day, which question types and which colours. It also offers the
+backup, whose routes are in backup.py.
+"""
 
+from datetime import date
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
 
 from quiz.config import Settings
+from quiz.copies import CopyReason, saved_copies
 from quiz.preferences import (
     COLOR_SCHEMES,
     MAX_QUESTIONS_PER_DAY,
@@ -16,21 +21,28 @@ from quiz.preferences import (
     save_preferences,
 )
 from quiz.question_types.kinds import Kind
-from quiz.web.helpers import app_settings, open_db, templates
+from quiz.web.helpers import app_settings, date_and_time, open_db, templates
 
 router = APIRouter()
 
 # The providers that get what is sent to them out of the home.
 COMPANIES = {"anthropic": "Anthropic", "openai": "OpenAI"}
+COPY_REASONS_IN_WORDS = {CopyReason.UPDATE: "before an update", CopyReason.RESTORE: "before a restore"}
 
 
 @router.get("/settings")
-def settings_page(request: Request, saved: bool = False) -> Response:
+def settings_page(request: Request, saved: bool = False, restored: str = "") -> Response:
+    """`restored` is "true" after a restore, and "again" when that was asked for a second time."""
     with open_db(request) as db:
         preferences = load_preferences(db)
         chosen_kinds = [kind for kind in Kind if kind not in preferences.switched_off_kinds]
         return render_settings_page(
-            request, preferences.questions_per_day, chosen_kinds, load_color_scheme(db), is_saved=saved
+            request,
+            preferences.questions_per_day,
+            chosen_kinds,
+            load_color_scheme(db),
+            is_saved=saved,
+            restored=restored,
         )
 
 
@@ -61,6 +73,7 @@ def render_settings_page(
     chosen_kinds: list[str],
     chosen_color_scheme: str,
     is_saved: bool = False,
+    restored: str = "",
     error: str = "",
 ) -> Response:
     context = {
@@ -72,9 +85,25 @@ def render_settings_page(
         "llm_lines": describe_llm(app_settings(request)),
         "privacy_note": what_leaves_the_home(app_settings(request)),
         "is_saved": is_saved,
+        "restored": restored,
+        "earlier_copies": describe_copies(request.app.state.database_file),
         "error": error,
     }
     return templates.TemplateResponse(request, "settings.html", context, status_code=400 if error else 200)
+
+
+def describe_copies(database_file: Path | None) -> list[dict[str, str]]:
+    """The copies the app made, newest first. A database in memory has none."""
+    if database_file is None:
+        return []
+    return [
+        {
+            "name": copy.file.name,
+            "made_at": date_and_time(copy.made_at, date.today()),
+            "reason": COPY_REASONS_IN_WORDS[copy.reason],
+        }
+        for copy in saved_copies(database_file)
+    ]
 
 
 def describe_llm(settings: Settings) -> list[str]:

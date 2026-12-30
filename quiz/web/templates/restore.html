@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+
+{% block title %}Restore a backup &middot; Daily Recall{% endblock %}
+
+{% block content %}
+{% if error %}
+  <h1>Restore a backup</h1>
+  <p class="error" role="alert">{{ error }}</p>
+  <section class="panel">
+    {% include "partials/restore_form.html" %}
+  </section>
+{% else %}
+  <h1>Replace everything?</h1>
+  <section class="panel">
+    {% for name, summary, last_answer in sides %}
+      <p>
+        <strong>{{ name }}</strong>:
+        {{ summary.topics }} topic{{ "s" if summary.topics != 1 }},
+        {{ summary.cards }} card{{ "s" if summary.cards != 1 }},
+        {{ summary.answers }} answer{{ "s" if summary.answers != 1 }}.
+        {{ last_answer }}
+      </p>
+    {% endfor %}
+  </section>
+  <p>Everything in the app is replaced by the {{ called }}, including your settings. The app first saves a copy of
+    what is there now.</p>
+  <form class="stacked-form" method="post" action="/settings/restore/confirm">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button class="button button-danger button-big" type="submit">Replace everything</button>
+    <a class="button button-big" href="/settings">Cancel</a>
+  </form>
+{% endif %}
+{% endblock %}

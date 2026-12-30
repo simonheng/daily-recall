@@ -7,6 +7,12 @@
 
 {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
 {% if is_saved %}<p class="lead" role="status">Your settings are saved.</p>{% endif %}
+{% if restored == "true" %}
+  <p class="lead" role="status">Your backup is restored. What was here before is under Earlier copies. If the app is
+    open on another device or in another tab, load that page again.</p>
+{% elif restored == "again" %}
+  <p class="lead" role="status">This backup was already restored. To restore it again, choose it again.</p>
+{% endif %}
 
 <form method="post" action="/settings">
   <section class="panel">
@@ -59,5 +65,29 @@
   <p>One file with your notes, cards, answers, settings and progress. Keep it on another device. Your API keys are
     not in it: they stay where the app is installed.</p>
   <a class="button" href="/settings/backup">Download backup</a>
+
+  <h3>Restore a backup</h3>
+  <p>This replaces everything in the app. You first see what is in the file.</p>
+  {% include "partials/restore_form.html" %}
+
+  {% if earlier_copies %}
+    <details class="folded">
+      <summary>Earlier copies ({{ earlier_copies|length }})</summary>
+      <div class="folded-content">
+        <p class="hint">Made by the app itself, on this device.</p>
+        <ul class="copy-list">
+          {% for copy in earlier_copies %}
+            <li class="copy">
+              <p>{{ copy.made_at }} &middot; {{ copy.reason }}</p>
+              <form class="row-actions" method="post" action="/settings/restore-copy">
+                <input type="hidden" name="copy_name" value="{{ copy.name }}">
+                <button class="button button-small" type="submit">Go back to this copy</button>
+              </form>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </details>
+  {% endif %}
 </section>
 {% endblock %}

@@ -53,28 +53,46 @@ You need Docker with Compose.
    docker compose up -d --build
    ```
 
-> **Who can use it?** There is no password. Everyone on your network can open port 8000, read, download and delete your
-> notes, and spend your credit if you use Claude or OpenAI. Use it on a home network only, and never forward the port in
-> your router.
+> **Who can use it?** There is no password. Everyone on your network can open port 8000, read, delete, download and
+> replace all your notes, and spend your credit if you use Claude or OpenAI. Use it on a home network only, and never
+> forward the port in your router.
 
 **Update:** run `git pull`, then `docker compose up -d --build` again.
 
 **Your data** is one file, `/data/daily_recall.db`, in the Docker volume `daily-recall_data`. It stays when you update or
 run `docker compose down`. `docker compose down -v` deletes it. To make a backup, open **Settings** and tap **Download
-backup**. Keep that file on another device: the copies the app makes itself are on the same disk as your notes.
+backup**. Keep that file on another device: the copies the app makes itself are on the same disk as your notes. To put a
+backup back, choose it under **Restore a backup** on the same page. You first see what is in it. Then it replaces
+everything in the app.
 
-Before an update changes the database, the app saves a copy next to it, and keeps the last three. When the app does not
-start any more, you can put such a copy back. The second command lists them:
+Before an update changes the database, and before a restore, the app saves a copy next to it, and keeps the last three of
+each. **Settings** lists them under **Earlier copies**, with a button to go back to one.
+
+When the app does not start any more, first see why: `docker compose logs app`. A wrong setting or a full disk does not
+need an older copy. If you do need one, put it back in a terminal. The second command lists the copies, with their dates in
+the names. The third one keeps the database of now too, as `replaced-` and a number:
 
 ```bash
 docker compose stop
 docker compose run --rm app ls /data
-docker compose run --rm app sh -c 'cp /data/NAME-OF-THE-COPY.db /data/daily_recall.db && rm -f /data/daily_recall.db-journal'
+docker compose run --rm app sh -c '
+  cd /data && cp NAME-OF-THE-COPY.db new.db && old=replaced-$(date +%s) &&
+  for end in db db-journal; do [ ! -e daily_recall.$end ] || mv daily_recall.$end $old.$end; done &&
+  mv new.db daily_recall.db'
 docker compose start
 ```
 
 After an update, first get the version from before, as in
 [Going back to an older version](docs/SETUP-LLM.md#going-back-to-an-older-version).
+
+**Moving to another device**
+
+1. On the old device, open **Settings** and tap **Download backup**.
+2. Install the app on the new device, as above, with its own `.env` and keys: a backup has none of them. It has to be the
+   same version of the app as on the old device, or a newer one.
+3. Open the new one, go to **Settings**, choose the file and tap **Check this backup**, and then **Replace everything**.
+
+From then on use only the new one, because the two don't stay in sync.
 
 ### Try it without a language model
 
