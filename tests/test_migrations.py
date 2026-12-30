@@ -219,6 +219,27 @@ def test_existing_cards_are_not_set_aside_and_removed_ones_stay_removed(first_ve
         assert [(card.set_aside, card.suspended) for card in cards] == [(False, False), (False, True)]
 
 
+def test_cards_set_aside_before_there_were_reasons_count_as_small_details(first_version_engine):
+    """An empty other answer is what says "a small detail"."""
+    with first_version_engine.begin() as connection:
+        for statement in [
+            "ALTER TABLE cards ADD COLUMN content JSON",
+            "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
+            "ALTER TABLE cards ADD COLUMN set_aside BOOLEAN NOT NULL DEFAULT 0",
+            "UPDATE cards SET set_aside = 1 WHERE id = 2",
+        ]:
+            connection.execute(text(statement))
+
+    init_db(first_version_engine)
+    after_first_start = all_rows(first_version_engine)
+    init_db(first_version_engine)
+
+    assert all_rows(first_version_engine) == after_first_start
+    with make_session_factory(first_version_engine)() as db:
+        cards = db.query(Card).order_by(Card.id).all()
+        assert [(card.set_aside, card.other_answer) for card in cards] == [(False, ""), (True, "")]
+
+
 def test_an_older_version_of_the_app_can_still_add_cards(empty_engine):
     init_db(empty_engine)
 
@@ -234,4 +255,5 @@ def test_an_older_version_of_the_app_can_still_add_cards(empty_engine):
         )
 
     with make_session_factory(empty_engine)() as db:
-        assert db.get(Card, 1).set_aside is False
+        card = db.get(Card, 1)
+        assert (card.set_aside, card.other_answer) == (False, "")

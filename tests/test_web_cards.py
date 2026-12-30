@@ -195,6 +195,19 @@ def test_putting_a_card_back_twice_changes_nothing(client, web_db):
     assert reload(web_db, card.id).set_aside is False
 
 
+def test_putting_back_forgets_the_other_answer(client, web_db):
+    (card,) = add_left_out_cards(web_db, 1)
+    card.other_answer = "The new oven made better bread."
+    web_db.commit()
+
+    response = put_back(client, card)
+
+    put_back_card = reload(web_db, card.id)
+    assert (put_back_card.set_aside, put_back_card.other_answer) == (False, "")
+    assert f'id="card-{card.id}"' in response.text
+    assert "new oven" not in response.text
+
+
 def test_putting_back_an_unknown_card_is_404(client):
     assert client.post("/cards/999/put-back").status_code == 404
 

@@ -5,7 +5,13 @@ from datetime import UTC, date, datetime, timedelta
 import pytest
 from sqlalchemy import select
 
-from quiz.daily_quiz import answer_current_card, current_card, start_quiz, todays_quiz
+from quiz.daily_quiz import (
+    answer_current_card,
+    current_card,
+    is_being_asked,
+    start_quiz,
+    todays_quiz,
+)
 from quiz.models import Card, NoteSource, Rating, Review, StudyDay
 from quiz.question_types.kinds import Kind
 from quiz.quiz_days import quiz_day_of
@@ -137,3 +143,27 @@ def test_skipping_the_last_card_finishes_the_quiz_and_the_day_too(db, source):
 
     assert quiz.is_finished
     assert db.get(StudyDay, TODAY).cards_reviewed == 1
+
+
+def test_only_the_current_card_of_todays_quiz_is_being_asked(db, source):
+    first, second = add_cards(db, source, 2)
+    assert not is_being_asked(db, first.id, TODAY)
+
+    quiz = start_quiz(db, NOW)
+
+    assert is_being_asked(db, first.id, TODAY)
+    assert not is_being_asked(db, second.id, TODAY)
+    assert not is_being_asked(db, first.id, TODAY + timedelta(days=1))
+    answer(db, quiz)
+    assert is_being_asked(db, second.id, TODAY)
+    answer(db, quiz)
+    assert not is_being_asked(db, second.id, TODAY)
+
+
+def test_asking_which_card_is_being_asked_does_not_move_the_quiz_on(db, source):
+    first, second = add_cards(db, source, 2)
+    quiz = start_quiz(db, NOW)
+    first.suspended = True
+
+    assert not is_being_asked(db, second.id, TODAY)
+    assert quiz.cards_done == 0

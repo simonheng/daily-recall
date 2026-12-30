@@ -3,12 +3,19 @@
 import pytest
 
 from quiz.config import Settings
+from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.kinds import Kind
 from tests.factories import make_example_card, make_source, make_topic
 from tests.quiz_page import start_quiz
+from tests.raw_cards import (
+    GOOD_ANSWER,
+    NO_OTHER_ANSWERS,
+    importance_answer,
+    other_answers_response,
+)
 
 NOTHING_SUITABLE = {"cards": []}
 STOIC_NOTES = "The Stoics say that virtue alone brings happiness, and that fortune cannot harm the sage."
@@ -51,6 +58,41 @@ def test_adding_notes_asks_only_the_card_maker_also_for_a_comparison(
     assert len(card_maker.calls) == 3
     assert card_maker.calls[-1].system == COMPARISON_PROMPT.system
     assert answer_checker.calls == []
+
+
+TYPED_CARD = {
+    "kind": "free_text",
+    "question": "What cannot harm the sage?",
+    "answer": "Fortune.",
+    "choices": [],
+    "source_quote": "fortune cannot harm the sage",
+}
+
+
+@pytest.mark.parametrize(
+    ("other_answers", "rewrite", "grades"),
+    [
+        (other_answers_response("Other people."), [{"possible": False}], 1),
+        (NO_OTHER_ANSWERS, [], 0),
+    ],
+    ids=["a suspected card", "no suspected card"],
+)
+def test_the_answer_checker_only_grades_the_other_answer_to_a_new_card(
+    client, web_db, card_maker, answer_checker, other_answers, rewrite, grades
+):
+    topic = make_topic(web_db)
+    web_db.commit()
+    card = {"cards": [TYPED_CARD]}
+    for response in [card, GOOD_ANSWER, importance_answer("2"), other_answers, *rewrite, NOTHING_SUITABLE]:
+        card_maker.queue(response)
+    if grades:
+        answer_checker.queue({"verdict": "wrong", "feedback": ""})
+
+    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": STOIC_NOTES})
+
+    assert [call.system for call in answer_checker.calls] == [GRADING_SYSTEM_PROMPT] * grades
+    assert card_maker.responses == []
+    assert GRADING_SYSTEM_PROMPT not in [call.system for call in card_maker.calls]
 
 
 def test_regenerating_asks_only_the_card_maker(client, web_db, card_maker, answer_checker):

@@ -102,7 +102,8 @@ def what_leaves_the_home(settings: Settings) -> str:
     # A debate is about the whole section the card was made from, not only about its quote.
     answers_sent = (
         f"The answers you type are sent to {answers_company}, each with its card and the piece of your notes "
-        "it was made from, up to about a page."
+        "it was made from, up to about a page. Some new cards are sent too, each with its quote, to check "
+        "that the question is fair."
     )
     if cards_company and answers_company:
         return f"{notes_sent} {answers_sent}"

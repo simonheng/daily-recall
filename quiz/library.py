@@ -17,7 +17,7 @@ PASTED_NOTES_NAME = "Pasted notes"
 # Notes with one of these statuses still have cards coming.
 UNFINISHED_STATUSES = (SourceStatus.PENDING, SourceStatus.GENERATING)
 
-# Set aside as a small detail, and not removed by the user since.
+# Set aside while cards were made, and not removed by the user since.
 LEFT_OUT_CARDS = (Card.set_aside.is_(True), Card.suspended.is_(False))
 
 
@@ -193,14 +193,31 @@ def remove_card(db: Session, card: Card) -> None:
     db.flush()
 
 
-def set_card_aside(db: Session, card: Card) -> None:
-    """Keep a new card out of all quizzes. Does nothing when the user answered or removed it meanwhile."""
+def is_untouched(card: Card, question: str, answer: str) -> bool:
+    """Never answered, still in the quiz, and still with these texts."""
+    # Line by line, because a browser sends the text of a saved form with other line ends.
+    texts_now = (card.question.splitlines(), card.answer.splitlines())
+    return (
+        card.review_count == 0
+        and card.is_active
+        and texts_now == (question.splitlines(), answer.splitlines())
+    )
+
+
+def set_card_aside(db: Session, card: Card, other_answer: str = "") -> None:
+    """Keep a new card out of all quizzes. Does nothing when the user answered or removed it meanwhile.
+
+    Give `other_answer` when an answer besides the card's may be right too; without it the card is a small
+    detail.
+    """
     if card.review_count == 0 and not card.suspended:
         card.set_aside = True
+        card.other_answer = other_answer
         db.flush()
 
 
 def put_card_back(db: Session, card: Card) -> None:
     """Make a card that was set aside a normal card again. Doing it twice is fine."""
     card.set_aside = False
+    card.other_answer = ""
     db.flush()

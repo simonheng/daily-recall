@@ -23,7 +23,8 @@ typed questions you then see the answer and rate yourself. Only making new cards
 A model has two jobs:
 
 - the **card maker** makes the cards from your notes,
-- the **answer checker** judges what you type in a quiz.
+- the **answer checker** judges what you type in a quiz. While cards are made it also grades a possible other answer to
+  some new cards, to check that the question is fair.
 
 For each job, `.env` says which kind of model does it, called the provider, and which model. The providers are `ollama`,
 `anthropic` (that is Claude), `openai` and `mock` (no model at all, see
@@ -254,7 +255,9 @@ also asks OpenAI not to save what the model writes. The details are on
 The app asks a model for two jobs:
 
 - The **card maker** makes the cards from your notes. It works once for every piece of notes you add.
-- The **answer checker** judges what you type in a quiz. It works every day.
+- The **answer checker** judges what you type in a quiz. It works every day. While cards are made it also grades a
+  possible other answer to some new cards: the card maker suspects that it is right too, and the answer checker says
+  whether you would be marked right for typing it.
 
 So you can let a strong model make your cards, and a free one at home check your answers. With the same provider and
 model for both, that is one model. Both jobs use the same Ollama, and the same key for Claude or for OpenAI.
@@ -266,7 +269,8 @@ What leaves your home, where "a company" is Anthropic (Claude) or OpenAI:
   two topics. So new notes on one topic can send pieces of your other topics too, also of topics you added when
   everything stayed at home. When Ollama checks your answers, what you type stays at home.
 - With a company's model as answer checker, the answers you type are sent to that company, each with its card and the
-  piece of your notes it was made from.
+  piece of your notes it was made from. So are some new cards, each with its quote, while cards are made: those to which
+  another answer may be right too.
 
 Good to know:
 

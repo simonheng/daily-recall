@@ -50,7 +50,7 @@ on the same day.
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
 | Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
 | Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
-| LLM | Ollama, the Claude API or the OpenAI API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker) |
+| LLM | Ollama, the Claude API or the OpenAI API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker), which also tries out another answer on new free-text cards |
 
 ## The types
 
@@ -101,22 +101,24 @@ These are the normal cards. One request per section makes both kinds.
 
 #### Which cards are left out
 
-A card about a small detail is set aside: it is saved, but it is in no quiz and in no count of cards. The topic page
-lists these cards under "Left out", where **Put back** makes one a normal new card, with its old place in the order of
-new cards. They have no Edit or Remove before that.
+A card is set aside when it is about a small detail, or when it is a free-text card whose question another answer fits
+too (see "Which questions are fair"). It is saved, but it is in no quiz and in no count of cards. The topic page lists
+these cards under "Left out", each with its reason, and for the second reason with the other answer. **Put back** makes
+one a normal new card, with its old place in the order of new cards, and forgets the other answer. They have no Edit or
+Remove before that.
 
 - When all multiple-choice and free-text cards of a section are saved, the card maker rates them together in one
   extra request: 1 (a detail), 2 (good to know) or 3 (changes how you see the subject). Only the 1s are set aside.
-- The request holds the title of the topic, and each question with its answer. Of the requests that make cards, only
-  this one lets the model use what it knows besides the notes, because it only chooses: no question, answer or quote
-  changes.
+- The request holds the title of the topic, and each question with its answer. It lets the model use what it knows
+  besides the notes, because it only chooses: no question, answer or quote changes. Of the other requests that make
+  cards, only the search for another right answer does so too, and that answer never gets into a card.
 - Special cards, comparisons, imported cards and cards made before are not rated. A section without normal cards
   costs no extra request.
 - When in doubt, a card stays in the quiz. All cards of the section stay when the request fails, without an error on
   the page, and also when making or checking them failed halfway, without the request. A card that was answered or
   removed during the request stays as it is.
 - A card that is already in a quiz in progress when it is set aside is skipped there.
-- "Regenerate cards" deletes the left-out cards too, also those that were put back, and rates the new ones.
+- "Regenerate cards" deletes the left-out cards too, also those that were put back, and rates and checks the new ones.
 
 ### Free text
 
@@ -153,6 +155,35 @@ answer must hold what the question asks for and nothing more.
   `scripts/eval_generation.py` prints all three, and is where you see them.
 - As with puzzles, only new cards from the LLM are judged: not imported, saved or edited ones, and not comparisons.
 - Multiple-choice cards are not judged: their answer is tapped, not typed.
+
+#### Which questions are fair
+
+The reader is marked wrong when their answer differs in meaning from the card's. So a question to which another answer is
+right too, such as "Why did the bakery do well?" when the notes give one reason and there was a second, punishes a reader
+who knows the subject. The prompt asks for no such question, but a model does not see this well while it writes ten
+cards. So new free-text cards are checked afterwards (`quiz/llm/fairness.py`), per section, after the importance rating
+and before the special card:
+
+1. **Suspect** (card maker, one request for all typed cards of the section): which questions have another right answer?
+2. **Grade** (answer checker, per suspected card): the other answer is graded as if the reader had typed it. "correct":
+   the question is fair, done. "partial" or "wrong": it is unfair.
+3. **Rewrite** (card maker): a new question, answer and quote. They pass what a new free-text card passes: the quote is in
+   this section, and the answer check, which may shorten the answer. Otherwise there is no rewrite.
+4. **Once more** steps 1 and 2 for the new card alone. When it is fair, it takes the place of the old texts. The card
+   keeps its id, its schedule and its place in the order. A rewrite is only logged.
+5. No rewrite, or still unfair: the **original** card is set aside, with the other answer of step 1. Its question, answer
+   and quote stay as they were. There is never a second rewrite.
+
+- Only new free-text cards of the LLM are checked: from new notes and "Regenerate cards". Not multiple choice, special
+  cards, comparisons, imported, edited or put-back cards, cards made before, or cards that the rating called a detail.
+  When the rating failed, all typed cards of the section are checked.
+- When in doubt, a card stays as it is and in the quiz. A failed request ends the check of this section, so that a model
+  that hangs does not cost minutes per card. The cards already handled stay handled, nothing is shown on the page, and the
+  next section is checked again. An answer to step 1 with other numbers or another form counts as a failed request.
+- A card that was answered, removed or edited during the check is not changed or set aside. Edited means that its question
+  or answer is no longer the text that was saved, so saving the edit form without a change is no edit.
+- Nor is the card that today's quiz is asking right now: what the reader is typing must not be graded against another
+  question. A card further on in the quiz comes with its new texts, or is skipped.
 
 ### Order, match and sort
 
@@ -230,8 +261,10 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
 
 - `Card.content`: JSON, null for `multiple_choice`, `free_text` and `defend_view`. Its shape depends on the kind.
 - `Card.other_source_id`: the second note source of a `compare_topics` card, null for all others.
-- `Card.set_aside`: true for a card that was left out as a small detail and not put back. It is not `suspended`,
+- `Card.set_aside`: true for a card that was left out while cards were made and not put back. It is not `suspended`,
   which is what **Remove** does. `Card.is_active`, and `ACTIVE_CARDS` for queries, mean neither of the two.
+- `Card.other_answer`: for a card left out because of its question, the answer that may be right too. It comes from the
+  model's own knowledge. Empty for a small detail, so there is no column for the reason.
 - `Card.answer`: for the four item types (order, match, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage.
@@ -557,6 +590,8 @@ def start_quiz(db, now) -> DailyQuiz | None                    # the one in prog
                                                                # first quiz at the same moment
 def choose_card_ids(db, now) -> list[int]                      # build_daily_session with the settings
 def current_card(db, quiz) -> Card | None                      # skips removed, set aside and deleted cards; None when done
+def is_being_asked(db, card_id, today) -> bool                 # the current card of today's unfinished quiz;
+                                                               # does not move the quiz on
 def answer_current_card(db, quiz, rating, answer_text, now, feedback="") -> None
 def go_to_next_card(db, quiz) -> None                          # after the last card the day counts toward the streak
 ```
@@ -577,11 +612,27 @@ def generate_cards(provider, topic_title, section, previous_section="") -> Itera
                                                                # cards that are ready to save
 def generate_special_card(provider, kind, topic_title, section) -> GeneratedCard | None
 def generate_comparison(provider, topic_title, section, other_topic_title, other_section) -> GeneratedCard | None
+def checked_free_text_card(provider, raw_card: dict, section) -> GeneratedCard | None
+                                                               # a free-text card made apart from the others,
+                                                               # after the same checks
 
 # importance.py
 def find_minor_cards(provider, topic_title, cards: list[GeneratedCard]) -> dict[int, str]
                                                                # the positions in `cards` of the small details,
                                                                # each with the model's reason
+# fairness.py
+def find_other_answers(card_maker, topic_title, cards: list[GeneratedCard]) -> dict[int, str]
+                                                               # position -> another answer that may be right too
+def check_question(card_maker, answer_checker, topic_title, section, card, other_answer) -> QuestionCheck
+                                                               # steps 2 to 5 for one suspected card.
+                                                               # QuestionCheck(rewritten_card, other_answer):
+                                                               # with neither the card is fair as it is
+
+# numbered_cards.py: what importance.py and fairness.py share
+def cards_user_prompt(topic_title, cards: list[GeneratedCard]) -> str
+def items_by_position(response: dict, card_count) -> dict[int, dict]
+                                                               # LLMError: wrong form, number or double
+
 # puzzle_checks.py
 def check_puzzle(provider, prompt: PuzzleCheckPrompt, question, puzzle, section) -> Verdict    # Verdict(good, reason)
 
@@ -609,7 +660,9 @@ out:
   `{"same": true}` for `is_right_guess`, `{"objection": ...}` for `raise_objection`,
   `{"not_asked": ..., "answers": true, "good": true}` for `check_answer`, `{"answer": ...}` for `shorten_answer`,
   `{..., "reason": ..., "good": true}` for `check_puzzle` and
-  `{"cards": [{"number": "1", "reason": ..., "rating": "2"}]}` for `find_minor_cards`.
+  `{"cards": [{"number": "1", "reason": ..., "rating": "2"}]}` for `find_minor_cards`,
+  `{"cards": [{"number": "1", "other_answer": ..., "unfair": false}]}` for `find_other_answers` and
+  `{"possible": true, "question": ..., "answer": ..., "source_quote": ...}` for the rewrite in `check_question`.
 - The raw cards of the three puzzles may have `items_are` and `matches_are` (match), `groups_are` (sort), and a `when`
   per event (order). Those of `defend_view` may have `reasons`. Of these the app only reads `when`, to check it.
 
@@ -628,6 +681,11 @@ How the functions behave:
 - `find_minor_cards` sends the cards as numbered lines. Only a card whose `rating` is the text `"1"` is minor, so a
   card the answer skips is not. A number that is no card on the list, or comes twice, means the numbering can't be
   trusted: then, and for an answer of another form, it raises LLMError and no card is set aside.
+- `find_other_answers` reads the numbers in the same way. Only a card whose `unfair` is exactly true and whose
+  `other_answer` is not blank or "none" (any case, with or without a full stop) is suspected.
+- `check_question` knows nothing of the database. It asks the answer checker only for the grades and the card maker for
+  all the rest, and passes an LLMError on. It logs at info level why there was no rewrite, starting with "No fair
+  question".
 - Blank messages never reach the LLM. A blank guess is not right, a debate with a blank argument or a blank reply is
   judged wrong, and `raise_objection` answers a blank argument with a fixed request to make a case.
 - `MockProvider` supports every request, so the whole app can be tried without an LLM.
@@ -635,7 +693,8 @@ How the functions behave:
 ### `quiz/generation/job.py` (core)
 
 For each section: `generate_cards`, which also gets the section before it, then `find_minor_cards` for the cards it
-saved, then one special card, taking the next kind from `SPECIAL_KINDS` each time. The first kind depends on the id of
+saved, then `find_other_answers` and `check_question` for the free-text cards that stay, then one special card, taking
+the next kind from `SPECIAL_KINDS` each time. The first kind depends on the id of
 the note source, so that several short notes don't all get the same kind. After the last section: up to 2 comparisons
 with sections from other topics.
 
@@ -646,6 +705,11 @@ with sections from other topics.
   All sections done but still generating means that comparisons are being made.
 - The small details are set aside only after all normal cards of the section are saved, so a crash in between loses
   nothing. A failed `find_minor_cards` is only logged. Notes of which every card was left out are done, not failed.
+- `run_generation` and `start_generation` take two functions: one gives the card maker, the other the answer checker.
+  Both are needed, so that no card is sent to a model that was not chosen for it.
+- `check_typed_questions` saves what came of each card right away, with `save_question_check`: it looks whether the notes
+  are still there, whether the card is untouched (`is_untouched` in `quiz/library.py`) and not being asked, and writes, all
+  in one transaction. No database session is open during a request.
 - Notes are recognised by their id and creation time, because SQLite gives the id of deleted notes to new ones.
 - A section of another topic that is already in a comparison with this topic is not used again. Regenerating a note source
   also deletes the comparisons that other topics made with it, because the new run makes new ones.

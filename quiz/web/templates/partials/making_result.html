@@ -10,8 +10,8 @@
   {% endif %}
   {% if left_out_count %}
     <p>
-      {{ left_out_count }} small detail{{ "s were" if left_out_count != 1 else " was" }} left out. You can put
-      {{ "them" if left_out_count != 1 else "it" }} back under "Left out" below.
+      {{ left_out_count }} card{{ "s were" if left_out_count != 1 else " was" }} left out. "Left out" below says why,
+      and lets you put {{ "them" if left_out_count != 1 else "it" }} back.
     </p>
   {% endif %}
   {% for notes in notes_with_problems %}

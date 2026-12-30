@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from quiz.config import Settings
-from quiz.llm import card_requests
+from quiz.llm import card_requests, fairness
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.anthropic import AnthropicProvider
 from quiz.llm.base import LLMError
@@ -25,7 +25,13 @@ from tests.llm_settings import (
     MOCK_MAKES_CARDS,
     llm_settings,
 )
-from tests.raw_cards import importance_answer
+from tests.raw_cards import (
+    GOOD_ANSWER,
+    NO_OTHER_ANSWERS,
+    importance_answer,
+    other_answers_response,
+    rewrite_response,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
 import check_llm  # noqa: E402
@@ -274,12 +280,16 @@ OTHER_SAMPLE = eval_generation.SAMPLES_DIR / "enchiridion.md"
 
 
 def test_evaluation_prints_cards_of_the_next_special_kind_or_of_all_kinds(capsys):
-    kept_with_one_kind = eval_generation.evaluate_file(MockProvider(), SAMPLE, all_kinds=False)
+    kept_with_one_kind = eval_generation.evaluate_file(
+        MockProvider(), MockProvider(), SAMPLE, all_kinds=False
+    )
     output = capsys.readouterr().out
     assert "[order_events]" in output and "[match_pairs]" in output
     assert "[defend_view]" not in output
 
-    kept_with_all_kinds = eval_generation.evaluate_file(MockProvider(), SAMPLE, all_kinds=True)
+    kept_with_all_kinds = eval_generation.evaluate_file(
+        MockProvider(), MockProvider(), SAMPLE, all_kinds=True
+    )
     assert "[defend_view]" in capsys.readouterr().out
     assert kept_with_all_kinds > kept_with_one_kind
 
@@ -290,15 +300,17 @@ def test_evaluation_compares_the_two_samples(capsys):
 
 
 @pytest.fixture
-def restore_card_logger():
-    """eval_generation.main() adds a handler to the logger and lowers its level."""
-    handlers, level = list(card_requests.logger.handlers), card_requests.logger.level
+def restore_loggers():
+    """eval_generation.main() adds a handler to two loggers and lowers their level."""
+    loggers = [card_requests.logger, fairness.logger]
+    before = [(logger, list(logger.handlers), logger.level) for logger in loggers]
     yield
-    card_requests.logger.handlers = handlers
-    card_requests.logger.setLevel(level)
+    for logger, handlers, level in before:
+        logger.handlers = handlers
+        logger.setLevel(level)
 
 
-def test_evaluation_counts_a_dropped_card(monkeypatch, capsys, tmp_path, restore_card_logger):
+def test_evaluation_counts_a_dropped_card(monkeypatch, capsys, tmp_path, restore_loggers):
     notes = tmp_path / "notes.md"
     notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
     card_with_invented_quote = {
@@ -318,7 +330,7 @@ def test_evaluation_counts_a_dropped_card(monkeypatch, capsys, tmp_path, restore
 
 
 def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
-    monkeypatch, capsys, tmp_path, restore_card_logger
+    monkeypatch, capsys, tmp_path, restore_loggers
 ):
     notes = tmp_path / "notes.md"
     notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
@@ -330,7 +342,14 @@ def test_evaluation_shows_a_shortened_answer_without_counting_it_as_dropped(
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
     provider = FakeProvider(
-        [{"cards": [card]}, extra, {"answer": "The soul."}, importance_answer("2"), {"cards": []}]
+        [
+            {"cards": [card]},
+            extra,
+            {"answer": "The soul."},
+            importance_answer("2"),
+            NO_OTHER_ANSWERS,
+            {"cards": []},
+        ]
     )
     monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
@@ -349,14 +368,14 @@ def test_evaluation_sends_each_section_with_the_one_before_it(tmp_path):
     notes.write_text(f"{first}\n\n{second}", encoding="utf-8")
     provider = FakeProvider([{"cards": []}] * 4)
 
-    eval_generation.evaluate_file(provider, notes, all_kinds=False)
+    eval_generation.evaluate_file(provider, FakeProvider(), notes, all_kinds=False)
 
     assert "<before>" not in provider.calls[0].user
     assert f"<before>\n{first.strip()}\n</before>" in provider.calls[2].user
 
 
 def test_evaluation_shows_an_answer_that_could_not_be_shortened(
-    monkeypatch, capsys, tmp_path, restore_card_logger
+    monkeypatch, capsys, tmp_path, restore_loggers
 ):
     notes = tmp_path / "notes.md"
     notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
@@ -368,7 +387,14 @@ def test_evaluation_shows_an_answer_that_could_not_be_shortened(
     }
     extra = {"not_asked": "in any way", "answers": True, "good": False}
     provider = FakeProvider(
-        [{"cards": [card]}, extra, {"answer": "The soul."}, importance_answer("2"), {"cards": []}]
+        [
+            {"cards": [card]},
+            extra,
+            {"answer": "The soul."},
+            importance_answer("2"),
+            NO_OTHER_ANSWERS,
+            {"cards": []},
+        ]
     )
     monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
     monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
@@ -381,7 +407,7 @@ def test_evaluation_shows_an_answer_that_could_not_be_shortened(
     assert "Kept 1 cards, dropped 0 because of a problem." in printed
 
 
-def test_evaluation_uses_the_card_maker_and_names_it(monkeypatch, capsys, tmp_path, restore_card_logger):
+def test_evaluation_uses_the_card_maker_and_names_it(monkeypatch, capsys, tmp_path, restore_loggers):
     notes = tmp_path / "notes.md"
     notes.write_text("Things themselves do not touch the soul.", encoding="utf-8")
     settings = llm_settings(**MOCK_MAKES_CARDS)
@@ -390,11 +416,13 @@ def test_evaluation_uses_the_card_maker_and_names_it(monkeypatch, capsys, tmp_pa
 
     assert eval_generation.main() == 0
 
-    assert "Provider: No LLM, only simple rules to try out the app." in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "Provider: No LLM, only simple rules to try out the app." in printed
+    assert f"Answer checker: {settings.answer_checker().description()}." in printed
 
 
 def test_evaluation_prints_the_cards_that_would_be_left_out(capsys):
-    eval_generation.evaluate_file(MockProvider(), SAMPLE, all_kinds=False)
+    eval_generation.evaluate_file(MockProvider(), MockProvider(), SAMPLE, all_kinds=False)
 
     left_out = [line for line in capsys.readouterr().out.splitlines() if "LEFT OUT: " in line]
     sections = eval_generation.read_sections(SAMPLE)
@@ -414,9 +442,110 @@ def test_evaluation_goes_on_when_a_section_could_not_be_rated(capsys, tmp_path):
         [cards, LLMError("Ollama timed out"), nothing, cards, importance_answer("1"), nothing]
     )
 
-    assert eval_generation.evaluate_file(provider, notes, all_kinds=False) == 2
+    assert eval_generation.evaluate_file(provider, FakeProvider(), notes, all_kinds=False) == 2
 
     printed = capsys.readouterr().out
     assert "  NOT RATED: Ollama timed out" in printed
     assert "  LEFT OUT: Where does harm come from? (A reason.)" in printed
     assert len(provider.calls) == 6
+
+
+TYPED_CARD = {
+    "kind": "free_text",
+    "question": "What does harm come from?",
+    "answer": "Our own judgement.",
+    "source_quote": EXAMPLE_QUOTE,
+}
+REWRITE = rewrite_response("What does harm come from, as judged by us?", "Our judgement.", EXAMPLE_QUOTE)
+SUSPECTED = [
+    "  SUSPECTED: What does harm come from?",
+    "      answer:",
+    "        Our own judgement.",
+    "      other answer:",
+    "        Other people.",
+]
+
+
+def evaluate_typed_card(monkeypatch, capsys, tmp_path, card_maker: list, grades: list) -> list[str]:
+    """Run the script on notes with one typed card and return the printed lines."""
+    notes = tmp_path / "notes.md"
+    notes.write_text(EXAMPLE_QUOTE, encoding="utf-8")
+    cards = [{"cards": [TYPED_CARD]}, GOOD_ANSWER, importance_answer("2")]
+    provider = FakeProvider([*cards, *card_maker, {"cards": []}])
+    answer_checker = FakeProvider(grades)
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
+    monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
+    monkeypatch.setattr(eval_generation, "get_answer_checker", lambda settings: answer_checker)
+    monkeypatch.setattr(sys, "argv", ["eval_generation.py", str(notes)])
+
+    assert eval_generation.main() == 0
+
+    assert provider.responses == [] and answer_checker.responses == []
+    return capsys.readouterr().out.splitlines()
+
+
+def following(printed: list[str], first_line: str, count: int) -> list[str]:
+    start = printed.index(first_line)
+    return printed[start : start + count]
+
+
+WRONG_GRADE = {"verdict": "wrong", "feedback": ""}
+ASKED = other_answers_response("Other people.")
+
+
+def test_evaluation_prints_a_cleared_question(monkeypatch, capsys, tmp_path, restore_loggers):
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, [ASKED], [GRADE])
+
+    assert following(printed, SUSPECTED[0], 6) == [*SUSPECTED, "  CLEARED"]
+
+
+def test_evaluation_prints_a_rewritten_question(monkeypatch, capsys, tmp_path, restore_loggers):
+    card_maker = [ASKED, REWRITE, GOOD_ANSWER, NO_OTHER_ANSWERS]
+
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, card_maker, [WRONG_GRADE])
+
+    assert following(printed, "  REWRITTEN: What does harm come from, as judged by us?", 5)[1:] == [
+        "      answer:",
+        "        Our judgement.",
+        "      quote:",
+        f"        {EXAMPLE_QUOTE}",
+    ]
+
+
+def test_evaluation_says_why_a_question_is_left_out(monkeypatch, capsys, tmp_path, restore_loggers):
+    card_maker = [ASKED, {"possible": False}]
+
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, card_maker, [WRONG_GRADE])
+
+    assert "  LEFT OUT AS UNFAIR" in printed
+    assert any(line.startswith("  No fair question could be made") for line in printed)
+    assert "Kept 1 cards, dropped 0 because of a problem." in printed
+
+
+def test_evaluation_counts_a_rewrite_that_the_checks_refuse(monkeypatch, capsys, tmp_path, restore_loggers):
+    card_maker = [ASKED, REWRITE | {"source_quote": "Harm comes from the gods."}]
+
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, card_maker, [WRONG_GRADE])
+
+    assert any(line.startswith("  DROPPED: ") for line in printed)
+    assert "  LEFT OUT AS UNFAIR" in printed
+    assert "Kept 1 cards, dropped 1 because of a problem." in printed
+
+
+def test_evaluation_goes_on_after_a_failed_check(monkeypatch, capsys, tmp_path, restore_loggers):
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, [ASKED], [LLMError("Ollama timed out")])
+
+    assert "  NOT CHECKED: Ollama timed out" in printed
+    assert "Kept 1 cards, dropped 0 because of a problem." in printed
+
+
+def test_evaluation_does_not_check_a_detail(capsys, tmp_path):
+    notes = tmp_path / "notes.md"
+    notes.write_text(EXAMPLE_QUOTE, encoding="utf-8")
+    cards = [{"cards": [TYPED_CARD]}, GOOD_ANSWER, importance_answer("1")]
+    provider = FakeProvider([*cards, {"cards": []}])
+
+    eval_generation.evaluate_file(provider, FakeProvider(), notes, all_kinds=False)
+
+    assert provider.responses == []
+    assert "SUSPECTED" not in capsys.readouterr().out

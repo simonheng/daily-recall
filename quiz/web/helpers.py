@@ -112,10 +112,13 @@ def start_card_generation(request: Request, source_id: int) -> None:
     def make_card_maker() -> LLMProvider:
         return card_maker_for(app)
 
+    def make_answer_checker() -> LLMProvider:
+        return answer_checker_for(app)
+
     if app.state.run_jobs_in_background:
-        job.start_generation(app.state.session_factory, make_card_maker, source_id)
+        job.start_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
     else:
-        job.run_generation(app.state.session_factory, make_card_maker, source_id)
+        job.run_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
 
 
 def utc_now() -> datetime:

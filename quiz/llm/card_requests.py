@@ -89,6 +89,18 @@ def generate_comparison(
     return cards[0] if cards else None
 
 
+def checked_free_text_card(provider: LLMProvider, raw_card: dict, section: str) -> GeneratedCard | None:
+    """A free-text card for one that was made apart from the others, after the same checks: its quote is in
+    the section and its answer fits the question, perhaps after shortening. None when it does not pass.
+
+    Raises LLMError when the LLM fails.
+    """
+    cards = _valid_cards([raw_card | {"kind": str(Kind.FREE_TEXT)}], section)
+    if not cards:
+        return None
+    return _with_fitting_answer(provider, cards[0])
+
+
 def _normal_cards_user_prompt(topic_title: str, section: str, previous_section: str) -> str:
     if not previous_section:
         return SECTION_USER_PROMPT.format(topic_title=topic_title, section=section)

@@ -1,3 +1,4 @@
+from dataclasses import replace
 from itertools import chain
 from pathlib import Path
 
@@ -5,6 +6,7 @@ import pytest
 
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.grading import grade_answer
 from quiz.llm.importance import find_minor_cards
 from quiz.llm.mock import MockProvider
@@ -115,11 +117,24 @@ def test_who_am_i_skips_words_that_the_clues_use():
     assert generate_special_card(MockProvider(), Kind.WHO_AM_I, "Notes", section) is None
 
 
-@pytest.mark.parametrize(("card_count", "minor"), [(1, []), (2, []), (3, [2]), (4, [3])])
-def test_the_last_of_three_or_more_cards_is_a_detail(card_count, minor):
+@pytest.mark.parametrize(("card_count", "minor"), [(1, []), (2, []), (3, [0]), (4, [0])])
+def test_the_first_of_three_or_more_cards_is_a_detail(card_count, minor):
     (card, *_) = all_cards(MockProvider(), "Meditations", SECTION)
 
     assert list(find_minor_cards(MockProvider(), "Meditations", [card] * card_count)) == minor
+
+
+def test_an_answer_with_because_is_taken_to_be_unfair_and_cannot_be_rewritten():
+    (card, *_) = all_cards(MockProvider(), "Meditations", SECTION)
+    reason_card = replace(card, answer="He retreats because his soul is quiet.")
+
+    other_answers = find_other_answers(MockProvider(), "Meditations", [card, reason_card])
+
+    assert other_answers == {1: "Mock answer (no LLM): for another reason."}
+    result = check_question(
+        MockProvider(), MockProvider(), "Meditations", SECTION, reason_card, other_answers[1]
+    )
+    assert result == QuestionCheck(other_answer=other_answers[1])
 
 
 def test_compares_two_sections():

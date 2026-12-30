@@ -94,10 +94,14 @@ class Card(Base):
     review_count: Mapped[int] = mapped_column(Integer, default=0)
     # Removed by the user: kept in the database, never shown in quizzes.
     suspended: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Set aside by the card maker as a small detail: in no quiz until the user puts it back. `suspended` is
-    # what the user chose with Remove; this the user never chose. The default in the database is for older
-    # versions of the app, which don't know the column.
+    # Set aside while cards were made, as a small detail or because of its question: in no quiz until the user
+    # puts it back. `suspended` is what the user chose with Remove; this the user never chose. The default in
+    # the database is for older versions of the app, which don't know the column.
     set_aside: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Only for a card set aside because of its question: an answer that may be right too, from the model's own
+    # knowledge. Empty means a small detail, so there is no column for the reason, and cards set aside before
+    # are details by themselves.
+    other_answer: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     topic: Mapped[Topic] = relationship(back_populates="cards")

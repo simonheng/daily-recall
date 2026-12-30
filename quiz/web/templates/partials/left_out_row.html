@@ -2,6 +2,11 @@
   <p class="card-kind">{{ KIND_LABELS[card.kind] }}</p>
   <p class="card-question">{{ card.question }}</p>
   <p class="multiline">{{ card.answer }}</p>
+  {% if card.other_answer %}
+    <p class="hint">Left out because another answer may be right too: “{{ card.other_answer }}”</p>
+  {% else %}
+    <p class="hint">Left out as a small detail.</p>
+  {% endif %}
   <div class="row-actions">
     <button class="button button-small" hx-post="/cards/{{ card.id }}/put-back"
             hx-target="closest .card-row" hx-swap="outerHTML">Put back</button>

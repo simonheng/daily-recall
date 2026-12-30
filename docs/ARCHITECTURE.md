@@ -22,8 +22,16 @@ twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
 Not every good card is worth a place in the quiz. When the normal cards of a section are saved, the model is asked, in
 one more request, to rate each of them from 1 to 3 ([importance.py](../quiz/llm/importance.py)). The ones about a small
 detail are set aside: they are in no quiz, and the topic page lists them under "Left out", where you can put them back.
-In making cards, this is the only time the model may use what it knows besides your notes, and it only chooses: no
-question, answer or quote changes. When the request fails, all cards stay.
+Here the model may use what it knows besides your notes, because it only chooses: no question, answer or quote changes.
+When the request fails, all cards stay.
+
+The free-text cards that stay are then checked for a question that is unfair ([fairness.py](../quiz/llm/fairness.py)):
+one to which another answer is right too, so that a reader who knows the subject would be marked wrong. The card maker
+says which ones it suspects, and may use its own knowledge for that. The answer checker grades the other answer as if you
+had typed it. When it is not accepted, the card maker writes a new question, which gets the same checks. A card for which
+that does not work is left out, and "Left out" shows the other answer. The other answer never gets into a card. When a
+request fails, the cards stay as they are. A card you answered, removed or edited meanwhile, or that the quiz is asking
+right now, is not touched.
 
 With this many cards, making them takes a while: on a small home computer about 1.5 minutes per section for the
 normal cards (with 2 to 4 cards it was about 45 seconds), not counting the checks below.
@@ -190,9 +198,10 @@ comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py), 
 the [mock](../quiz/llm/mock.py) for the demo all have it. The code that asks something does not know which model
 answers.
 
-There are two roles. The **card maker** is asked for everything while cards are being made: the cards, their checks,
-shorter answers, which cards are small details, and comparisons. The **answer checker** is asked for everything in a
-quiz: the grade, a guess, the objection and the verdict of a debate. `.env` says for each role which provider and model
+There are two roles. The **card maker** is asked for almost everything while cards are being made: the cards, their
+checks, shorter answers, which cards are small details, which questions are unfair and how to rewrite them, and
+comparisons. The **answer checker** is asked for everything in a quiz: the grade, a guess, the objection and the verdict
+of a debate. It has one job while cards are made: grading the other answer to a question that may be unfair. `.env` says for each role which provider and model
 it has ([config.py](../quiz/config.py)), and usually both are the same. The app and the scripts do not start until all
 that the two roles need is filled in: one message names what is missing. When one model fails, the app does not try the
 other: that could send notes to Anthropic or OpenAI unasked.
@@ -321,6 +330,8 @@ From notes to saved cards, in `quiz/generation/`:
 | [schemas.py](../quiz/llm/schemas.py) | Small helpers to describe the form of the model's answers |
 | [card_requests.py](../quiz/llm/card_requests.py) | Asks the model for cards |
 | [importance.py](../quiz/llm/importance.py) | Asks the model which normal cards are about small details |
+| [fairness.py](../quiz/llm/fairness.py) | Is another answer to a new typed question right too? Rewrites the question, or says to leave the card out |
+| [numbered_cards.py](../quiz/llm/numbered_cards.py) | How the rating and the fairness check send a section's cards in one request, and read the answer |
 | [puzzle_checks.py](../quiz/llm/puzzle_checks.py) | Asks the model whether a new order, match or sort puzzle, or a view to defend, is good. What it asks about each is with its type |
 | [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
 

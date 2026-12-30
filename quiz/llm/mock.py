@@ -7,6 +7,7 @@ types is judged by the key words it shares with the expected answer. The results
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError
 from quiz.llm.card_prompts import GENERATION_PROMPT
+from quiz.llm.fairness import REWRITE_SYSTEM_PROMPT, SUSPECT_SYSTEM_PROMPT
 from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT, MINOR
 from quiz.llm.mock_cards import (
     WORD,
@@ -28,6 +29,8 @@ MIN_GRADING_WORD_LENGTH = 3
 CORRECT_OVERLAP = 0.6
 PARTIAL_OVERLAP = 0.25
 
+MOCK_OTHER_ANSWER = "Mock answer (no LLM): for another reason."
+
 
 class MockProvider:
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
@@ -36,6 +39,11 @@ class MockProvider:
             return {"cards": make_mock_cards(_text_in_tag(user, "section"))}
         if system == IMPORTANCE_SYSTEM_PROMPT:
             return {"cards": make_mock_ratings(len(_text_in_tag(user, "cards").splitlines()))}
+        if system == SUSPECT_SYSTEM_PROMPT:
+            return {"cards": make_mock_other_answers(_text_in_tag(user, "cards").splitlines())}
+        if system == REWRITE_SYSTEM_PROMPT:
+            # A rewrite would not show in the demo, a question that is left out does.
+            return {"possible": False, "question": "", "answer": "", "source_quote": ""}
         if system == ANSWER_CHECK_SYSTEM_PROMPT:
             return {"not_asked": "nothing", "answers": True, "good": True}
         for kind, prompt in SPECIAL_PROMPTS.items():
@@ -106,14 +114,26 @@ def content_words(text: str) -> set[str]:
 
 
 def make_mock_ratings(card_count: int) -> list[dict]:
-    """Call the last of three or more cards a detail, so that the demo has a card that is left out."""
+    """Call the first of three or more cards a detail, so that the demo has a card that is left out. Not the
+    last one, which can be the only typed card.
+    """
     ratings = ["2"] * card_count
     if card_count >= 3:
-        ratings[-1] = MINOR
+        ratings[0] = MINOR
     return [
         {"number": str(number), "reason": "Mock rating (no LLM).", "rating": rating}
         for number, rating in enumerate(ratings, start=1)
     ]
+
+
+def make_mock_other_answers(card_lines: list[str]) -> list[dict]:
+    """Suspect every card with "because" in it, so that the demo has a question that is left out."""
+    items = []
+    for number, line in enumerate(card_lines, start=1):
+        unfair = "because" in line.lower()
+        other_answer = MOCK_OTHER_ANSWER if unfair else "none"
+        items.append({"number": str(number), "other_answer": other_answer, "unfair": unfair})
+    return items
 
 
 def make_mock_objection(notes: str) -> str:

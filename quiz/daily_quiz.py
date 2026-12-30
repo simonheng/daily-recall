@@ -66,6 +66,12 @@ def current_card(db: Session, quiz: DailyQuiz) -> Card | None:
     return None
 
 
+def is_being_asked(db: Session, card_id: int, today: date) -> bool:
+    """Is this the current card of today's quiz? Unlike current_card, it does not move the quiz on."""
+    quiz = todays_quiz(db, today)
+    return quiz is not None and not quiz.is_finished and quiz.current_card_id == card_id
+
+
 def answer_current_card(
     db: Session, quiz: DailyQuiz, rating: int, answer_text: str, now: datetime, feedback: str = ""
 ) -> None:

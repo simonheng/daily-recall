@@ -1,4 +1,4 @@
-"""Try card generation on the sample notes with the configured card maker.
+"""Try card generation on the sample notes with the configured card maker and answer checker.
 
 Usage: uv run python scripts/eval_generation.py [--all-kinds] [notes.md ...]
 
@@ -9,6 +9,10 @@ card that compares the first two.
 
 Prints the cards, every answer that was shortened or could not be, which cards the app would leave out as
 small details, and how many cards the checks dropped, so prompt changes can be compared by eye.
+
+It also prints every typed card that may have another right answer as SUSPECTED, followed by CLEARED,
+REWRITTEN or LEFT OUT AS UNFAIR, or NOT CHECKED when a request failed. A rewrite that the checks refuse shows
+and counts as DROPPED.
 """
 
 import argparse
@@ -23,18 +27,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from quiz.cards.checks import GeneratedCard  # noqa: E402
 from quiz.config import get_settings  # noqa: E402
 from quiz.generation.comparisons import most_related_sections  # noqa: E402
-from quiz.llm.base import LLMError, LLMProvider, get_card_maker  # noqa: E402
+from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker  # noqa: E402
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card  # noqa: E402
 from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
+from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers  # noqa: E402
+from quiz.llm.fairness import logger as fairness_logger  # noqa: E402
 from quiz.llm.importance import find_minor_cards  # noqa: E402
 from quiz.notes.chunking import split_into_sections  # noqa: E402
+from quiz.question_types.kinds import Kind  # noqa: E402
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND  # noqa: E402
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
 
 class DropCounter(logging.Handler):
-    """Prints what card_requests.py logs about rejected cards and long answers, and counts the rejected."""
+    """Prints what card_requests.py logs about rejected cards and long answers, and what fairness.py logs
+    about questions without a fair rewrite, and counts the rejected cards.
+    """
 
     def __init__(self):
         super().__init__()
@@ -49,6 +58,8 @@ class DropCounter(logging.Handler):
             print(f"  SHORTENED: {message}")
         elif message.startswith("Kept the whole answer"):
             print(f"  NOT SHORTENED: {message}")
+        elif message.startswith("No fair question"):
+            print(f"  {message}")
 
 
 def print_card(card: GeneratedCard) -> None:
@@ -79,31 +90,80 @@ def print_indented(label: str, text: str) -> None:
         print(f"        {line}")
 
 
-def print_left_out(provider: LLMProvider, topic_title: str, normal_cards: list[GeneratedCard]) -> None:
-    """Print which of a section's normal cards the app would set aside as small details."""
+def print_left_out(provider: LLMProvider, topic_title: str, normal_cards: list[GeneratedCard]) -> set[int]:
+    """Print which of a section's normal cards the app would set aside as small details, and return their
+    positions.
+    """
     if not normal_cards:
-        return
+        return set()
     try:
         minor_cards = find_minor_cards(provider, topic_title, normal_cards)
     except LLMError as error:
         # As in the app, a failed rating stops nothing: all cards of the section would stay.
         print(f"  NOT RATED: {error}")
-        return
+        return set()
     for position, reason in minor_cards.items():
         print(f"  LEFT OUT: {normal_cards[position].question} ({reason})")
+    return set(minor_cards)
+
+
+def print_question_checks(
+    card_maker: LLMProvider,
+    answer_checker: LLMProvider,
+    topic_title: str,
+    section: str,
+    typed_cards: list[GeneratedCard],
+) -> None:
+    """Print which typed cards may have another right answer, and what the app would do with them."""
+    if not typed_cards:
+        return
+    try:
+        other_answers = find_other_answers(card_maker, topic_title, typed_cards)
+        for position, other_answer in other_answers.items():
+            card = typed_cards[position]
+            print(f"  SUSPECTED: {card.question}")
+            print_indented("answer:", card.answer)
+            print_indented("other answer:", other_answer)
+            check = check_question(card_maker, answer_checker, topic_title, section, card, other_answer)
+            print_question_check(check)
+    except LLMError as error:
+        # As in the app, the other cards of the section would stay as they are.
+        print(f"  NOT CHECKED: {error}")
+
+
+def print_question_check(check: QuestionCheck) -> None:
+    if check.rewritten_card is not None:
+        print(f"  REWRITTEN: {check.rewritten_card.question}")
+        print_indented("answer:", check.rewritten_card.answer)
+        print_indented("quote:", check.rewritten_card.source_quote)
+    elif check.other_answer:
+        print("  LEFT OUT AS UNFAIR")
+    else:
+        print("  CLEARED")
 
 
 def evaluate_section(
-    provider: LLMProvider, topic_title: str, section: str, previous_section: str, special_kinds: list[str]
+    card_maker: LLMProvider,
+    answer_checker: LLMProvider,
+    topic_title: str,
+    section: str,
+    previous_section: str,
+    special_kinds: list[str],
 ) -> list[GeneratedCard]:
     """Make and print the cards for one section, and return them."""
-    cards = list(chain.from_iterable(generate_cards(provider, topic_title, section, previous_section)))
+    cards = list(chain.from_iterable(generate_cards(card_maker, topic_title, section, previous_section)))
     for card in cards:
         print_card(card)
-    print_left_out(provider, topic_title, cards)
+    minor_positions = print_left_out(card_maker, topic_title, cards)
+    typed_cards = [
+        card
+        for position, card in enumerate(cards)
+        if card.kind == Kind.FREE_TEXT and position not in minor_positions
+    ]
+    print_question_checks(card_maker, answer_checker, topic_title, section, typed_cards)
 
     for kind in special_kinds:
-        special_card = generate_special_card(provider, kind, topic_title, section)
+        special_card = generate_special_card(card_maker, kind, topic_title, section)
         if special_card is None:
             print(f"  [{kind}] no card for this section")
             continue
@@ -112,7 +172,7 @@ def evaluate_section(
     return cards
 
 
-def evaluate_file(provider: LLMProvider, path: Path, all_kinds: bool) -> int:
+def evaluate_file(card_maker: LLMProvider, answer_checker: LLMProvider, path: Path, all_kinds: bool) -> int:
     """Generate cards for every section of one file and return how many were kept."""
     sections = read_sections(path)
     print(f"\n=== {path.name}: {len(sections)} sections ===")
@@ -123,7 +183,9 @@ def evaluate_file(provider: LLMProvider, path: Path, all_kinds: bool) -> int:
         next_kind = SPECIAL_KINDS[index % len(SPECIAL_KINDS)]
         special_kinds = SPECIAL_KINDS if all_kinds else [next_kind]
         previous_section = sections[index - 1] if index > 0 else ""
-        cards = evaluate_section(provider, topic_title_of(path), section, previous_section, special_kinds)
+        cards = evaluate_section(
+            card_maker, answer_checker, topic_title_of(path), section, previous_section, special_kinds
+        )
         kept_total += len(cards)
     return kept_total
 
@@ -175,15 +237,20 @@ def main() -> int:
 
     settings = get_settings()
     drop_counter = DropCounter()
-    card_request_logger.setLevel(logging.INFO)
-    card_request_logger.addHandler(drop_counter)
+    for logger in [card_request_logger, fairness_logger]:
+        logger.setLevel(logging.INFO)
+        logger.addHandler(drop_counter)
 
     try:
-        provider = get_card_maker(settings)
+        card_maker = get_card_maker(settings)
+        answer_checker = get_answer_checker(settings)
         print(f"Provider: {settings.card_maker().description()}.")
-        kept_total = sum(evaluate_file(provider, path, arguments.all_kinds) for path in paths)
+        print(f"Answer checker: {settings.answer_checker().description()}.")
+        kept_total = sum(
+            evaluate_file(card_maker, answer_checker, path, arguments.all_kinds) for path in paths
+        )
         if len(paths) >= 2:
-            kept_total += evaluate_comparison(provider, paths[0], paths[1])
+            kept_total += evaluate_comparison(card_maker, paths[0], paths[1])
     except LLMError as error:
         print(f"\nLLM error: {error}")
         return 1

@@ -125,6 +125,8 @@ def assert_fits_schema(value: object, schema: dict) -> None:
         case "string":
             assert isinstance(value, str)
             assert value in schema.get("enum", [value])
+        case "boolean":
+            assert isinstance(value, bool)
         case _:
             pytest.fail(f"unexpected type {schema['type']}")
 

@@ -19,6 +19,7 @@ ADD_CARD_COLUMN_STATEMENTS = {
     "content": "ALTER TABLE cards ADD COLUMN content JSON",
     "other_source_id": "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
     "set_aside": "ALTER TABLE cards ADD COLUMN set_aside BOOLEAN NOT NULL DEFAULT 0",
+    "other_answer": "ALTER TABLE cards ADD COLUMN other_answer TEXT NOT NULL DEFAULT ''",
 }
 # The same for `preferences`. The default is what settings saved before the column existed get.
 ADD_PREFERENCES_COLUMN_STATEMENTS = {

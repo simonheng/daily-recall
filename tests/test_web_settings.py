@@ -208,7 +208,8 @@ NOTES_AND_ANSWERS = "Your notes and the answers you type are sent to {company}. 
 NOTES_SENT = "Your notes are sent to {company} to make the cards. " + ALL_TOPICS
 ANSWERS_SENT = (
     "The answers you type are sent to {company}, each with its card and the piece of your notes it was made "
-    "from, up to about a page."
+    "from, up to about a page. Some new cards are sent too, each with its quote, to check that the question "
+    "is fair."
 )
 ONLY_NOTES = NOTES_SENT + " The answers you type stay at home."
 ONLY_ANSWERS = ANSWERS_SENT + " The rest of your notes stays at home."

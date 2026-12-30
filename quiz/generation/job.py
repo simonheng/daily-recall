@@ -7,12 +7,18 @@ When all normal cards of a section are saved, one more request asks which of the
 and those are set aside: they are in no quiz unless the user puts them back. When that request fails, all of
 them stay, without a message on the page.
 
+Then the free-text cards that stay are checked for a question that another answer fits too
+(quiz/llm/fairness.py). Such a card is rewritten or set aside. This is the only step that asks the answer
+checker; all other requests go to the card maker. A failed request ends this check for the section, again
+without a message.
+
 Progress is written to the NoteSource row after every section (sections_done / sections_total), and the topic
 page and the home page ask for it while cards are being made. All sections done but still generating means
 that comparisons are being made. Cards are saved as soon as they are ready, so a failing request never loses
-the cards saved before it. A free-text card, a puzzle or a view to defend is ready only after its check. A
-card that the check refuses drops only that card. When the request for a check fails (the model gives no
-answer), that card is lost, and for a free-text card also the section's free-text cards still to be checked.
+the cards saved before it. A free-text card is ready only after the check of its answer, a puzzle or a view
+to defend only after its check. A card that such a check refuses drops only that card. When the request for
+it fails (the model gives no answer), that card is lost, and for a free-text card also the section's free-text
+cards whose answer is still to be checked. The later check for another right answer loses nothing.
 """
 
 import logging
@@ -24,21 +30,25 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from quiz.cards.checks import GeneratedCard
+from quiz.daily_quiz import is_being_asked
 from quiz.db import session_scope
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
-from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source, set_card_aside
+from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source, is_untouched, set_card_aside
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.importance import find_minor_cards
-from quiz.models import Card, NoteSource, SourceStatus
+from quiz.models import Card, NoteSource, SourceStatus, utc_now
 from quiz.notes.chunking import split_into_sections
+from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
+from quiz.quiz_days import quiz_day_of
 from quiz.scheduler import new_card_schedule
 
 logger = logging.getLogger(__name__)
 
 SessionFactory = sessionmaker[Session]
-# Returns the card maker.
+# Returns the card maker or the answer checker.
 ProviderFactory = Callable[[], LLMProvider]
 
 INTERRUPTED_MESSAGE = "Card generation was interrupted because the app restarted. Press Regenerate."
@@ -49,12 +59,15 @@ MAX_COMPARISONS = 2
 
 
 def start_generation(
-    session_factory: SessionFactory, make_provider: ProviderFactory, source_id: int
+    session_factory: SessionFactory,
+    make_card_maker: ProviderFactory,
+    make_answer_checker: ProviderFactory,
+    source_id: int,
 ) -> threading.Thread:
     """Run card generation for one note source in a background thread and return that thread."""
     thread = threading.Thread(
         target=run_generation,
-        args=(session_factory, make_provider, source_id),
+        args=(session_factory, make_card_maker, make_answer_checker, source_id),
         name=f"generate-cards-{source_id}",
         daemon=True,
     )
@@ -62,7 +75,12 @@ def start_generation(
     return thread
 
 
-def run_generation(session_factory: SessionFactory, make_provider: ProviderFactory, source_id: int) -> None:
+def run_generation(
+    session_factory: SessionFactory,
+    make_card_maker: ProviderFactory,
+    make_answer_checker: ProviderFactory,
+    source_id: int,
+) -> None:
     """Ask the LLM for cards for every section of the notes, then for comparisons with other topics.
 
     Unexpected errors are shown on the topic page, because in a background thread they would vanish.
@@ -72,7 +90,7 @@ def run_generation(session_factory: SessionFactory, make_provider: ProviderFacto
         return
 
     try:
-        job = start_job(session_factory, make_provider(), source_key)
+        job = start_job(session_factory, make_card_maker(), make_answer_checker(), source_key)
         for section_index in range(len(job.sections)):
             make_section_cards(job, section_index)
         make_comparisons(job)
@@ -89,7 +107,8 @@ class GenerationJob:
     """What the steps of one run share."""
 
     session_factory: SessionFactory
-    provider: LLMProvider
+    card_maker: LLMProvider
+    answer_checker: LLMProvider
     source_key: SourceKey
     topic_id: int
     topic_title: str
@@ -103,7 +122,12 @@ class NotesDeletedError(Exception):
     """The user deleted the notes while cards were being made from them."""
 
 
-def start_job(session_factory: SessionFactory, provider: LLMProvider, source_key: SourceKey) -> GenerationJob:
+def start_job(
+    session_factory: SessionFactory,
+    card_maker: LLMProvider,
+    answer_checker: LLMProvider,
+    source_key: SourceKey,
+) -> GenerationJob:
     """Split the notes into sections and mark the source as generating."""
     with session_scope(session_factory) as db:
         source = get_source(db, source_key)
@@ -114,7 +138,8 @@ def start_job(session_factory: SessionFactory, provider: LLMProvider, source_key
         source.error = ""
         return GenerationJob(
             session_factory=session_factory,
-            provider=provider,
+            card_maker=card_maker,
+            answer_checker=answer_checker,
             source_key=source_key,
             topic_id=source.topic_id,
             topic_title=source.topic.title,
@@ -139,7 +164,7 @@ def finish_job(job: GenerationJob) -> None:
 
 def make_section_cards(job: GenerationJob, section_index: int) -> None:
     """The normal cards and one special card. The normal ones are saved first, so a later failure can't lose
-    them. A card that the LLM checks is saved only after its check."""
+    them. A free-text card is saved only after the check of its answer, a puzzle or a view after its check."""
     section = job.sections[section_index]
     previous_section = job.sections[section_index - 1] if section_index > 0 else ""
     # Starting at the source's id gives short notes, which have only one section, different kinds too.
@@ -148,7 +173,7 @@ def make_section_cards(job: GenerationJob, section_index: int) -> None:
     make_normal_cards(job, section, previous_section)
 
     try:
-        special_card = generate_special_card(job.provider, special_kind, job.topic_title, section)
+        special_card = generate_special_card(job.card_maker, special_kind, job.topic_title, section)
         if special_card is not None:
             save_cards(job, [special_card])
     except LLMError as error:
@@ -160,27 +185,37 @@ def make_section_cards(job: GenerationJob, section_index: int) -> None:
 
 def make_normal_cards(job: GenerationJob, section: str, previous_section: str) -> None:
     """The multiple-choice and free-text cards of a section. Once all are saved, the small details among them
-    are set aside.
+    are set aside, and the other free-text cards are checked.
     """
     cards: list[GeneratedCard] = []
     card_ids: list[int] = []
     try:
         # Saving also stops the job when the notes were deleted meanwhile, so no more is asked then.
-        for ready_cards in generate_cards(job.provider, job.topic_title, section, previous_section):
+        for ready_cards in generate_cards(job.card_maker, job.topic_title, section, previous_section):
             card_ids += save_cards(job, ready_cards)
             cards += ready_cards
     except LLMError as error:
         remember_error(job, error)
         return
 
-    if cards:
-        set_minor_cards_aside(job, cards, card_ids)
+    if not cards:
+        return
+    minor_positions = set_minor_cards_aside(job, cards, card_ids)
+    typed_cards = {
+        card_id: card
+        for position, (card_id, card) in enumerate(zip(card_ids, cards, strict=True))
+        if card.kind == Kind.FREE_TEXT and position not in minor_positions
+    }
+    check_typed_questions(job, section, typed_cards)
 
 
-def set_minor_cards_aside(job: GenerationJob, cards: list[GeneratedCard], card_ids: list[int]) -> None:
-    """`card_ids` are the ids under which `cards` were saved. When in doubt, a card stays in the quiz."""
+def set_minor_cards_aside(job: GenerationJob, cards: list[GeneratedCard], card_ids: list[int]) -> set[int]:
+    """Set the small details aside and return their positions in `cards`, which were saved under `card_ids`.
+
+    When in doubt, a card stays in the quiz.
+    """
     try:
-        minor_cards = find_minor_cards(job.provider, job.topic_title, cards)
+        minor_cards = find_minor_cards(job.card_maker, job.topic_title, cards)
     except LLMError as error:
         # Not remembered for the page: it would say that some cards could not be made, and all were.
         logger.warning(
@@ -188,13 +223,66 @@ def set_minor_cards_aside(job: GenerationJob, cards: list[GeneratedCard], card_i
             job.source_key.id,
             error,
         )
-        return
+        return set()
 
     with session_scope(job.session_factory) as db:
         get_source(db, job.source_key)
         for position, reason in minor_cards.items():
             set_card_aside(db, db.get(Card, card_ids[position]))
             logger.info("A card about a small detail (%s): %r", reason, cards[position].question)
+    return set(minor_cards)
+
+
+def check_typed_questions(job: GenerationJob, section: str, typed_cards: dict[int, GeneratedCard]) -> None:
+    """Rewrite or set aside the cards, given by their ids, to whose question another answer is right too.
+
+    When in doubt, a card stays as it is.
+    """
+    if not typed_cards:
+        return
+    card_ids, cards = list(typed_cards), list(typed_cards.values())
+    try:
+        other_answers = find_other_answers(job.card_maker, job.topic_title, cards)
+        for position, other_answer in other_answers.items():
+            check = check_question(
+                job.card_maker,
+                job.answer_checker,
+                job.topic_title,
+                section,
+                cards[position],
+                other_answer,
+            )
+            save_question_check(job, card_ids[position], cards[position], check)
+    except LLMError as error:
+        # One failure ends the check of the section, as a model that hangs would cost minutes per card. Not
+        # remembered for the page, as with the rating.
+        logger.warning(
+            "Not all typed cards of a section of note source %s were checked: %s", job.source_key.id, error
+        )
+
+
+def save_question_check(
+    job: GenerationJob, card_id: int, card_as_made: GeneratedCard, check: QuestionCheck
+) -> None:
+    """Change the card as the check says, unless the user got to it meanwhile."""
+    with session_scope(job.session_factory) as db:
+        # Also for a fair question, so that the job stops asking when the notes were deleted.
+        get_source(db, job.source_key)
+        card = db.get(Card, card_id)
+        if not is_untouched(card, card_as_made.question, card_as_made.answer):
+            return
+        # What the reader is typing to the question on the screen must not be graded against another one.
+        if is_being_asked(db, card_id, quiz_day_of(utc_now())):
+            return
+
+        if check.rewritten_card is not None:
+            logger.info("Rewrote a question from %r to %r", card.question, check.rewritten_card.question)
+            card.question = check.rewritten_card.question
+            card.answer = check.rewritten_card.answer
+            card.source_quote = check.rewritten_card.source_quote
+        elif check.other_answer:
+            set_card_aside(db, card, check.other_answer)
+            logger.info("Left out a question with another right answer: %r", card.question)
 
 
 def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> list[int]:
@@ -256,7 +344,7 @@ def make_comparisons(job: GenerationJob) -> None:
 
 def make_comparison(job: GenerationJob, section: str, other: OtherSection) -> None:
     generated_card = generate_comparison(
-        job.provider, job.topic_title, section, other.topic_title, other.text
+        job.card_maker, job.topic_title, section, other.topic_title, other.text
     )
     if generated_card is None:
         return

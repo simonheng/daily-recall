@@ -121,9 +121,10 @@ def add_feedback(rows: Rows) -> None:
 
 
 def add_set_aside(rows: Rows) -> None:
-    """Cards saved before cards could be set aside are not."""
+    """Cards saved before cards could be set aside are not, and so have no other answer."""
     for card in rows["cards"]:
         card["set_aside"] = 0
+        card["other_answer"] = ""
 
 
 def start(database_file: Path) -> Engine:

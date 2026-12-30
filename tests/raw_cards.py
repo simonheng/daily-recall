@@ -125,3 +125,24 @@ def importance_answer(*ratings: str) -> dict:
             for number, rating in enumerate(ratings, start=1)
         ]
     }
+
+
+# What the LLM answers when it is asked which typed cards have another right answer, and none has one.
+NO_OTHER_ANSWERS = {"cards": []}
+
+
+def other_answers_response(*other_answers: str | None) -> dict:
+    """What the LLM answers when it is asked for other right answers, one per typed card. None is a card to
+    which there is none.
+    """
+    return {
+        "cards": [
+            {"number": str(number), "other_answer": other_answer or "none", "unfair": bool(other_answer)}
+            for number, other_answer in enumerate(other_answers, start=1)
+        ]
+    }
+
+
+def rewrite_response(question: str, answer: str, quote: str) -> dict:
+    """What the LLM answers when it rewrites a question that was too open."""
+    return {"possible": True, "question": question, "answer": answer, "source_quote": quote}
