@@ -228,7 +228,7 @@ adds up to 5 questions with facts that are not in your notes, each marked "AI-ch
 They can be wrong.
 
 - **Each tap costs extra.** Claude charges for searching the internet, on top of its usual price. In one trial with Sonnet
-  5.6, in December 2026, a tap cost about 20 cents.
+  5.6, in December 2026, a tap on a topic with 196 questions cost about 32 cents.
 - Nothing is searched by itself, and a search that failed is not repeated.
 - Web search can be switched off for your account in the Claude Console, under Capabilities. The button then says so
   after a tap.
