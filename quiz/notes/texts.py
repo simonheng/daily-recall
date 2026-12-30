@@ -22,7 +22,14 @@ BLOCK_BREAK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*+•–—▪◦‣·●○]|\d
 
 def simplified_text(text: str) -> str:
     """The text without case, accents, punctuation and a leading "the", to compare texts by what they say."""
-    return " ".join(_simplified_words(text)).removeprefix("the ")
+    return " ".join(simplified_words(text)).removeprefix("the ")
+
+
+def simplified_words(text: str) -> list[str]:
+    """The words of the text without case, accents and punctuation, "the" too."""
+    decomposed = unicodedata.normalize("NFKD", text.casefold())
+    without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
+    return re.findall(r"[^\W_]+", without_accents)
 
 
 def contains_words(text: str, words: str) -> bool:
@@ -58,12 +65,6 @@ def passage_quoted(quote: str, section: str) -> str | None:
     if contains_words(re.sub(r"-\s*", "", section), re.sub(r"-\s*", "", quote)):
         return quote
     return " ".join(_sentences_of_stretch(quote, sentences, start))
-
-
-def _simplified_words(text: str) -> list[str]:
-    decomposed = unicodedata.normalize("NFKD", text.casefold())
-    without_accents = "".join(char for char in decomposed if not unicodedata.combining(char))
-    return re.findall(r"[^\W_]+", without_accents)
 
 
 def _share_of_words_in(quote: str, section: str) -> float:
@@ -128,7 +129,7 @@ def _sentences_of_stretch(quote: str, sentences: list[str], start: int) -> list[
             touched.append((sentence, " ".join(words)))
         position += len(lowered) + 1
 
-    quote_words = set(_simplified_words(quote))
+    quote_words = set(simplified_words(quote))
     for edge in (0, -1):
         if len(touched) > 1 and not _is_mostly_quoted(touched[edge][1], quote_words):
             del touched[edge]
@@ -136,5 +137,5 @@ def _sentences_of_stretch(quote: str, sentences: list[str], start: int) -> list[
 
 
 def _is_mostly_quoted(text: str, quote_words: set[str]) -> bool:
-    words = _simplified_words(text)
+    words = simplified_words(text)
     return sum(word in quote_words for word in words) > len(words) / 2

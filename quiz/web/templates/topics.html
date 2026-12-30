@@ -6,13 +6,16 @@
 <h1>Topics</h1>
 
 {% if topics %}
+  {% include "partials/card_search.html" %}
   <ul class="topic-list">
     {% for overview in topics %}
       <li>
         <a class="topic-link" href="/topics/{{ overview.topic.id }}">
           <span class="topic-title">{{ overview.topic.title }}</span>
           {% if overview.topic.author %}<span class="topic-author">{{ overview.topic.author }}</span>{% endif %}
-          <span class="topic-count">{{ overview.card_count }} card{{ "s" if overview.card_count != 1 }}</span>
+          {% with topic_id = overview.topic.id, card_count = overview.card_count, is_update = false %}
+            {% include "partials/topic_count.html" %}
+          {% endwith %}
         </a>
       </li>
     {% endfor %}

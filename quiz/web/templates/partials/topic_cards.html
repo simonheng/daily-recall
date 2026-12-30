@@ -1,3 +1,4 @@
+{% set origin = "topic" %}
 <section class="panel" id="cards"{% if is_update %} hx-swap-oob="true"{% endif %}>
   <h2>Cards ({{ cards | length }})</h2>
   {% if cards %}

@@ -1,0 +1,6 @@
+{# The answer to Remove and Put back in a search result: the row, and the topic's new number of cards, which goes to
+   its place in the list below. #}
+{% include "partials/found_card.html" %}
+{% with topic_id = card.topic_id, is_update = true %}
+  {% include "partials/topic_count.html" %}
+{% endwith %}

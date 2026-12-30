@@ -261,7 +261,10 @@ def set_card_aside(db: Session, card: Card, other_answer: str = "") -> None:
 
 
 def put_card_back(db: Session, card: Card) -> None:
-    """Make a card that was set aside a normal card again. Doing it twice is fine."""
+    """Make a card that was removed or set aside a normal card again. Its schedule and answers stay as they
+    were. Doing it twice is fine.
+    """
+    card.suspended = False
     card.set_aside = False
     card.other_answer = ""
     db.flush()

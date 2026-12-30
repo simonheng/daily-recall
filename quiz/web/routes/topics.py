@@ -1,5 +1,5 @@
-"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; and the button for
-AI-chosen questions.
+"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; the button for
+AI-chosen questions; and the search for cards on the page Topics.
 
 While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
 notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
@@ -17,6 +17,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from quiz.cards.search import search_cards
 from quiz.library import (
     PASTED_NOTES_NAME,
     UNFINISHED_STATUSES,
@@ -72,9 +73,12 @@ class FinishedNotes:
 
 
 @router.get("/topics")
-def topics_page(request: Request) -> Response:
+def topics_page(request: Request, search: str = "") -> Response:
+    """The whole page, also for the search while typing, which takes its part out of it (card_search.html).
+    A piece of the page under this address could come back from the browser's cache as the page.
+    """
     with open_db(request) as db:
-        return render_topics_page(request, db)
+        return render_topics_page(request, db, search=search)
 
 
 @router.post("/topics")
@@ -363,8 +367,15 @@ def note_lists_context(db: Session, topic: Topic) -> dict:
     }
 
 
-def render_topics_page(request: Request, db: Session, error: str = "", status_code: int = 200) -> Response:
-    context = {"topics": list_topics(db), "error": error}
+def render_topics_page(
+    request: Request, db: Session, error: str = "", status_code: int = 200, search: str = ""
+) -> Response:
+    context = {
+        "topics": list_topics(db),
+        "error": error,
+        "search": search,
+        "found": search_cards(db, search),
+    }
     return templates.TemplateResponse(request, "topics.html", context, status_code=status_code)
 
 

@@ -163,6 +163,37 @@ def test_a_card_that_is_set_aside_is_chosen_only_once_it_is_put_back(db, source)
     assert build_daily_session(db, NOW) == [new_card]
 
 
+@pytest.mark.parametrize(
+    ("due_in_days", "asked_in_days"),
+    [(-20, 0), (3, 3)],
+)
+def test_a_removed_card_that_is_put_back_keeps_its_schedule_and_answers(
+    db, source, due_in_days, asked_in_days
+):
+    card_id = add_card(db, source, review_count=2, due=NOW + timedelta(days=due_in_days), suspended=True)
+    add_review(db, card_id, NOW - timedelta(days=30))
+    card = db.get(Card, card_id)
+    schedule = (card.due, card.fsrs_state, card.review_count)
+
+    put_card_back(db, card)
+
+    assert (card.due, card.fsrs_state, card.review_count) == schedule
+    assert [review.rating for review in card.reviews] == [Rating.GOOD]
+    if asked_in_days:
+        assert build_daily_session(db, NOW) == []
+    assert build_daily_session(db, NOW + timedelta(days=asked_in_days)) == [card_id]
+
+
+def test_putting_back_a_card_that_is_removed_and_left_out_makes_it_a_normal_card(db, source):
+    card = db.get(Card, add_card(db, source, suspended=True))
+    card.set_aside, card.other_answer = True, "Fate."
+
+    put_card_back(db, card)
+
+    assert (card.suspended, card.set_aside, card.other_answer) == (False, False, "")
+    assert build_daily_session(db, NOW) == [card.id]
+
+
 def test_session_is_limited_to_size(db, source):
     due_ids = [add_card(db, source, review_count=1, due=NOW - timedelta(days=day)) for day in range(3, 0, -1)]
     new_ids = [add_card(db, source, created_at=NOW - timedelta(days=day)) for day in range(3, 0, -1)]

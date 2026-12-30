@@ -150,7 +150,7 @@ never imports from `quiz/web/`, so its rules can be tested without a browser.
 ### Pages
 
 The server makes the HTML, and the browser keeps no data of its own. There is no JavaScript except
-[HTMX](https://htmx.org), and there are three kinds of requests:
+[HTMX](https://htmx.org), and there are four kinds of requests:
 
 - **Going to another page** is a normal link or form. The button "Start today's quiz" sends a form, and the server answers
   by sending the browser on to the quiz page.
@@ -164,6 +164,11 @@ The server makes the HTML, and the browser keeps no data of its own. There is no
   topic page has loaded. So adding notes leads to `/topics/5?added=12`, and the page says on top what came of those notes.
   And when the Back button brings the topic page from the browser's cache, it loads itself again, because its button
   would still say "Adding…".
+- **Searching while typing** is the field "Search cards" on the page Topics. It asks for `/topics?search=…` 0.3 seconds
+  after the last key, a newer search stops the older one, and the address changes with it, so that reloading and the
+  Back button show the same results. The server always answers with the whole page, and HTMX takes the results and their
+  number out of it. A piece of the page under the same address could come back from the browser's cache as the page.
+  HTMX stores no copy of this page in the browser, so no cards are kept there.
 
 The colours are in [style.css](../quiz/web/static/style.css), one block of variables per colour scheme, and nowhere else.
 `data-scheme` on `<html>` says which block counts. [helpers.py](../quiz/web/helpers.py) gives every whole page the scheme
@@ -205,7 +210,8 @@ browser and to the app, its requests are then the app's own.
 
 `/history` lists the quiz days with answers, and `/history/2026-12-27` shows the answers of one day. Both only read
 ([history.py](../quiz/history.py)). They are made from the saved reviews, so their count for today is the number on the
-home page. A removed card is only hidden from quizzes, so its answers stay. Deleting a topic or notes, or "Regenerate
+home page. A removed card is only hidden from quizzes, so its answers stay, and you can put it back: find it with the
+search on the page Topics. It keeps its schedule, so when its day has passed it is due at once. Deleting a topic or notes, or "Regenerate
 cards", deletes the cards and with them their answers. What a typed answer got as feedback from the model is saved with
 the review.
 
@@ -374,7 +380,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
 | [history.py](../quiz/history.py) | The answers of every quiz day, to look back at |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
-| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards, and setting cards aside and putting them back |
+| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards and setting them aside, and putting them back |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
 | [token_counts.py](../quiz/token_counts.py) | The tokens used by the card maker and the answer checker: adding to them without ever waiting, and loading them |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
@@ -410,6 +416,7 @@ What holds for every card, in `quiz/cards/`:
 |---|---|
 | [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
+| [search.py](../quiz/cards/search.py) | Finds the cards of all topics with the words you type, also removed and left-out ones |
 
 From notes to saved cards, in `quiz/generation/`:
 
@@ -450,7 +457,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
-| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history shows with the question |
+| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history and the search show with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests

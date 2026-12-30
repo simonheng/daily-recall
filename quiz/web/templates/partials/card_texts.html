@@ -1,0 +1,15 @@
+{#
+  The texts in the row of a card. A search result can be of any topic, so there the topic comes first. It also
+  has the clues or the passage, without which its question says nothing.
+#}
+{% from "macros.html" import ai_chosen_mark %}
+<p class="card-kind">
+  {% if origin == "search" %}{{ card.topic.title }} &middot;{% endif %}
+  {{ KIND_LABELS[card.kind] }}{% if card.other_source %} &middot; with {{ card.other_source.topic.title }}{% endif %}
+  {{- ai_chosen_mark(card) }}
+</p>
+<p class="card-question">{{ card.question }}</p>
+{% if origin == "search" %}
+  {% include "asked/" ~ card.kind ~ ".html" ignore missing %}
+{% endif %}
+<p class="multiline">{{ card.answer }}</p>

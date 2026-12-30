@@ -1,0 +1,38 @@
+{#
+  The field "Search cards" on the page Topics, with what it finds. While typing, HTMX asks for the whole page
+  and takes the results and the number from it. hx-history="false" keeps cards out of the browser's storage.
+  The results are outside the form, or the buttons of their rows would take over its HTMX attributes.
+#}
+<form class="stacked-form card-search" role="search" action="/topics" hx-get="/topics"
+      hx-trigger="submit, input delay:300ms" hx-sync="this:replace" hx-target="#found-cards"
+      hx-select="#found-cards" hx-swap="outerHTML" hx-select-oob="#found-count:innerHTML"
+      hx-replace-url="true" hx-history="false">
+  <label class="label" for="search">Search cards</label>
+  <input id="search" type="search" name="search" value="{{ search }}" autocomplete="off">
+  {# Only its text is replaced, so a screen reader reads just that. #}
+  <p class="hint" id="found-count" role="status">
+    {%- if found %}
+      {% if found.total == 0 %}
+        No cards found
+      {% elif found.total == 1 %}
+        1 card found
+      {% elif found.total == found.cards | length %}
+        {{ found.total }} cards found
+      {% else %}
+        {{ found.total }} cards found. These are the first {{ found.cards | length }}.
+      {% endif %}
+    {% endif -%}
+  </p>
+</form>
+<div id="found-cards">
+  {% if found and found.cards %}
+    <div class="panel">
+      <div class="card-list">
+        {% for found_card in found.cards %}
+          {% set card, content = found_card.card, found_card.content %}
+          {% include "partials/found_card.html" %}
+        {% endfor %}
+      </div>
+    </div>
+  {% endif %}
+</div>

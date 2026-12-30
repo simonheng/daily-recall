@@ -125,6 +125,17 @@ def test_remove_suspends_the_card_and_drops_the_row(client, web_db):
     assert reload(web_db, card.id).suspended is True
 
 
+def test_the_remove_button_of_the_topic_page_drops_its_row(client, web_db):
+    card = add_card(web_db)
+    button = QuizPage(client, client.get(f"/cards/{card.id}?origin=topic")).find_button("Remove")
+    assert button.attributes["hx-post"] == f"/cards/{card.id}/remove?origin=topic"
+
+    response = client.post(button.attributes["hx-post"])
+
+    assert response.text == ""
+    assert reload(web_db, card.id).suspended is True
+
+
 def test_unknown_card_is_404(client):
     assert client.get("/cards/999/edit").status_code == 404
 
@@ -151,7 +162,7 @@ def test_the_button_takes_the_place_of_its_row(client, web_db):
     page = client.get(f"/topics/{card.topic_id}").text
 
     button = (
-        f'<button class="button button-small" hx-post="/cards/{card.id}/put-back"\n'
+        f'<button class="button button-small" hx-post="/cards/{card.id}/put-back?origin=topic"\n'
         '            hx-target="closest .card-row" hx-swap="outerHTML">Put back</button>'
     )
     assert button in page

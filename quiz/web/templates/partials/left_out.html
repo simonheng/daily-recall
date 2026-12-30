@@ -1,5 +1,6 @@
 {# The cards that were set aside while cards were made, folded away. The wrapper is there without them too,
    so an update has a place to go. #}
+{% set origin = "topic" %}
 <div id="left-out"{% if is_update %} hx-swap-oob="true"{% endif %}>
   {% if left_out_cards %}
     <details class="panel folded">

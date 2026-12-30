@@ -1,9 +1,11 @@
-"""Edit or remove a single card, from the topic's card list or during the quiz, and put back a card that was
-set aside.
+"""Edit or remove a single card, from the topic's card list, the results of a search or during the quiz, and
+put back a card that was removed or set aside.
 
 The edit form takes the place of what it was opened from. `origin` says what that is:
 
 - "topic": the card's row in the topic's list. Save shows the new row.
+- "search": the card's row in the results of the search on the page Topics. Save shows the new row. Remove
+  and Put back show the row again too, in its new state.
 - "question": the card tools below a question in the quiz. Save shows the question again with the new texts.
 - "answer": the card tools below an answer in the quiz. Save only brings back the tools, because the answer
   may still have to be rated.
@@ -15,9 +17,10 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
+from sqlalchemy.orm import Session
 
 from quiz.cards.editing import CardEdit, CardEditError, card_edit_from, update_card
-from quiz.library import put_card_back, remove_card
+from quiz.library import count_active_cards, put_card_back, remove_card
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
@@ -27,7 +30,9 @@ from quiz.web.routes.topics import note_lists_context
 router = APIRouter()
 
 QuizOrigin = Literal["question", "answer"]
-Origin = Literal["topic", "question", "answer"]
+# Where a card has a row, with its buttons.
+RowOrigin = Literal["topic", "search"]
+Origin = Literal["topic", "search", "question", "answer"]
 
 
 @router.get("/cards/{card_id}/edit")
@@ -61,6 +66,8 @@ def save_card(
             return htmx_redirect("/quiz")
         if origin == "answer":
             return render_card_tools(request, card, origin, is_saved=True)
+        if origin == "search":
+            return render_found_card(request, card)
         return render_card_row(request, card)
 
 
@@ -71,28 +78,37 @@ def card_before_edit(request: Request, card_id: int, origin: Origin) -> Response
         card = get_or_404(db, Card, card_id)
         if origin == "topic":
             return render_card_row(request, card)
+        if origin == "search":
+            return render_found_card(request, card)
         return render_card_tools(request, card, origin)
 
 
 @router.post("/cards/{card_id}/remove")
-def remove_card_from_topic(request: Request, card_id: int) -> Response:
-    """Suspend the card. The empty response makes HTMX drop its row from the list."""
+def remove_card_from_quizzes(request: Request, card_id: int, origin: RowOrigin = "topic") -> Response:
+    """Suspend the card. On the topic page the empty response makes HTMX drop its row from the list. In the
+    results of a search the row stays, and says that the card is removed.
+    """
     with open_db(request) as db:
         card = get_or_404(db, Card, card_id)
         remove_card(db, card)
+        if origin == "search":
+            return render_found_card_and_count(request, db, card)
     return Response("")
 
 
 @router.post("/cards/{card_id}/put-back")
-def put_left_out_card_back(request: Request, card_id: int) -> Response:
-    """Put a card that was set aside back into the quizzes.
+def put_card_back_in_quizzes(request: Request, card_id: int, origin: RowOrigin = "topic") -> Response:
+    """Put a card that was removed or set aside back into the quizzes.
 
-    The answer holds only parts that go to other places on the page: the lists of notes and cards, and the
-    number of left-out cards. Nothing is left for the card's row in the left-out list, so HTMX drops it.
+    In the results of a search the answer is the card's row. On the topic page it holds only parts that go to
+    other places: the lists of notes and cards, and the number of left-out cards. Nothing is left for the
+    card's row in the left-out list, so HTMX drops it.
     """
     with open_db(request) as db:
         card = get_or_404(db, Card, card_id)
         put_card_back(db, card)
+        if origin == "search":
+            return render_found_card_and_count(request, db, card)
         context = {**note_lists_context(db, card.topic), "is_update": True}
         return templates.TemplateResponse(request, "partials/card_put_back.html", context)
 
@@ -122,7 +138,24 @@ def render_edit_form(
 
 
 def render_card_row(request: Request, card: Card) -> Response:
-    return templates.TemplateResponse(request, "partials/card_row.html", {"card": card})
+    context = {"card": card, "origin": "topic"}
+    return templates.TemplateResponse(request, "partials/card_row.html", context)
+
+
+def render_found_card(request: Request, card: Card) -> Response:
+    """The row of a card in the results of a search."""
+    context = {"card": card, "content": load_content(card)}
+    return templates.TemplateResponse(request, "partials/found_card.html", context)
+
+
+def render_found_card_and_count(request: Request, db: Session, card: Card) -> Response:
+    """The row after Remove or Put back, which change how many cards the topic has."""
+    context = {
+        "card": card,
+        "content": load_content(card),
+        "card_count": count_active_cards(db, card.topic_id),
+    }
+    return templates.TemplateResponse(request, "partials/found_card_and_count.html", context)
 
 
 def render_card_tools(request: Request, card: Card, origin: QuizOrigin, is_saved: bool = False) -> Response:

@@ -82,6 +82,8 @@ Rules for all types:
 - When the LLM can't be reached, a typed question shows the answer and the user rates themselves, with a short notice. In
   "defend a view" this can happen in either round, and what was typed is never lost.
 - **Edit** and **Remove** work for every type. For types with several items, the edit form has one field per text.
+  Both are on the topic page and on the cards found with the search on the page Topics. A removed card can be put back
+  there, with its answers and schedule.
 - During the quiz the edit form opens below the question or answer. Opening it and **Cancel** keep what was typed there.
   Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
   the answer and the chosen rating as they are.
@@ -353,6 +355,8 @@ switched off types). Then missing tables and columns are added, such as `Review.
 
    The answer text it saves must be readable on its own: the history shows it as it is. When the question and that
    answer don't say what was asked, such as the clues of "Who am I?", show it in `templates/asked/<name>.html`.
+   The search on the page Topics shows that file too, between the question and the answer. It looks for words in the
+   question, the answer, `editable_texts()` and `fixed_texts()`.
 8. Update the tests with a fixed list of types: `tests/test_kinds.py`, `tests/test_question_types.py` and, for a type that
    the demo can make from one sentence, `tests/test_llm_mock.py`.
 9. Describe it above, in "The types", and play it once in the demo.
@@ -835,11 +839,16 @@ true while it runs. `mark_interrupted_sources_failed` gives a search a message o
   `GET /topics/{id}/ai-questions/progress?cards_before=` every 2 seconds while the search runs: 204 until it is over,
   then the panel and the list of cards. `ai_questions_panel(settings, db, topic, cards_before=None)` in
   `quiz/web/ai_questions.py` works out what the panel shows.
-- `POST /cards/{id}/put-back` puts a left-out card back. Its answer holds only the lists of notes and cards and the
-  number of left-out cards, each for its own place on the page, so the card's row in the left-out list goes.
+- `POST /cards/{id}/put-back?origin=topic` puts a left-out card back. Its answer holds only the lists of notes and
+  cards and the number of left-out cards, each for its own place on the page, so the card's row in the left-out list
+  goes. With `origin=search` it also puts a removed card back, and the answer is the card's row in the search results,
+  with the topic's new number of cards for the list below them.
+- `POST /cards/{id}/remove?origin=topic` removes a card. Its answer is empty, so the row goes. With `origin=search` the
+  answer is the row, which then says that the card is removed, with the topic's new number of cards.
 - The edit form (`/cards/{id}/edit`) takes the place of the card's row or, in the quiz, of the card tools. Its `origin`
-  field ("topic", "question" or "answer") decides what Save and Cancel put back (see `routes/cards.py`). Cancel asks for
-  `GET /cards/{id}?origin=...`, the card as it was before the form opened; an unknown or missing origin gives a 422.
+  field ("topic", "search", "question" or "answer") decides what Save and Cancel put back (see `routes/cards.py`). Cancel
+  asks for `GET /cards/{id}?origin=...`, the card as it was before the form opened; an unknown or missing origin gives a
+  422.
 - Each type has a template in `templates/questions/` and one in `templates/answers/`, named after its kind.
 
 | Route | Used by | Fields besides `card_id` |

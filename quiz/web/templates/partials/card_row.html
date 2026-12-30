@@ -1,15 +1,9 @@
-{% from "macros.html" import ai_chosen_mark %}
 <div class="card-row" id="card-{{ card.id }}">
-  <p class="card-kind">
-    {{ KIND_LABELS[card.kind] }}{% if card.other_source %} &middot; with {{ card.other_source.topic.title }}{% endif %}
-    {{- ai_chosen_mark(card) }}
-  </p>
-  <p class="card-question">{{ card.question }}</p>
-  <p class="multiline">{{ card.answer }}</p>
+  {% include "partials/card_texts.html" %}
   <div class="row-actions">
-    <button class="button button-small" hx-get="/cards/{{ card.id }}/edit?origin=topic"
+    <button class="button button-small" hx-get="/cards/{{ card.id }}/edit?origin={{ origin }}"
             hx-target="#card-{{ card.id }}" hx-swap="outerHTML">Edit</button>
-    <button class="button button-small button-danger" hx-post="/cards/{{ card.id }}/remove"
+    <button class="button button-small button-danger" hx-post="/cards/{{ card.id }}/remove?origin={{ origin }}"
             hx-target="#card-{{ card.id }}" hx-swap="outerHTML"
             hx-confirm="Remove this card from all quizzes?">Remove</button>
   </div>
