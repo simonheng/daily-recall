@@ -208,6 +208,7 @@ def test_new_database_starts_empty_and_can_be_started_again(empty_engine):
         "study_days",
         "preferences",
         "daily_quizzes",
+        "token_counts",
     }
     assert not any(all_rows(empty_engine).values())
 
@@ -300,7 +301,7 @@ def test_an_older_version_of_the_app_can_still_add_notes(empty_engine):
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (2, "404b7ba69dec")
+VERSION_AND_TABLES = (3, "102fb5f8fbfa")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -347,7 +348,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     start(old_database)
 
     number, definitions, rows = contents(old_database)
-    assert number == DATABASE_VERSION == 2
+    assert number == DATABASE_VERSION == 3
     assert "daily_quizzes" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()
@@ -380,12 +381,13 @@ def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
 
     number, _, rows = contents(database_file)
     old_rows = before[2]
-    assert number == 2
+    assert number == DATABASE_VERSION
     # The new columns are at the end: not AI-chosen, no explanation, address or title, and the switch on.
     assert rows == old_rows | {
         "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
         "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
         "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
+        "token_counts": [],
     }
     assert len(rows["cards"]) == 2
     [copy_file] = update_copies(database_file)
@@ -405,9 +407,25 @@ def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_pa
     assert rows == old_rows | {
         "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
         "cards": [(*card, "", "") for card in old_rows["cards"]],
+        "token_counts": [],
     }
     # The number did not change, so there is no copy.
     assert update_copies(database_file) == []
+
+
+def test_a_version_2_database_is_copied_and_gets_the_token_counts(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    make_database_with_cards(database_file)
+    run_sql(database_file, "DROP TABLE token_counts", "PRAGMA user_version = 2")
+    before = contents(database_file)
+
+    start(database_file)
+
+    number, _, rows = contents(database_file)
+    assert number == 3
+    assert rows == before[2] | {"token_counts": []}
+    [copy_file] = update_copies(database_file)
+    assert contents(copy_file) == before
 
 
 def test_a_database_that_only_lacks_the_number_is_copied_once(tmp_path):

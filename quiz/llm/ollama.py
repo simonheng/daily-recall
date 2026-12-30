@@ -5,7 +5,7 @@ from contextlib import contextmanager
 
 import httpx
 
-from quiz.llm.base import LLMError, parse_json_object
+from quiz.llm.base import LLMError, TokenCounter, ignore_tokens, parse_json_object
 from quiz.llm.ollama_stream import StreamedAnswer, parse_reply, read_answer, with_missing_brackets
 
 # When the computer that runs Ollama is off or asleep, find out quickly.
@@ -22,11 +22,18 @@ MAX_ANSWER_TOKENS = 4096
 
 
 class OllamaProvider:
-    def __init__(self, base_url: str, model: str, http_client: httpx.Client | None = None):
+    def __init__(
+        self,
+        base_url: str,
+        model: str,
+        http_client: httpx.Client | None = None,
+        count_tokens: TokenCounter = ignore_tokens,
+    ):
         self.base_url = base_url.strip().rstrip("/")
         self.model = model
         timeout = httpx.Timeout(SILENCE_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
         self.http_client = http_client or httpx.Client(timeout=timeout)
+        self.count_tokens = count_tokens
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         request_body = {
@@ -42,7 +49,9 @@ class OllamaProvider:
             # A model that can think otherwise starts with a long thinking block.
             "think": False,
         }
-        return _answer_as_json(self._streamed_answer(request_body))
+        answer = self._streamed_answer(request_body)
+        self.count_tokens(answer.tokens_read, answer.tokens_written)
+        return _answer_as_json(answer)
 
     def installed_models(self) -> list[str]:
         """The names of the models on this Ollama, such as "gemma4:12b"."""

@@ -1,13 +1,17 @@
+import json
 import re
+from datetime import date
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from quiz.models import Preferences
+from quiz.models import ModelRole, Preferences, TokenCount
 from quiz.preferences import COLOR_SCHEMES
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
-from quiz.web.routes.settings_page import describe_llm, what_leaves_the_home
+from quiz.web.helpers import answer_checker_for, card_maker_for
+from quiz.web.routes.settings_page import describe_llm, describe_tokens, what_leaves_the_home
 from tests.factories import make_ai_chosen_card, make_example_card, make_source, make_topic
 from tests.llm_settings import (
     CLAUDE_CHECKS_ANSWERS,
@@ -366,3 +370,81 @@ def test_the_page_names_no_company_when_nothing_is_sent_out(client):
 
     assert "Anthropic" not in page
     assert "OpenAI" not in page
+
+
+NONE_COUNTED = [
+    "Tokens used to make cards: none counted yet.",
+    "Tokens used to check answers: none counted yet.",
+]
+TOKEN_HINT = (
+    "A token is a piece of a word: 1,000 of them are about 750 English words. The app's instructions and "
+    "the model's thinking count too."
+)
+
+
+def test_before_anything_was_counted_the_page_says_so(client):
+    text = visible_text(client.get("/settings").text)
+
+    where = "This is chosen where the app is installed, not on this page."
+    assert " ".join([where, *NONE_COUNTED, TOKEN_HINT]) in text
+
+
+def test_when_saving_fails_the_page_still_shows_the_tokens(client):
+    response = client.post("/settings", data={"questions_per_day": "99", "color_scheme": "violet"})
+
+    assert response.status_code == 400
+    assert " ".join(NONE_COUNTED) in visible_text(response.text)
+
+
+def count_of(tokens_read: int, tokens_written: int, since: date) -> TokenCount:
+    return TokenCount(tokens_read=tokens_read, tokens_written=tokens_written, since=since)
+
+
+def test_the_tokens_have_commas_and_the_year_only_when_it_is_another_one():
+    counts = {
+        ModelRole.CARD_MAKER: count_of(1_212_400, 83_100, date(2026, 12, 30)),
+        ModelRole.ANSWER_CHECKER: count_of(950, 0, date(2025, 12, 3)),
+    }
+
+    assert describe_tokens(counts, today=date(2026, 12, 31)) == [
+        "Tokens used to make cards: 1,212,400 read and 83,100 written since 30 December.",
+        "Tokens used to check answers: 950 read and 0 written since 3 December 2025.",
+    ]
+
+
+def test_one_job_can_be_counted_and_the_other_not():
+    counts = {ModelRole.ANSWER_CHECKER: count_of(1000, 20, date(2026, 12, 30))}
+
+    assert describe_tokens(counts, today=date(2026, 12, 30)) == [
+        "Tokens used to make cards: none counted yet.",
+        "Tokens used to check answers: 1,000 read and 20 written since 30 December.",
+    ]
+
+
+def ask(provider, tokens_read: int, tokens_written: int) -> None:
+    """One request to an Ollama provider, answered here with these numbers."""
+    reply = {
+        "message": {"role": "assistant", "content": "{}"},
+        "done": True,
+        "prompt_eval_count": tokens_read,
+        "eval_count": tokens_written,
+    }
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, text=json.dumps(reply)))
+    provider.http_client = httpx.Client(transport=transport)
+    provider.complete_json("system", "user", {})
+
+
+def test_with_one_model_for_both_jobs_each_job_is_counted_in_its_own_line(tmp_path):
+    from quiz.web.app import create_app
+
+    app = create_app(settings=llm_settings(database_url=f"sqlite:///{tmp_path / 'tokens.db'}"))
+
+    ask(card_maker_for(app), 1200, 340)
+    ask(answer_checker_for(app), 56, 7)
+
+    today = date.today()
+    since = f"since {today.day} {today:%B}."
+    assert (
+        f"Tokens used to make cards: 1,200 read and 340 written {since} "
+        f"Tokens used to check answers: 56 read and 7 written {since}"
+    ) in visible_text(TestClient(app).get("/settings").text)

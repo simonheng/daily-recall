@@ -304,7 +304,7 @@ Good to know:
   it, to know that the new model works.
 
 Check that both work: `uv run python scripts/check_llm.py`. The Settings page of the app also says which model does
-what.
+what. It also shows how many tokens each job has used.
 
 ## Running in Docker
 

@@ -3,7 +3,15 @@
 import anthropic
 import httpx2
 
-from quiz.llm.base import MAX_SEARCHES, LLMError, SearchedAnswer, parse_json_object
+from quiz.llm.base import (
+    MAX_SEARCHES,
+    LLMError,
+    SearchedAnswer,
+    TokenCounter,
+    ignore_tokens,
+    parse_json_object,
+    token_number,
+)
 
 # The most the model may write, its thinking included. Above 21,333 the package only allows streaming.
 MAX_OUTPUT_TOKENS = 16_000
@@ -12,6 +20,9 @@ MAX_OUTPUT_TOKENS = 16_000
 WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": MAX_SEARCHES}
 # How often a long search that Claude paused may go on.
 MAX_CONTINUATIONS = 3
+
+# All that the model took in. "input_tokens" leaves out what came from a cache or went into one.
+READ_TOKEN_FIELDS = ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens")
 
 # The errors of the package's HTTP client with which a request never got to Claude.
 NEVER_CONNECTED = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout, httpx2.ProxyError)
@@ -29,10 +40,17 @@ SEARCH_IS_OFF_MESSAGE = (
 
 
 class AnthropicProvider:
-    def __init__(self, api_key: str, model: str, client: anthropic.Anthropic | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        client: anthropic.Anthropic | None = None,
+        count_tokens: TokenCounter = ignore_tokens,
+    ):
         self.api_key = api_key
         self.model = model
         self.client = client or anthropic.Anthropic(api_key=api_key)
+        self.count_tokens = count_tokens
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         message = self._ask(self.client, [{"role": "user", "content": user}], system, schema)
@@ -76,7 +94,7 @@ class AnthropicProvider:
         # Claude refuses some JSON-schema keywords, such as maxItems, which Ollama does use.
         answer_form = {"type": "json_schema", "schema": anthropic.transform_schema(schema)}
         try:
-            return client.messages.create(
+            message = client.messages.create(
                 model=self.model,
                 max_tokens=MAX_OUTPUT_TOKENS,
                 system=system,
@@ -98,6 +116,15 @@ class AnthropicProvider:
         except anthropic.AnthropicError as error:
             # "from None", because a traceback would show the original message, which may hold the key.
             raise LLMError(self._failure_message(error)) from None
+        # Before anything looks at the answer: it is paid for, also when it can't be used.
+        self._count_tokens_of(message)
+        return message
+
+    def _count_tokens_of(self, message: anthropic.types.Message) -> None:
+        # The package checks no types, so "usage" and each number can be missing or anything else.
+        usage = getattr(message, "usage", None)
+        read = sum(token_number(getattr(usage, field, None)) for field in READ_TOKEN_FIELDS)
+        self.count_tokens(read, token_number(getattr(usage, "output_tokens", None)))
 
     def _failure_message(self, error: anthropic.AnthropicError) -> str:
         if isinstance(error, anthropic.BadRequestError) and SEARCH_IS_OFF in str(error).casefold():

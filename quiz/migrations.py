@@ -23,7 +23,7 @@ from quiz.models import Base
 
 # The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
 # SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
-DATABASE_VERSION = 2
+DATABASE_VERSION = 3
 
 # Columns added to `cards` after the first version, with the statement that adds each one.
 ADD_CARD_COLUMN_STATEMENTS = {

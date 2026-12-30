@@ -221,3 +221,24 @@ class Preferences(Base):
     color_scheme: Mapped[str] = mapped_column(String(20), server_default="violet")
     # Whether AI-chosen cards are asked.
     ai_chosen_on: Mapped[bool] = mapped_column(Boolean, server_default=true())
+
+
+class ModelRole(StrEnum):
+    """The values of TokenCount.role: the two jobs a model has."""
+
+    CARD_MAKER = "card_maker"
+    ANSWER_CHECKER = "answer_checker"
+
+
+class TokenCount(Base):
+    """The tokens used for one job since its first count. A row per role, once something was counted; see
+    quiz/token_counts.py.
+    """
+
+    __tablename__ = "token_counts"
+
+    role: Mapped[str] = mapped_column(String(20), primary_key=True)
+    tokens_read: Mapped[int] = mapped_column(Integer)
+    tokens_written: Mapped[int] = mapped_column(Integer)
+    # The local date of the first count.
+    since: Mapped[date] = mapped_column(Date)

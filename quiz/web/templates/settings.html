@@ -65,6 +65,11 @@
   {% endfor %}
   {% if privacy_note %}<p>{{ privacy_note }}</p>{% endif %}
   <p class="hint">This is chosen where the app is installed, not on this page.</p>
+  {% for line in token_lines %}
+    <p>{{ line }}</p>
+  {% endfor %}
+  <p class="hint">A token is a piece of a word: 1,000 of them are about 750 English words. The app's instructions and the
+    model's thinking count too.</p>
 </section>
 
 <section class="panel">

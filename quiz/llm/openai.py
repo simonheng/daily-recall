@@ -4,7 +4,7 @@ import re
 
 import httpx
 
-from quiz.llm.base import LLMError, parse_json_object
+from quiz.llm.base import LLMError, TokenCounter, ignore_tokens, parse_json_object, token_number
 
 RESPONSES_URL = "https://api.openai.com/v1/responses"
 # The most the model may write, its thinking included. OpenAI advises to keep at least this much free.
@@ -20,11 +20,18 @@ UNKNOWN_FORM = "OpenAI returned a response in an unknown form."
 
 
 class OpenAIProvider:
-    def __init__(self, api_key: str, model: str, http_client: httpx.Client | None = None):
+    def __init__(
+        self,
+        api_key: str,
+        model: str,
+        http_client: httpx.Client | None = None,
+        count_tokens: TokenCounter = ignore_tokens,
+    ):
         self.api_key = api_key
         self.model = model
         timeout = httpx.Timeout(ANSWER_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
         self.http_client = http_client or httpx.Client(timeout=timeout)
+        self.count_tokens = count_tokens
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         response = self._send(
@@ -46,6 +53,8 @@ class OpenAIProvider:
         if response.status_code != 200:
             raise LLMError(self._problem_in(response))
         reply = _reply_in(response)
+        # Before the answer is looked at: it is paid for, also when it can't be used.
+        self._count_tokens_of(reply)
         try:
             text = _answer_text(reply)
         except (AttributeError, KeyError, TypeError) as error:
@@ -66,6 +75,13 @@ class OpenAIProvider:
             raise LLMError("OpenAI did not answer in time.") from error
         except httpx.HTTPError as error:
             raise LLMError("The connection to OpenAI broke off.") from error
+
+    def _count_tokens_of(self, reply: dict) -> None:
+        usage = reply.get("usage")
+        if not isinstance(usage, dict):
+            usage = {}
+        # Both include what their "details" list, such as the cache and the thinking.
+        self.count_tokens(token_number(usage.get("input_tokens")), token_number(usage.get("output_tokens")))
 
     def _problem_in(self, response: httpx.Response) -> str:
         """What to tell the user when OpenAI does not answer the request."""

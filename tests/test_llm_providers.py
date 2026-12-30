@@ -11,7 +11,14 @@ import pytest
 from quiz.llm.ai_chosen import suggest_schema
 from quiz.llm.answer_prompts import GRADING_SCHEMA
 from quiz.llm.anthropic import AnthropicProvider
-from quiz.llm.base import LLMError, SearchedAnswer, get_answer_checker, get_card_maker
+from quiz.llm.base import (
+    LLMError,
+    SearchedAnswer,
+    get_answer_checker,
+    get_card_maker,
+    ignore_tokens,
+    token_number,
+)
 from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
@@ -32,6 +39,13 @@ from tests.llm_settings import (
 )
 
 SCHEMA = {"type": "object", "properties": {"verdict": {"type": "string"}}, "required": ["verdict"]}
+
+
+class Counted(list):
+    """A counter of tokens that keeps what it is given: (read, written) per request."""
+
+    def __call__(self, read: int, written: int) -> None:
+        self.append((read, written))
 
 
 # --- Ollama ---
@@ -278,6 +292,53 @@ def test_ollama_lists_its_models():
     assert ollama_with(handler).installed_models() == ["qwen3:8b", "mistral:latest"]
 
 
+def counted_from(reply: StreamedReply) -> tuple[Counted, dict | None]:
+    """What was counted for this reply, and the answer, or None when it can't be used."""
+    counted = Counted()
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, stream=reply)))
+    provider = OllamaProvider(
+        base_url="http://ollama.test", model="qwen3:8b", http_client=client, count_tokens=counted
+    )
+    try:
+        return counted, provider.complete_json("s", "u", SCHEMA)
+    except LLMError:
+        return counted, None
+
+
+def reply_with_numbers(*contents: str, **numbers: object) -> StreamedReply:
+    return StreamedReply([*map(piece, contents), last_line() | numbers])
+
+
+@pytest.mark.parametrize(
+    "content, answer", [('{"a": 1}', {"a": 1}), ("no JSON", None)], ids=["JSON", "no JSON"]
+)
+def test_ollama_counts_both_numbers_of_the_last_line(content, answer):
+    reply = reply_with_numbers(content, prompt_eval_count=900, eval_count=70)
+
+    assert counted_from(reply) == ([(900, 70)], answer)
+
+
+@pytest.mark.parametrize(
+    "numbers, counted",
+    [
+        ({"eval_count": 70}, (0, 70)),
+        ({}, (0, 0)),
+        ({"prompt_eval_count": None, "eval_count": "70"}, (0, 0)),
+    ],
+    ids=["the prompt was cached", "no numbers", "numbers of another type"],
+)
+def test_ollama_counts_a_number_it_leaves_out_as_nothing(numbers, counted):
+    reply = reply_with_numbers('{"a": 1}', **numbers)
+
+    assert counted_from(reply) == ([counted], {"a": 1})
+
+
+def test_ollama_answer_that_is_stopped_at_endless_blanks_still_comes():
+    reply = reply_with_numbers('{"a": 1}', " " * 200, prompt_eval_count=900, eval_count=70)
+
+    assert counted_from(reply) == ([(0, 0)], {"a": 1})
+
+
 # --- Anthropic ---
 
 
@@ -293,10 +354,24 @@ class FakeMessages:
         return self.result
 
 
-def anthropic_with(result, api_key: str = "test-key") -> tuple[AnthropicProvider, FakeMessages]:
+def anthropic_with(
+    result, api_key: str = "test-key", count_tokens=ignore_tokens
+) -> tuple[AnthropicProvider, FakeMessages]:
     messages = FakeMessages(result)
     client = SimpleNamespace(messages=messages)
-    return AnthropicProvider(api_key=api_key, model="claude-haiku-5-5", client=client), messages
+    provider = AnthropicProvider(
+        api_key=api_key, model="claude-haiku-5-5", client=client, count_tokens=count_tokens
+    )
+    return provider, messages
+
+
+def claude_usage(input_tokens=1, output_tokens=1, cache_creation=None, cache_read=None) -> SimpleNamespace:
+    return SimpleNamespace(
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cache_creation_input_tokens=cache_creation,
+        cache_read_input_tokens=cache_read,
+    )
 
 
 def text_block(text: str) -> SimpleNamespace:
@@ -306,8 +381,10 @@ def text_block(text: str) -> SimpleNamespace:
 THINKING_BLOCK = SimpleNamespace(type="thinking", thinking='{"verdict": "thought"}', signature="signed")
 
 
-def claude_message(*blocks: SimpleNamespace, stop_reason: str = "end_turn") -> SimpleNamespace:
-    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason)
+def claude_message(
+    *blocks: SimpleNamespace, stop_reason: str = "end_turn", usage: SimpleNamespace | None = None
+) -> SimpleNamespace:
+    return SimpleNamespace(content=list(blocks), stop_reason=stop_reason, usage=usage or claude_usage())
 
 
 def test_anthropic_asks_for_an_answer_in_a_fixed_form():
@@ -450,6 +527,80 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
         provider.complete_json("s", "u", SCHEMA)
 
 
+def test_anthropic_counts_all_that_was_read_and_what_was_written():
+    counted = Counted()
+    usage = claude_usage(input_tokens=100, output_tokens=40, cache_creation=2000, cache_read=30_000)
+    reply = claude_message(text_block('{"verdict": "correct"}'), usage=usage)
+    provider, _ = anthropic_with(reply, count_tokens=counted)
+
+    provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == [(32_100, 40)]
+
+
+def test_anthropic_counts_cache_numbers_that_are_none_as_nothing():
+    counted = Counted()
+    reply = claude_message(text_block("{}"), usage=claude_usage(input_tokens=100, output_tokens=40))
+    provider, _ = anthropic_with(reply, count_tokens=counted)
+
+    provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == [(100, 40)]
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [None, "many", SimpleNamespace(), claude_usage("100", 4.5, True, -3)],
+    ids=["null", "a text", "without numbers", "numbers of another type"],
+)
+def test_anthropic_answer_comes_whatever_its_usage_is(usage):
+    counted = Counted()
+    reply = claude_message(text_block('{"verdict": "correct"}'))
+    reply.usage = usage
+    provider, _ = anthropic_with(reply, count_tokens=counted)
+
+    assert provider.complete_json("s", "u", SCHEMA) == {"verdict": "correct"}
+    assert counted == [(0, 0)]
+
+
+def test_anthropic_answer_without_any_usage_comes_through_the_package():
+    message = json.loads(claude_reply(written('{"verdict": "correct"}')).content)
+    del message["usage"]
+    counted = Counted()
+    provider, _ = searching_claude(httpx2.Response(200, json=message), count_tokens=counted)
+
+    assert provider.complete_json("s", "u", SCHEMA) == {"verdict": "correct"}
+    assert counted == [(0, 0)]
+
+
+@pytest.mark.parametrize(
+    "stop_reason, text",
+    [("refusal", "{}"), ("max_tokens", '{"verdict": '), ("end_turn", "no JSON")],
+    ids=["refused", "cut off", "not JSON"],
+)
+def test_anthropic_counts_an_answer_that_can_not_be_used_once(stop_reason, text):
+    counted = Counted()
+    usage = claude_usage(input_tokens=100, output_tokens=40)
+    reply = claude_message(text_block(text), stop_reason=stop_reason, usage=usage)
+    provider, _ = anthropic_with(reply, count_tokens=counted)
+
+    with pytest.raises(LLMError):
+        provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == [(100, 40)]
+
+
+def test_anthropic_counts_nothing_when_the_call_fails():
+    counted = Counted()
+    error = claude_error(anthropic.RateLimitError, 429)
+    provider, _ = anthropic_with(error, count_tokens=counted)
+
+    with pytest.raises(LLMError):
+        provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == []
+
+
 # --- Anthropic: searching the web ---
 
 SEARCH_KEY = "sk-ant-secret-1234567890"
@@ -459,7 +610,9 @@ GARUM = ("https://www.example.org/garum", "Garum")
 NO_CARDS = '{"cards": []}'
 
 
-def searching_claude(*replies: httpx2.Response | Exception) -> tuple[AnthropicProvider, list[dict]]:
+def searching_claude(
+    *replies: httpx2.Response | Exception, count_tokens=ignore_tokens
+) -> tuple[AnthropicProvider, list[dict]]:
     """A provider with the real package, answered here instead of by Anthropic. The list gets the JSON of
     every request that is sent.
     """
@@ -475,10 +628,13 @@ def searching_claude(*replies: httpx2.Response | Exception) -> tuple[AnthropicPr
 
     http_client = httpx2.Client(transport=httpx2.MockTransport(handler))
     client = anthropic.Anthropic(api_key=SEARCH_KEY, base_url="https://claude.test", http_client=http_client)
-    return AnthropicProvider(api_key=SEARCH_KEY, model="claude-haiku-5-5", client=client), requests
+    provider = AnthropicProvider(
+        api_key=SEARCH_KEY, model="claude-haiku-5-5", client=client, count_tokens=count_tokens
+    )
+    return provider, requests
 
 
-def claude_reply(*blocks: dict, stop_reason: str = "end_turn") -> httpx2.Response:
+def claude_reply(*blocks: dict, stop_reason: str = "end_turn", usage: dict | None = None) -> httpx2.Response:
     message = {
         "id": "msg_1",
         "type": "message",
@@ -487,7 +643,7 @@ def claude_reply(*blocks: dict, stop_reason: str = "end_turn") -> httpx2.Respons
         "content": list(blocks),
         "stop_reason": stop_reason,
         "stop_sequence": None,
-        "usage": {"input_tokens": 1, "output_tokens": 1},
+        "usage": usage or {"input_tokens": 1, "output_tokens": 1},
     }
     return httpx2.Response(200, json=message)
 
@@ -676,6 +832,40 @@ def test_anthropic_lets_a_paused_search_finish():
         [question, first_part, second_part],
     ]
     assert all(request["tools"] == requests[0]["tools"] for request in requests)
+
+
+FIRST_USAGE = {"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 1000}
+SECOND_USAGE = {"input_tokens": 20, "output_tokens": 7, "cache_creation_input_tokens": 300}
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [[found(1, TOMATO), written(NO_CARDS)], [written(NO_CARDS)]],
+    ids=["with pages", "finding no pages"],
+)
+def test_anthropic_counts_each_part_of_a_paused_search(blocks):
+    counted = Counted()
+    paused = claude_reply(searched_for(1), search_failed(1), stop_reason="pause_turn", usage=FIRST_USAGE)
+    provider, _ = searching_claude(paused, claude_reply(*blocks, usage=SECOND_USAGE), count_tokens=counted)
+
+    if len(blocks) == 1:
+        with pytest.raises(LLMError, match="found no pages"):
+            search(provider)
+    else:
+        search(provider)
+
+    assert counted == [(1010, 5), (320, 7)]
+
+
+def test_anthropic_counts_the_parts_of_a_search_that_came_before_it_broke_off():
+    counted = Counted()
+    paused = claude_reply(found(1, TOMATO), stop_reason="pause_turn", usage=FIRST_USAGE)
+    provider, _ = searching_claude(paused, httpx2.ReadTimeout("slow"), count_tokens=counted)
+
+    with pytest.raises(LLMError):
+        search(provider)
+
+    assert counted == [(1010, 5)]
 
 
 def test_anthropic_gives_up_on_a_search_after_three_continuations():
@@ -972,6 +1162,92 @@ def test_every_answer_form_of_the_app_is_strict_enough_for_openai(schema):
     for part in objects:
         assert part["required"] == list(part["properties"])
         assert part["additionalProperties"] is False
+
+
+def counting_openai(reply: httpx.Response) -> tuple[OpenAIProvider, Counted]:
+    counted = Counted()
+    client = httpx.Client(transport=httpx.MockTransport(lambda request: reply))
+    provider = OpenAIProvider(
+        api_key=OPENAI_KEY, model="gpt-6-luna", http_client=client, count_tokens=counted
+    )
+    return provider, counted
+
+
+OPENAI_USAGE = {
+    "input_tokens": 900,
+    "input_tokens_details": {"cached_tokens": 800},
+    "output_tokens": 70,
+    "output_tokens_details": {"reasoning_tokens": 60},
+    "total_tokens": 970,
+}
+
+
+def test_openai_counts_its_numbers_without_adding_their_details():
+    provider, counted = counting_openai(openai_reply(GOOD_ANSWER_ITEM, usage=OPENAI_USAGE))
+
+    provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == [(900, 70)]
+
+
+def test_openai_counts_an_answer_that_was_cut_off():
+    reply = openai_reply(
+        status="incomplete", incomplete_details={"reason": "max_output_tokens"}, usage=OPENAI_USAGE
+    )
+    provider, counted = counting_openai(reply)
+
+    with pytest.raises(LLMError, match="cut off"):
+        provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == [(900, 70)]
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {},
+        {"usage": None},
+        {"usage": "many"},
+        {"usage": [900, 70]},
+        {"usage": {"input_tokens": None, "output_tokens": "70"}},
+    ],
+    ids=["missing", "null", "a text", "a list", "numbers of another type"],
+)
+def test_openai_answer_comes_whatever_its_usage_is(more):
+    provider, counted = counting_openai(openai_reply(GOOD_ANSWER_ITEM, **more))
+
+    assert provider.complete_json("s", "u", SCHEMA) == {"verdict": "correct"}
+    assert counted == [(0, 0)]
+
+
+def test_openai_counts_nothing_when_it_does_not_answer():
+    provider, counted = counting_openai(openai_refusal(429, message="Slow down"))
+
+    with pytest.raises(LLMError):
+        provider.complete_json("s", "u", SCHEMA)
+
+    assert counted == []
+
+
+# --- Tokens ---
+
+
+@pytest.mark.parametrize(
+    "value, number",
+    [(1200, 1200), (0, 0), (None, 0), ("12", 0), (12.5, 0), (True, 0), (-5, 0), ([1], 0)],
+)
+def test_token_number_takes_only_a_whole_number(value, number):
+    assert token_number(value) == number
+
+
+@pytest.mark.parametrize(
+    "changes", [{}, CLAUDE_FOR_BOTH, OPENAI_FOR_BOTH], ids=["Ollama", "Claude", "OpenAI"]
+)
+@pytest.mark.parametrize("get_model", [get_card_maker, get_answer_checker])
+def test_a_real_provider_gets_the_counter(changes, get_model):
+    counted = Counted()
+
+    assert get_model(llm_settings(**changes), counted).count_tokens is counted
 
 
 # --- The two roles and FakeProvider ---

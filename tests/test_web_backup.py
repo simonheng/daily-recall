@@ -26,11 +26,13 @@ from quiz.models import (
     Base,
     Card,
     DailyQuiz,
+    ModelRole,
     NoteSource,
     Preferences,
     Rating,
     Review,
     StudyDay,
+    TokenCount,
     Topic,
     utc_now,
 )
@@ -60,6 +62,9 @@ def fill_every_table(web_db) -> None:
     web_db.add(StudyDay(day=date(2026, 12, 29), cards_reviewed=1))
     web_db.add(DailyQuiz(day=date(2026, 12, 29), card_ids=[card.id], cards_done=1))
     web_db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
+    web_db.add(
+        TokenCount(role=ModelRole.CARD_MAKER, tokens_read=100, tokens_written=20, since=date(2026, 12, 29))
+    )
     web_db.commit()
 
 

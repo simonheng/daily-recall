@@ -11,6 +11,8 @@ BEFORE_THE_WEB_SEARCH = [
     "ALTER TABLE cards DROP COLUMN web_title",
     "ALTER TABLE note_sources DROP COLUMN ai_chosen",
     "ALTER TABLE note_sources DROP COLUMN nothing_left",
+    # Not of the web search: the tokens came with version 3, so no database from before has them.
+    "DROP TABLE token_counts",
 ]
 
 # What version 2 added. Without it a database of now is one of version 1.

@@ -8,7 +8,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from quiz.llm.base import LLMError
+from quiz.llm.base import LLMError, token_number
 
 # Some models write a complete answer and then only blank characters without end, so that the JSON is never
 # closed. Neatly indented JSON has a few dozen of them in a row at most, so this many mean nothing more comes.
@@ -26,6 +26,9 @@ class StreamedAnswer:
     ran_into_blanks: bool = False
     # Ollama stopped writing, because the answer reached the most it may write.
     was_cut_off: bool = False
+    # Only the last line has them, and Ollama can leave out what was read when the prompt was cached.
+    tokens_read: int = 0
+    tokens_written: int = 0
 
 
 def read_answer(lines: Iterable[str]) -> StreamedAnswer:
@@ -40,7 +43,12 @@ def read_answer(lines: Iterable[str]) -> StreamedAnswer:
         if _ends_in_endless_blanks(text):
             return StreamedAnswer(text, ran_into_blanks=True)
         if reply.get("done") is True:
-            return StreamedAnswer(text, was_cut_off=reply.get("done_reason") == "length")
+            return StreamedAnswer(
+                text,
+                was_cut_off=reply.get("done_reason") == "length",
+                tokens_read=token_number(reply.get("prompt_eval_count")),
+                tokens_written=token_number(reply.get("eval_count")),
+            )
     raise LLMError("Ollama's answer broke off.")
 
 

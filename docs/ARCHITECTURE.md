@@ -289,6 +289,10 @@ adds the closing brackets that are missing. An answer also ends after a fixed nu
 
 The model is never simply believed. Its cards are checked, and its grades are suggestions.
 
+Each real provider reports the tokens of a request to a function it gets when it is made. The app saves them per role.
+When the database is busy that count is lost, so that an answer never waits for it
+([token_counts.py](../quiz/token_counts.py)). The mock and the programs in `scripts/` count nothing.
+
 ### Database
 
 | Table | One row is |
@@ -300,6 +304,7 @@ The model is never simply believed. Its cards are checked, and its grades are su
 | `StudyDay` | A day on which the quiz was finished |
 | `DailyQuiz` | The quiz of one day: its cards and how many are done |
 | `Preferences` | The settings: questions a day, question types, whether AI-chosen cards are asked, and the colour scheme. There is one row at most |
+| `TokenCount` | The tokens one role has used since its first count, read and written. There is a row per role, once something was counted |
 
 The tables are in [models.py](../quiz/models.py). All question types share the `Card` table. What only one type needs, such as
 the events to put in order, is JSON in the column `content`, and the class of the type checks it.
@@ -371,6 +376,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards, and setting cards aside and putting them back |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
+| [token_counts.py](../quiz/token_counts.py) | The tokens used by the card maker and the answer checker: adding to them without ever waiting, and loading them |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
 | [db.py](../quiz/db.py), [migrations.py](../quiz/migrations.py) | Open the database and update older ones |
 | [copies.py](../quiz/copies.py) | Copies of the database: making them, and deleting the old ones |

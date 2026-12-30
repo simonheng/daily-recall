@@ -20,11 +20,12 @@ from quiz.db import session_scope
 from quiz.generation import ai_chosen_job, job
 from quiz.library import UNFINISHED_STATUSES
 from quiz.llm.base import LLMProvider, WebSearcher, get_answer_checker, get_card_maker
-from quiz.models import SourceStatus
+from quiz.models import ModelRole, SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
 from quiz.question_types.registry import KIND_LABELS
 from quiz.quiz_days import quiz_day_of
+from quiz.token_counts import token_counter
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
@@ -57,12 +58,15 @@ def short_date(day: date, today: date) -> str:
     return words if day.year == today.year else f"{words} {day.year}"
 
 
+def date_in_words(day: date, today: date) -> str:
+    """ "30 December", with the year when that is not this year's."""
+    words = f"{day.day} {day:%B}"
+    return words if day.year == today.year else f"{words} {day.year}"
+
+
 def date_and_time(moment: datetime, today: date) -> str:
     """ "30 December, 14:12", with the year when that is not this year's."""
-    words = f"{moment.day} {moment:%B}"
-    if moment.year != today.year:
-        words = f"{words} {moment.year}"
-    return f"{words}, {moment:%H:%M}"
+    return f"{date_in_words(moment, today)}, {moment:%H:%M}"
 
 
 def host_name(url: str) -> str:
@@ -110,14 +114,16 @@ def card_maker_for(app: FastAPI) -> LLMProvider:
     """The card maker passed to create_app (tests), else the one configured in .env."""
     if app.state.card_maker is not None:
         return app.state.card_maker
-    return get_card_maker(app.state.settings)
+    count_tokens = token_counter(app.state.database_file, ModelRole.CARD_MAKER)
+    return get_card_maker(app.state.settings, count_tokens)
 
 
 def answer_checker_for(app: FastAPI) -> LLMProvider:
     """The answer checker passed to create_app (tests), else the one configured in .env."""
     if app.state.answer_checker is not None:
         return app.state.answer_checker
-    return get_answer_checker(app.state.settings)
+    count_tokens = token_counter(app.state.database_file, ModelRole.ANSWER_CHECKER)
+    return get_answer_checker(app.state.settings, count_tokens)
 
 
 def start_card_generation(request: Request, source_id: int) -> None:

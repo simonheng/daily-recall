@@ -17,7 +17,19 @@ from quiz.copies import CopyReason, saved_copies
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation.job import INTERRUPTED_MESSAGE
 from quiz.migrations import DATABASE_VERSION
-from quiz.models import Base, Card, NoteSource, Preferences, Rating, Review, SourceStatus, StudyDay, Topic
+from quiz.models import (
+    Base,
+    Card,
+    ModelRole,
+    NoteSource,
+    Preferences,
+    Rating,
+    Review,
+    SourceStatus,
+    StudyDay,
+    Topic,
+)
+from quiz.token_counts import add_tokens
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.old_databases import (
     BACK_TO_VERSION_1,
@@ -235,6 +247,7 @@ def test_a_backup_of_version_1_can_be_restored_with_every_row(database_file, bac
         "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
         "cards": [card | new_card_values for card in old_rows["cards"]],
         "preferences": [preferences | {"ai_chosen_on": 1} for preferences in old_rows["preferences"]],
+        "token_counts": [],
     }
 
 
@@ -247,7 +260,28 @@ def test_a_backup_from_before_the_web_search_can_be_restored_with_every_row(data
     assert read_named_rows(database_file) == old_rows | {
         "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
         "cards": [card | NEW_WEB_VALUES for card in old_rows["cards"]],
+        "token_counts": [],
     }
+
+
+def test_a_restore_brings_the_token_counts_of_the_backup(database_file, backup_file):
+    add_tokens(database_file, ModelRole.CARD_MAKER, 1000, 100)
+    add_tokens(backup_file, ModelRole.ANSWER_CHECKER, 20, 2)
+
+    restore_backup(check(backup_file), database_file)
+
+    today = date.today().isoformat()
+    assert read_rows(database_file)["token_counts"] == [("answer_checker", 20, 2, today)]
+
+
+def test_a_backup_of_version_2_leaves_no_token_counts(database_file, backup_file):
+    add_tokens(database_file, ModelRole.CARD_MAKER, 1000, 100)
+    run_sql(backup_file, "DROP TABLE token_counts", "PRAGMA user_version = 2")
+    old_rows = read_rows(backup_file)
+
+    restore_backup(check(backup_file), database_file)
+
+    assert read_rows(database_file) == old_rows | {"token_counts": []}
 
 
 def test_a_backup_keeps_all_that_belongs_to_an_ai_chosen_card(database_file, backup_file):

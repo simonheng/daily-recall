@@ -141,6 +141,11 @@ def add_ai_chosen(rows: Rows) -> None:
         preferences["ai_chosen_on"] = 1
 
 
+def add_token_counts(rows: Rows) -> None:
+    """A database from before tokens were counted gets the table, with nothing in it."""
+    rows["token_counts"] = []
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -166,6 +171,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
     add_feedback(expected)
     add_set_aside(expected)
     add_ai_chosen(expected)
+    add_token_counts(expected)
     assert read_rows(old_database) == expected
 
 
@@ -188,6 +194,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
     add_set_aside(expected)
     add_ai_chosen(expected)
     expected["daily_quizzes"] = []
+    add_token_counts(expected)
     assert read_rows(database_file) == expected
 
 
@@ -335,6 +342,7 @@ def test_a_failure_between_the_statements_changes_nothing(
     add_feedback(expected)
     add_set_aside(expected)
     add_ai_chosen(expected)
+    add_token_counts(expected)
     assert read_rows(old_database) == expected
 
 

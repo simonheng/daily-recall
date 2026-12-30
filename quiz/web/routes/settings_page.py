@@ -8,9 +8,11 @@ from typing import Annotated
 
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse, Response
+from sqlalchemy.orm import Session
 
 from quiz.config import Settings
 from quiz.copies import CopyReason, saved_copies
+from quiz.models import ModelRole, TokenCount
 from quiz.preferences import (
     COLOR_SCHEMES,
     MAX_QUESTIONS_PER_DAY,
@@ -21,13 +23,16 @@ from quiz.preferences import (
     save_preferences,
 )
 from quiz.question_types.kinds import Kind
-from quiz.web.helpers import app_settings, date_and_time, open_db, templates
+from quiz.token_counts import load_token_counts
+from quiz.web.helpers import app_settings, date_and_time, date_in_words, open_db, templates
 
 router = APIRouter()
 
 # The providers that get what is sent to them out of the home.
 COMPANIES = {"anthropic": "Anthropic", "openai": "OpenAI"}
 COPY_REASONS_IN_WORDS = {CopyReason.UPDATE: "before an update", CopyReason.RESTORE: "before a restore"}
+# In the order of their lines on the page.
+JOBS_IN_WORDS = {ModelRole.CARD_MAKER: "make cards", ModelRole.ANSWER_CHECKER: "check answers"}
 
 
 @router.get("/settings")
@@ -38,6 +43,7 @@ def settings_page(request: Request, saved: bool = False, restored: str = "") -> 
         chosen_kinds = [kind for kind in Kind if kind not in preferences.switched_off_kinds]
         return render_settings_page(
             request,
+            db,
             preferences.questions_per_day,
             chosen_kinds,
             preferences.ai_chosen_on,
@@ -66,13 +72,14 @@ def save_settings(
             # Without a known choice the saved one is ticked, so that pressing Save again works.
             chosen_scheme = color_scheme if color_scheme in COLOR_SCHEMES else load_color_scheme(db)
             return render_settings_page(
-                request, questions_per_day, chosen_kinds, ai_chosen, chosen_scheme, error=str(error)
+                request, db, questions_per_day, chosen_kinds, ai_chosen, chosen_scheme, error=str(error)
             )
     return RedirectResponse("/settings?saved=true", status_code=303)
 
 
 def render_settings_page(
     request: Request,
+    db: Session,
     questions_per_day: int | str,
     chosen_kinds: list[str],
     ai_chosen_on: bool,
@@ -90,6 +97,7 @@ def render_settings_page(
         "chosen_color_scheme": chosen_color_scheme,
         "llm_lines": describe_llm(app_settings(request)),
         "privacy_note": what_leaves_the_home(app_settings(request)),
+        "token_lines": describe_tokens(load_token_counts(db), date.today()),
         "is_saved": is_saved,
         "restored": restored,
         "earlier_copies": describe_copies(request.app.state.database_file),
@@ -122,6 +130,21 @@ def describe_llm(settings: Settings) -> list[str]:
     if settings.answer_checker().provider == "mock":
         return ["None. This is the demo: it makes simple questions and grades by counting words."]
     return [f"{settings.answer_checker().description()}."]
+
+
+def describe_tokens(counts: dict[str, TokenCount], today: date) -> list[str]:
+    """One line for each job, also for one without a count. `counts` are by role."""
+    return [
+        f"Tokens used to {job}: {_count_in_words(counts.get(role), today)}."
+        for role, job in JOBS_IN_WORDS.items()
+    ]
+
+
+def _count_in_words(count: TokenCount | None, today: date) -> str:
+    if count is None:
+        return "none counted yet"
+    since = date_in_words(count.since, today)
+    return f"{count.tokens_read:,} read and {count.tokens_written:,} written since {since}"
 
 
 def what_leaves_the_home(settings: Settings) -> str:

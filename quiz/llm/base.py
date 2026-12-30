@@ -1,6 +1,7 @@
 """The interface every LLM provider implements, and the factories that make the two the settings ask for."""
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -35,6 +36,20 @@ class WebSearcher(Protocol):
         ...
 
 
+# Gets the tokens read and written by one request. Never raises.
+TokenCounter = Callable[[int, int], None]
+
+
+def ignore_tokens(read: int, written: int) -> None:
+    """The counter of a provider whose tokens nobody counts."""
+
+
+def token_number(value: object) -> int:
+    """A number of tokens as a provider gave it. 0 for what it left out or is no whole number."""
+    # type() and not isinstance(), because True is an int too.
+    return value if type(value) is int and value > 0 else 0
+
+
 def parse_json_object(text: str) -> dict:
     """The JSON object a model wrote as its answer. Raises LLMError when it is anything else."""
     try:
@@ -46,17 +61,17 @@ def parse_json_object(text: str) -> dict:
     return parsed
 
 
-def get_card_maker(settings: Settings) -> LLMProvider:
+def get_card_maker(settings: Settings, count_tokens: TokenCounter = ignore_tokens) -> LLMProvider:
     """The model that makes the cards from the notes."""
-    return _make_provider(settings.card_maker(), settings)
+    return _make_provider(settings.card_maker(), settings, count_tokens)
 
 
-def get_answer_checker(settings: Settings) -> LLMProvider:
+def get_answer_checker(settings: Settings, count_tokens: TokenCounter = ignore_tokens) -> LLMProvider:
     """The model that judges what the reader types in a quiz."""
-    return _make_provider(settings.answer_checker(), settings)
+    return _make_provider(settings.answer_checker(), settings, count_tokens)
 
 
-def _make_provider(choice: ModelChoice, settings: Settings) -> LLMProvider:
+def _make_provider(choice: ModelChoice, settings: Settings, count_tokens: TokenCounter) -> LLMProvider:
     # Imported here so that using one provider never requires another's setup.
     if choice.provider == "mock":
         from quiz.llm.mock import MockProvider
@@ -66,13 +81,15 @@ def _make_provider(choice: ModelChoice, settings: Settings) -> LLMProvider:
     if choice.provider == "anthropic":
         from quiz.llm.anthropic import AnthropicProvider
 
-        return AnthropicProvider(api_key=settings.anthropic_api_key, model=choice.name)
+        return AnthropicProvider(
+            api_key=settings.anthropic_api_key, model=choice.name, count_tokens=count_tokens
+        )
 
     if choice.provider == "openai":
         from quiz.llm.openai import OpenAIProvider
 
-        return OpenAIProvider(api_key=settings.openai_api_key, model=choice.name)
+        return OpenAIProvider(api_key=settings.openai_api_key, model=choice.name, count_tokens=count_tokens)
 
     from quiz.llm.ollama import OllamaProvider
 
-    return OllamaProvider(base_url=choice.ollama_url, model=choice.name)
+    return OllamaProvider(base_url=choice.ollama_url, model=choice.name, count_tokens=count_tokens)
