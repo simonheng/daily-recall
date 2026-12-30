@@ -5,7 +5,8 @@ services:
     build: .
     image: daily-recall
     ports:
-      - "8000:8000"
+      # The first one is the port you open in your browser.
+      - "${APP_PORT:-8000}:8000"
     env_file: .env
     environment:
       # Wins over the one in .env, which is for running without Docker. Only /data outlives the container.

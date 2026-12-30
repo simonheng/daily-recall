@@ -45,7 +45,9 @@ You need Docker with Compose.
    TZ=Europe/London
    ```
 
-4. Start it, and open http://localhost:8000:
+4. Is port 8000 already used on this computer? Then choose another one in `.env`, such as `APP_PORT=8012`, and open that
+   one instead of 8000.
+5. Start it, and open http://localhost:8000:
 
    ```bash
    docker compose up -d --build
