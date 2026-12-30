@@ -1,9 +1,26 @@
 """The tables and rows of databases made before "book" became "topic", as SQL.
 
-They keep the old names on purpose: the tests convert them.
+They keep the old names on purpose: the tests convert them. Also the way back to a database of version 1.
 """
 
 from datetime import date, timedelta
+
+# What the search on the internet added to version 2, before that number was published.
+BEFORE_THE_WEB_SEARCH = [
+    "ALTER TABLE cards DROP COLUMN web_url",
+    "ALTER TABLE cards DROP COLUMN web_title",
+    "ALTER TABLE note_sources DROP COLUMN ai_chosen",
+    "ALTER TABLE note_sources DROP COLUMN nothing_left",
+]
+
+# What version 2 added. Without it a database of now is one of version 1.
+BACK_TO_VERSION_1 = [
+    *BEFORE_THE_WEB_SEARCH,
+    "ALTER TABLE cards DROP COLUMN ai_chosen",
+    "ALTER TABLE cards DROP COLUMN explanation",
+    "ALTER TABLE preferences DROP COLUMN ai_chosen_on",
+    "PRAGMA user_version = 1",
+]
 
 # The tables exactly as the first version created them.
 FIRST_VERSION_TABLES = [

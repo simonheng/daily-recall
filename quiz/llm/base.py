@@ -1,6 +1,7 @@
 """The interface every LLM provider implements, and the factories that make the two the settings ask for."""
 
 import json
+from dataclasses import dataclass
 from typing import Protocol
 
 from quiz.config import ModelChoice, Settings
@@ -13,6 +14,20 @@ class LLMError(Exception):
 class LLMProvider(Protocol):
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
         """Send a system and user prompt and return the model's answer as a dict matching `schema`."""
+        ...
+
+
+@dataclass(frozen=True)
+class SearchedAnswer:
+    answer: dict
+    page_titles: dict[str, str]  # By address: every page that the searches of this answer found.
+
+
+class WebSearcher(Protocol):
+    """What only some providers can do. Settings.can_search_the_web() says whether the card maker is one."""
+
+    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+        """Like LLMProvider.complete_json, but the model searches the internet before it answers."""
         ...
 
 

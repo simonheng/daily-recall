@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "macros.html" import labelled_text, source_quote %}
+{% from "macros.html" import ai_chosen_mark, labelled_text, source_quote %}
 
 {% block title %}{{ title }} &middot; Daily Recall{% endblock %}
 
@@ -11,7 +11,7 @@
 {% for answer in answers %}
   {% set card, content, review = answer.card, answer.content, answer.review %}
   <section class="panel">
-    <p class="card-meta">{{ answer.topic_titles | join(" and ") }}</p>
+    <p class="card-meta">{{ answer.topic_titles | join(" and ") }}{{ ai_chosen_mark(card) }}</p>
     <h2 class="question">{{ card.question }}</h2>
     {# Only the types whose question and answer don't show what was asked have a template here. #}
     {% include "asked/" ~ card.kind ~ ".html" ignore missing %}
@@ -27,7 +27,7 @@
     </p>
 
     <details class="right-answer">
-      <summary>Right answer and your notes</summary>
+      <summary>{{ "Right answer" if card.ai_chosen else "Right answer and your notes" }}</summary>
       {% include "partials/right_answer.html" %}
       {% for quote in content.other_quotes() %}
         {{ source_quote(quote, card.other_source.topic.title) }}

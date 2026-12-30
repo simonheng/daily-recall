@@ -31,6 +31,13 @@
       </label>
     {% endfor %}
     <p class="hint">A type you switch off is not asked. Its cards stay, and come back when you switch it on again.</p>
+    <label class="checkbox-row">
+      <input type="checkbox" name="ai_chosen" value="on" {% if ai_chosen_on %}checked{% endif %}>
+      AI-chosen questions
+    </label>
+    <p class="hint">Facts from the internet that are not in your notes. You ask for them with a button on the page of a
+      topic. They can be wrong. When this is off, the button does not work, and the ones you have are not asked until you
+      switch it on again.</p>
   </section>
 
   <section class="panel">

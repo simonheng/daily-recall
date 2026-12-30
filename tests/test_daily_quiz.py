@@ -60,6 +60,16 @@ def test_starting_again_goes_on_with_the_same_quiz_also_when_there_are_new_cards
     assert current_card(db, quiz_again) == second
 
 
+def test_a_quiz_keeps_the_order_that_was_drawn_when_it_started(db, source, real_draws):
+    cards = add_cards(db, source, 8)
+    card_ids = list(start_quiz(db, NOW).card_ids)
+
+    for minutes in range(1, 6):
+        assert start_quiz(db, NOW + timedelta(minutes=minutes)).card_ids == card_ids
+
+    assert sorted(card_ids) == [card.id for card in cards]
+
+
 def test_after_a_finished_quiz_a_second_one_takes_its_place_without_the_cards_answered_today(db, source):
     (first,) = add_cards(db, source, 1)
     answer(db, start_quiz(db, NOW), rating=Rating.AGAIN)

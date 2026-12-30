@@ -176,6 +176,7 @@ h2 {
 .button:disabled,
 .word:disabled {
   opacity: 0.6;
+  cursor: default;
   /* Buttons are disabled while a request runs. The delay keeps quick requests from flickering. */
   transition: opacity 0.2s 0.3s;
 }
@@ -305,6 +306,12 @@ input::file-selector-button {
 .warning {
   color: var(--partial);
   margin: 0.25rem 0 0;
+}
+
+/* The mark of a card with a fact that is not from the notes. It can be wrong, so it has the colour of a warning. */
+.ai-chosen {
+  color: var(--partial);
+  white-space: nowrap;
 }
 
 /* Texts that can have line breaks of their own, such as the solution of an ordering question. */
@@ -546,6 +553,11 @@ progress::-webkit-progress-value {
 
 progress::-moz-progress-bar {
   background: var(--accent);
+}
+
+/* The part of the AI-chosen questions that changes is the last thing in its panel. */
+#ai-questions > :last-child {
+  margin-bottom: 0;
 }
 
 /* A panel that opens when its title is tapped. The padding is on the title, so all of the panel can be tapped. */

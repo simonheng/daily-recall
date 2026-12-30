@@ -5,7 +5,12 @@ from itertools import cycle
 
 import pytest
 
-from quiz.cards.checks import validate_generated_card
+from quiz.cards.checks import (
+    AiChosenCard,
+    InvalidCardError,
+    validate_ai_chosen_card,
+    validate_generated_card,
+)
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import TYPES_BY_KIND, load_content
@@ -14,8 +19,11 @@ from tests.raw_cards import (
     COMPARISON,
     GOOD_CHOICES,
     OTHER_SECTION,
+    PAGE,
+    PAGE_TITLES,
     SECTION,
     SPECIAL_CARDS,
+    ai_chosen_card,
     free_text,
     multiple_choice,
     special_card,
@@ -347,3 +355,68 @@ def test_odd_llm_output_never_raises(kind, odd_value):
 @pytest.mark.parametrize("raw_card", ODD_VALUES)
 def test_an_odd_card_never_raises(raw_card):
     assert validate_generated_card(raw_card, SECTION).problem
+
+
+# --- AI-chosen cards: facts from the internet ------------------------------------------------------------
+
+
+def test_an_ai_chosen_card_gets_the_address_and_the_title_of_the_page_that_the_search_found():
+    raw_card = ai_chosen_card(answer="tomatoes.", page_title="What the model calls it", source_quote="x")
+
+    card = validate_ai_chosen_card(raw_card, PAGE_TITLES)
+
+    assert card == AiChosenCard(
+        question="Which of these did cooks in ancient Rome not have?",
+        answer="Tomatoes",
+        choices=["Olive oil", "Garlic", "Tomatoes", "Cheese"],
+        explanation="Tomatoes come from the Americas.",
+        web_url=PAGE,
+        web_title="Tomato - Wikipedia",
+    )
+
+
+@pytest.mark.parametrize(
+    "raw_card, problem",
+    [
+        (ai_chosen_card(choices=["Garlic", "Tomatoes", "Cheese"]), "exactly 4 different choices"),
+        (ai_chosen_card(choices="Tomatoes"), "exactly 4 different choices"),
+        (ai_chosen_card(answer="Potatoes"), "not one of the choices"),
+        (ai_chosen_card(question=" "), "the question is missing"),
+        (ai_chosen_card(explanation=""), "the explanation is missing"),
+        (ai_chosen_card(page_url=None), "the page_url is missing"),
+        (ai_chosen_card(page_url="https://en.wikipedia.org/wiki/Potato"), "not one that the search found"),
+        (ai_chosen_card(page_url=PAGE + "/"), "not one that the search found"),
+        (ai_chosen_card(page_url=PAGE.upper()), "not one that the search found"),
+        (None, "not a JSON object"),
+        ("Tomatoes", "not a JSON object"),
+        ([ai_chosen_card()], "not a JSON object"),
+    ],
+)
+def test_an_incomplete_ai_chosen_card_is_refused(raw_card, problem):
+    with pytest.raises(InvalidCardError, match=problem):
+        validate_ai_chosen_card(raw_card, PAGE_TITLES)
+
+
+@pytest.mark.parametrize(
+    "address", ["javascript:alert(1)", "ftp://example.com/tomato", "data:text/html,x", "example.com"]
+)
+def test_an_address_that_is_no_web_page_is_refused_even_when_it_was_found(address):
+    with pytest.raises(InvalidCardError, match="http"):
+        validate_ai_chosen_card(ai_chosen_card(page_url=address), {address: "Tomato"})
+
+
+def test_a_page_with_http_is_fine_and_may_have_no_title():
+    address = "http://example.com/tomato"
+
+    card = validate_ai_chosen_card(ai_chosen_card(page_url=address), {address: ""})
+
+    assert (card.web_url, card.web_title) == (address, "")
+
+
+def test_a_card_from_the_notes_still_needs_a_quote():
+    check = validate_generated_card(
+        multiple_choice(GOOD_CHOICES) | {"source_quote": "", "page_url": PAGE}, SECTION
+    )
+
+    assert check.card is None
+    assert "the source_quote is missing" in check.problem

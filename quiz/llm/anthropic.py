@@ -1,11 +1,31 @@
 """LLM provider for Claude through the Anthropic API."""
 
 import anthropic
+import httpx2
 
-from quiz.llm.base import LLMError, parse_json_object
+from quiz.llm.base import LLMError, SearchedAnswer, parse_json_object
 
 # The most the model may write, its thinking included. Above 21,333 the package only allows streaming.
 MAX_OUTPUT_TOKENS = 16_000
+
+# Every search costs money. Claude counts them over all parts of a paused answer.
+WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": 5}
+# How often a long search that Claude paused may go on.
+MAX_CONTINUATIONS = 3
+
+# The errors of the package's HTTP client with which a request never got to Claude.
+NEVER_CONNECTED = (httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.PoolTimeout, httpx2.ProxyError)
+SEARCH_BROKE_OFF_MESSAGE = (
+    "The connection to Claude broke off during the search. It may still have cost money."
+)
+
+NO_PAGES_MESSAGE = "The search on the internet found no pages. Try again later."
+# What Claude's refusal says when the account does not allow searching.
+SEARCH_IS_OFF = "web search is not enabled"
+SEARCH_IS_OFF_MESSAGE = (
+    "Web search is switched off for your Claude account. Switch it on in the Claude Console, under "
+    "Capabilities."
+)
 
 
 class AnthropicProvider:
@@ -15,15 +35,54 @@ class AnthropicProvider:
         self.client = client or anthropic.Anthropic(api_key=api_key)
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
+        message = self._ask(self.client, [{"role": "user", "content": user}], system, schema)
+        _refuse_unfinished_answer(message)
+        return parse_json_object("".join(_texts(message.content)))
+
+    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+        # The package would try twice more, but a request that broke off can have cost money.
+        client = self.client.with_options(max_retries=0)
+        messages = [{"role": "user", "content": user}]
+        blocks = []
+        for _ in range(1 + MAX_CONTINUATIONS):
+            try:
+                message = self._ask(client, messages, system, schema, tools=[WEB_SEARCH_TOOL])
+            except LLMError as problem:
+                if _broke_off(problem.__cause__, is_continuation=len(messages) > 1):
+                    raise LLMError(SEARCH_BROKE_OFF_MESSAGE) from problem
+                raise
+            blocks += message.content
+            if message.stop_reason != "pause_turn":
+                break
+            # Sent back unchanged, Claude goes on where it stopped.
+            messages = [*messages, {"role": "assistant", "content": message.content}]
+        _refuse_unfinished_answer(message)
+
+        page_titles = _page_titles(blocks)
+        if not page_titles:
+            raise LLMError(NO_PAGES_MESSAGE)
+        # Claude also writes before and between its searches, so only a text after the last one is the answer.
+        texts = _texts(_after_last_search(blocks))
+        return SearchedAnswer(parse_json_object(texts[-1] if texts else ""), page_titles)
+
+    def _ask(
+        self,
+        client: anthropic.Anthropic,
+        messages: list[dict],
+        system: str,
+        schema: dict,
+        **options: object,
+    ) -> anthropic.types.Message:
         # Claude refuses some JSON-schema keywords, such as maxItems, which Ollama does use.
         answer_form = {"type": "json_schema", "schema": anthropic.transform_schema(schema)}
         try:
-            message = self.client.messages.create(
+            return client.messages.create(
                 model=self.model,
                 max_tokens=MAX_OUTPUT_TOKENS,
                 system=system,
-                messages=[{"role": "user", "content": user}],
+                messages=messages,
                 output_config={"format": answer_form},
+                **options,
             )
         except anthropic.AuthenticationError as error:
             raise LLMError(
@@ -38,20 +97,54 @@ class AnthropicProvider:
             raise LLMError("Could not reach the Claude API. Is this computer online?") from error
         except anthropic.AnthropicError as error:
             # "from None", because a traceback would show the original message, which may hold the key.
-            raise LLMError(f"The Claude API call failed: {self._without_api_key(str(error))}") from None
+            raise LLMError(self._failure_message(error)) from None
 
-        return parse_json_object(_answer_text(message))
+    def _failure_message(self, error: anthropic.AnthropicError) -> str:
+        if isinstance(error, anthropic.BadRequestError) and SEARCH_IS_OFF in str(error).casefold():
+            return SEARCH_IS_OFF_MESSAGE
+        return f"The Claude API call failed: {self._without_api_key(str(error))}"
 
     def _without_api_key(self, message: str) -> str:
         return message.replace(self.api_key, "[API key]")
 
 
-def _answer_text(message: anthropic.types.Message) -> str:
-    """The text of a finished answer, without the thinking that may come before it."""
+def _broke_off(error: BaseException | None, is_continuation: bool) -> bool:
+    """Whether a search ended because the connection did, when Claude may have begun it and charged for it."""
+    if not isinstance(error, anthropic.APIConnectionError):
+        return False
+    cause = error.__cause__
+    was_connected = isinstance(cause, httpx2.RequestError) and not isinstance(cause, NEVER_CONNECTED)
+    # Before a search goes on after a pause, Claude has already done a part of it.
+    return is_continuation or was_connected
+
+
+def _refuse_unfinished_answer(message: anthropic.types.Message) -> None:
     if message.stop_reason == "refusal":
         raise LLMError("Claude refused to answer this request.")
     if message.stop_reason == "max_tokens":
         raise LLMError("Claude's answer was too long, so it was cut off.")
     if message.stop_reason != "end_turn":
         raise LLMError(f"Claude did not finish its answer ({message.stop_reason}).")
-    return "".join(block.text for block in message.content if block.type == "text")
+
+
+def _texts(blocks: list) -> list[str]:
+    """What the model wrote, without the thinking and the searches between it."""
+    return [block.text for block in blocks if block.type == "text"]
+
+
+def _after_last_search(blocks: list) -> list:
+    """What came after the last result of a search. There must be one."""
+    last_result = max(
+        position for position, block in enumerate(blocks) if block.type == "web_search_tool_result"
+    )
+    return blocks[last_result + 1 :]
+
+
+def _page_titles(blocks: list) -> dict[str, str]:
+    """The title of every page that a search found, by its address."""
+    page_titles = {}
+    for block in blocks:
+        # A search that failed has an error here instead of a list of pages.
+        if block.type == "web_search_tool_result" and isinstance(block.content, list):
+            page_titles |= {page.url: page.title for page in block.content}
+    return page_titles

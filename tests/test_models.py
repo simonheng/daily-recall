@@ -32,6 +32,18 @@ def test_topic_with_source_and_card_round_trips(db):
     assert saved.cards[0].other_source is None
 
 
+def test_the_notes_of_a_topic_are_its_sources_without_the_one_of_the_ai_chosen_cards(db):
+    topic = make_topic(db)
+    first = make_source(db, topic)
+    make_source(db, topic, text="", ai_chosen=True)
+    second = make_source(db, topic)
+    db.commit()
+    db.expire_all()
+
+    assert [source.id for source in topic.notes] == [first.id, second.id]
+    assert (first.ai_chosen, first.nothing_left) == (False, False)
+
+
 def test_rating_values_are_the_stored_ones():
     assert {rating.name: rating.value for rating in Rating} == {"AGAIN": 1, "HARD": 2, "GOOD": 3, "EASY": 4}
 

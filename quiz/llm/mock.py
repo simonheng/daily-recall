@@ -1,20 +1,24 @@
 """A provider that needs no LLM at all, to try out the app: the provider "mock" in the settings.
 
 It answers every request with simple rules: the cards come from quiz/llm/mock_cards.py, and what the reader
-types is judged by the key words it shares with the expected answer. The results are deterministic.
+types is judged by the key words it shares with the expected answer. The results are deterministic. A search
+of the internet finds made-up pages.
 """
 
+from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
-from quiz.llm.base import LLMError
+from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fairness import REWRITE_SYSTEM_PROMPT, SUSPECT_SYSTEM_PROMPT
 from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT, MINOR
 from quiz.llm.mock_cards import (
+    MOCK_PAGE_TITLES,
     WORD,
     is_stop_word,
     make_mock_cards,
     make_mock_comparison,
     make_mock_special_cards,
+    make_mock_suggestions,
     substantial_sentences,
 )
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
@@ -67,6 +71,12 @@ class MockProvider:
             both_messages = f"{_text_in_tag(user, 'argument')} {_text_in_tag(user, 'reply')}"
             return grade_by_word_overlap(_text_in_tag(user, "expected_argument"), both_messages)
         raise LLMError("The mock provider does not know this kind of request.")
+
+    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+        if system != SUGGEST_SYSTEM_PROMPT:
+            raise LLMError("The mock provider does not know this kind of request.")
+        known_questions = _text_in_tag(user, "questions").splitlines()
+        return SearchedAnswer({"cards": make_mock_suggestions(known_questions)}, MOCK_PAGE_TITLES)
 
 
 def _text_in_tag(prompt: str, tag: str) -> str:

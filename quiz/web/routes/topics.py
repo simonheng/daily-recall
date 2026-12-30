@@ -1,15 +1,19 @@
-"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes.
+"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; and the button for
+AI-chosen questions.
 
 While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
 notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
 fail, before the page has loaded, so adding and regenerating send the id of the notes along: `?added=12`.
+
+While the internet is searched for AI-chosen questions, their panel asks for its own updates too
+(ai_questions_progress). Its address has how many such cards there were, to tell how many are new.
 """
 
 from dataclasses import dataclass
 from typing import Annotated
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, File, Form, Query, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
@@ -26,19 +30,23 @@ from quiz.library import (
     left_out_cards_of_topic,
     left_out_counts_by_source,
     list_topics,
+    mark_ai_questions_started,
     notes_in_progress,
     reset_source_for_regeneration,
     update_topic,
 )
 from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
+from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.helpers import (
+    app_settings,
     fingerprint,
     get_or_404,
     htmx_redirect,
     is_htmx_request,
     open_db,
     quiz_button_context,
+    start_ai_questions,
     start_card_generation,
     templates,
     unchanged,
@@ -167,8 +175,8 @@ def making_progress(
     """Polled by the topic page every 2 seconds while cards are being made.
 
     The address says what the page shows now: the notes `making_ids` in progress, the notes `finished_ids`
-    that are done, and the fingerprint `shown`. When notes are done or gone, the lists further down are sent
-    too.
+    that are done, and the fingerprint `shown`. When notes are done or gone, the lists further down and the
+    panel about AI-chosen questions are sent too.
     """
     with open_db(request) as db:
         topic = db.get(Topic, topic_id)
@@ -185,10 +193,57 @@ def making_progress(
             "topic": topic,
             "lists_changed": ids_now != ids_before,
             "is_update": True,
+            "ai_panel": ai_questions_panel(app_settings(request), db, topic),
+            "panel_is_oob": True,
             **panel_context(db, topic, in_progress, ids_done),
             **note_lists_context(db, topic),
         }
         return templates.TemplateResponse(request, "partials/topic_progress_update.html", context)
+
+
+@router.post("/topics/{topic_id}/ai-questions")
+def ask_for_ai_questions(request: Request, topic_id: int) -> Response:
+    """A tap on "Generate 5 questions". Every search costs money, so it starts only when the button works, and
+    of two taps at once only the first one starts. The answer is the panel.
+    """
+    settings = app_settings(request)
+    source_id = None
+    # The lock is let go after the database has saved that a search runs.
+    with request.app.state.ai_questions_lock, open_db(request) as db:
+        topic = get_or_404(db, Topic, topic_id)
+        panel = ai_questions_panel(settings, db, topic)
+        # Again, because the page the button is on can be old.
+        if not panel.is_searching and not panel.why_grey:
+            source_id = mark_ai_questions_started(db, topic).id
+            # Read before the search runs, so the page waits for it, also when it is over at once.
+            panel = ai_questions_panel(settings, db, topic)
+
+    if source_id is not None:
+        start_ai_questions(request, source_id)
+    context = {"topic": topic, "ai_panel": panel, "panel_is_oob": False}
+    return templates.TemplateResponse(request, "partials/ai_questions.html", context)
+
+
+@router.get("/topics/{topic_id}/ai-questions/progress")
+def ai_questions_progress(request: Request, topic_id: int, cards_before: int = 0) -> Response:
+    """Polled by the panel every 2 seconds while the internet is searched. When that is over, it gets the new
+    panel and the list of cards.
+    """
+    with open_db(request) as db:
+        topic = db.get(Topic, topic_id)
+        if topic is None:
+            return htmx_redirect("/topics")
+        panel = ai_questions_panel(app_settings(request), db, topic, cards_before)
+        if panel.is_searching:
+            return unchanged()
+        context = {
+            "topic": topic,
+            "ai_panel": panel,
+            "panel_is_oob": False,
+            "is_update": True,
+            **note_lists_context(db, topic),
+        }
+        return templates.TemplateResponse(request, "partials/ai_questions_update.html", context)
 
 
 @router.get("/reload-page")
@@ -200,7 +255,7 @@ def reload_page() -> Response:
 @router.post("/sources/{source_id}/delete")
 def delete_source(request: Request, source_id: int) -> Response:
     with open_db(request) as db:
-        source = get_or_404(db, NoteSource, source_id)
+        source = get_notes_or_404(db, source_id)
         topic_url = f"/topics/{source.topic_id}"
         delete_note_source(db, source)
     return htmx_redirect(topic_url)
@@ -210,7 +265,7 @@ def delete_source(request: Request, source_id: int) -> Response:
 def regenerate_source(request: Request, source_id: int) -> Response:
     """Throw away the source's cards and generate new ones."""
     with open_db(request) as db:
-        source = get_or_404(db, NoteSource, source_id)
+        source = get_notes_or_404(db, source_id)
         url = added_notes_url(source.topic_id, source.id)
         is_already_generating = source.status in UNFINISHED_STATUSES
         if not is_already_generating:
@@ -222,6 +277,14 @@ def regenerate_source(request: Request, source_id: int) -> Response:
 
 
 # --- Helpers ---------------------------------------------------------------------------------------------
+
+
+def get_notes_or_404(db: Session, source_id: int) -> NoteSource:
+    """The special source of the AI-chosen cards is not notes, so it can't be deleted or regenerated."""
+    source = get_or_404(db, NoteSource, source_id)
+    if source.ai_chosen:
+        raise HTTPException(status_code=404, detail="Not found")
+    return source
 
 
 def notes_from_form(pasted_text: str, filename: str, file_data: bytes) -> tuple[str, str]:
@@ -284,7 +347,7 @@ def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[Fi
             card_count=card_counts.get(source.id, 0),
             left_out_count=left_out_counts.get(source.id, 0),
         )
-        for source in sorted(topic.sources, key=lambda source: source.id)
+        for source in topic.notes
         if source.id in finished_ids
     ]
 
@@ -292,7 +355,7 @@ def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[Fi
 def note_lists_context(db: Session, topic: Topic) -> dict:
     """What the lists of notes and cards need."""
     return {
-        "sources": sorted(topic.sources, key=lambda source: source.id),
+        "sources": topic.notes,
         "card_counts": active_card_counts_by_source(db, topic.id),
         "cards": active_cards_of_topic(db, topic.id),
         "left_out_counts": left_out_counts_by_source(db, topic.id),
@@ -325,13 +388,15 @@ def render_topic_page(
     ids_now = {notes.source_id for notes in in_progress}
     # Compared as text, so anything that is not the id of notes of this topic matches nothing.
     added_and_done = {
-        source.id for source in topic.sources if str(source.id) == added and source.id not in ids_now
+        source.id for source in topic.notes if str(source.id) == added and source.id not in ids_now
     }
     context = {
         "topic": topic,
         "notes_error": notes_error,
         "pasted_text": pasted_text,
         "is_update": False,
+        "ai_panel": ai_questions_panel(app_settings(request), db, topic),
+        "panel_is_oob": False,
         **panel_context(db, topic, in_progress, added_and_done),
         **note_lists_context(db, topic),
     }

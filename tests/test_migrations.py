@@ -17,10 +17,17 @@ from quiz import copies, migrations
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.library import delete_topic
 from quiz.migrations import DATABASE_VERSION, ConversionError
-from quiz.models import Base, Card, NoteSource, Review, StudyDay, Topic
+from quiz.models import Base, Card, NoteSource, Preferences, Review, StudyDay, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
-from tests.old_databases import BEFORE_TOPICS_TABLES, FIRST_VERSION_ROWS, FIRST_VERSION_TABLES
+from tests.factories import make_card, make_source, make_topic
+from tests.old_databases import (
+    BACK_TO_VERSION_1,
+    BEFORE_THE_WEB_SEARCH,
+    BEFORE_TOPICS_TABLES,
+    FIRST_VERSION_ROWS,
+    FIRST_VERSION_TABLES,
+)
 
 
 @pytest.fixture
@@ -134,6 +141,7 @@ def test_settings_from_before_the_colour_schemes_are_kept_and_get_violet(empty_e
         preferences = load_preferences(db)
         assert (preferences.questions_per_day, preferences.switched_off_kinds) == (7, [Kind.DEFEND_VIEW])
         assert preferences.color_scheme == "violet"
+        assert preferences.ai_chosen_on is True
 
 
 def test_reviews_from_before_the_feedback_are_kept_however_often_the_app_starts(empty_engine):
@@ -267,12 +275,32 @@ def test_an_older_version_of_the_app_can_still_add_cards(empty_engine):
     with make_session_factory(empty_engine)() as db:
         card = db.get(Card, 1)
         assert (card.set_aside, card.other_answer) == (False, "")
+        assert (card.ai_chosen, card.explanation) == (False, "")
+        assert (card.web_url, card.web_title) == ("", "")
+
+
+def test_an_older_version_of_the_app_can_still_add_notes(empty_engine):
+    init_db(empty_engine)
+
+    with empty_engine.begin() as connection:
+        # Without the columns it does not know.
+        connection.execute(
+            text(
+                "INSERT INTO note_sources (topic_id, name, text, status, sections_total, sections_done, "
+                "error, created_at) VALUES (1, 'Pasted notes', 'Notes', 'done', 1, 1, '', "
+                "'2026-12-06 08:00:00.000000')"
+            )
+        )
+
+    with make_session_factory(empty_engine)() as db:
+        source = db.get(NoteSource, 1)
+        assert (source.ai_chosen, source.nothing_left) == (False, False)
 
 
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (1, "f970144afd6d")
+VERSION_AND_TABLES = (2, "404b7ba69dec")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -319,7 +347,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     start(old_database)
 
     number, definitions, rows = contents(old_database)
-    assert number == DATABASE_VERSION == 1
+    assert number == DATABASE_VERSION == 2
     assert "daily_quizzes" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()
@@ -327,6 +355,59 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     [copy_file] = update_copies(old_database)
     assert [copy.file for copy in copies.saved_copies(old_database)] == [copy_file]
     assert contents(copy_file) == before
+
+
+def make_database_with_cards(database_file: Path) -> None:
+    """A database of now with notes, two cards and saved settings."""
+    start(database_file)
+    engine = make_engine(f"sqlite:///{database_file}")
+    with make_session_factory(engine)() as db:
+        source = make_source(db, make_topic(db))
+        make_card(db, source)
+        make_card(db, source).suspended = True
+        db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
+        db.commit()
+    engine.dispose()
+
+
+def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    make_database_with_cards(database_file)
+    run_sql(database_file, *BACK_TO_VERSION_1)
+    before = contents(database_file)
+
+    start(database_file)
+
+    number, _, rows = contents(database_file)
+    old_rows = before[2]
+    assert number == 2
+    # The new columns are at the end: not AI-chosen, no explanation, address or title, and the switch on.
+    assert rows == old_rows | {
+        "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
+        "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
+        "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
+    }
+    assert len(rows["cards"]) == 2
+    [copy_file] = update_copies(database_file)
+    assert contents(copy_file) == before
+
+
+def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    make_database_with_cards(database_file)
+    run_sql(database_file, *BEFORE_THE_WEB_SEARCH)
+    old_rows = contents(database_file)[2]
+
+    start(database_file)
+
+    number, _, rows = contents(database_file)
+    assert number == DATABASE_VERSION
+    assert rows == old_rows | {
+        "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
+        "cards": [(*card, "", "") for card in old_rows["cards"]],
+    }
+    # The number did not change, so there is no copy.
+    assert update_copies(database_file) == []
 
 
 def test_a_database_that_only_lacks_the_number_is_copied_once(tmp_path):

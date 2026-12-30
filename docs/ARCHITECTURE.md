@@ -63,11 +63,49 @@ model gives no answer), the card is not saved, and for a free-text card neither 
 that still waited for their check. If the app stops halfway, the notes are marked as failed at the next start, and
 "Regenerate cards" starts again.
 
+### Questions from the internet
+
+The topic page has a button, "Generate 5 questions". It is the one way to get cards that are not made from your notes,
+and nothing presses it for you: a search costs money. It works when the card maker is Claude, or the mock for the demo.
+
+**One request per tap.** [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) runs it in the background. It sends the
+title of the topic and all its questions, also removed and left-out ones, and not the notes. Claude searches at most 5
+times ([ai_chosen.py](../quiz/llm/ai_chosen.py)). When Claude pauses a long search, the app lets it go on, at most 3
+times, and the limit of 5 searches holds for all of it together. Nothing is repeated by itself: not after a failure, also
+not by the package `anthropic`, and not after a restart, because a request that broke off can have cost money. The panel
+says so when the connection broke off ([anthropic.py](../quiz/llm/anthropic.py)). The route checks that the button works
+and notes that a search runs under one lock, so a double tap or a second device starts nothing more.
+
+**Every question is checked** ([checks.py](../quiz/cards/checks.py)): a question, four different choices with the answer
+among them, an explanation, and an address that is exactly one of the pages the search found. A question the topic has
+already, apart from case and punctuation, is not saved. It is looked up when saving, so questions from notes that were
+added meanwhile count too.
+
+**The special source.** The cards belong to one `NoteSource` per topic with `ai_chosen` set and an empty text, made at
+the first tap. That gives the search a status and an error, "interrupted" after a restart, and deletion along with its
+topic. It is not notes: `Topic.notes` leaves it out, it can't be regenerated or deleted on its own, and with an empty
+text it has no sections to compare. A restore is refused while a search runs, as while cards are made.
+
+**Nothing left.** A search that worked and gave nothing new makes the button grey, with the reason
+(`NoteSource.nothing_left`). New cards from notes of the topic make it work again. A search of which the check refused a
+question does not show that nothing is left. A failure never makes it grey: the panel says what went wrong. It is a
+failure, too, when the search found no pages, gave no answer after its last search, or every question was refused.
+[ai_questions.py](../quiz/web/ai_questions.py) works out what the panel shows.
+
+**Web pages are not trusted.** A page can hold instructions for the model. The model can only search: it can't open an
+address of its own choice, so it can't pass your questions on through one. It never gets your notes. The app takes
+nothing but the fixed form from it, at most 5 cards, the address must be from the search results, and all texts are
+shown as plain text. What remains is a wrong or silly question, or a link to a bad page. For that there are the mark,
+the host name next to the link, and **Remove**.
+
 ### The daily quiz
 
-[sessions.py](../quiz/sessions.py) chooses the cards: the ones that are due first, then new ones. There is at most one long
-question a day (compare across topics or defend a view), and it comes last. A card is due for the whole quiz day in which
-its due time falls, and a card already answered today is not chosen again.
+[sessions.py](../quiz/sessions.py) chooses the cards: the ones that are due first, those due longest first, then new
+ones. Cards that are equally urgent come in random order: those due on the same quiz day, and all new ones, from all
+topics. The order is drawn when a quiz starts. Types switched off in Settings are left out, and so are AI-chosen cards
+while those are off. There is at most one long question a day (compare
+across topics or defend a view), and it comes last. A card is due for the whole quiz day in which its due time falls,
+and a card already answered today is not chosen again.
 
 The chosen cards are saved as today's quiz ([daily_quiz.py](../quiz/daily_quiz.py)). All devices share it, so a quiz started
 on the phone goes on at the same card on a computer. The list stays the same until the quiz is done, also when new cards
@@ -116,7 +154,8 @@ The server makes the HTML, and the browser keeps no data of its own. There is no
   by sending the browser on to the quiz page.
 - **Changing a part of the page** goes through HTMX. A tap in the quiz sends a small request, the server returns only the
   HTML of the question, and HTMX puts it in place.
-- **Asking how far it is** happens while cards are being made: the topic page every 2 seconds, the home page every 5. The
+- **Asking how far it is** happens while cards are being made: the topic page every 2 seconds, the home page every 5. So
+  does the panel about AI-chosen questions while it searches, with an update of its own. The
   address says what the page shows now, so the server can answer "nothing changed" and HTMX leaves the page alone. When
   notes are done, the same answer also carries the new lists of notes and cards, each to its own place on the page. The
   form to add notes is never part of it, so what you are typing there stays. Cards can also be made, or fail, before the
@@ -170,9 +209,12 @@ the review.
 
 ### Question types
 
-Every card has a question, an answer and a quote. The class of a question type describes what it has *besides* those. A
-sort card also has groups and statements, so [SortGroups](../quiz/question_types/sort_groups.py) says how they are checked,
-edited and shown. A free-text card has nothing extra, so [FreeText](../quiz/question_types/free_text.py) is almost empty.
+Every card has a question, an answer and a quote. The one exception is an [AI-chosen
+card](QUESTION-TYPES.md#ai-chosen-cards): a multiple-choice card with a fact from the internet, with an empty quote, and
+an explanation and a link instead (see [Questions from the internet](#questions-from-the-internet)). The class of a
+question type describes what it has *besides* those. A sort card also has groups and statements, so
+[SortGroups](../quiz/question_types/sort_groups.py) says how they are checked, edited and shown. A free-text card has
+nothing extra, so [FreeText](../quiz/question_types/free_text.py) is almost empty.
 
 ```
 QuestionType              a normal card
@@ -221,6 +263,10 @@ comes out. [Ollama](../quiz/llm/ollama.py), [Claude](../quiz/llm/anthropic.py), 
 the [mock](../quiz/llm/mock.py) for the demo all have it. The code that asks something does not know which model
 answers.
 
+Claude and the mock have a second method, `search_and_complete_json`: the model searches the internet before it answers,
+and the pages it found come with the answer. The code calls such a model a `WebSearcher`
+([base.py](../quiz/llm/base.py)), and only the request for AI-chosen cards uses it.
+
 There are two roles. The **card maker** is asked for almost everything while cards are being made: the cards, their
 checks, shorter answers, which cards are small details, which questions are unfair and how to rewrite them, and
 comparisons. The **answer checker** is asked for everything in a quiz: the grade, a guess, the objection and the verdict
@@ -246,12 +292,12 @@ The model is never simply believed. Its cards are checked, and its grades are su
 | Table | One row is |
 |---|---|
 | `Topic` | What notes are about, such as a book, an article or a course |
-| `NoteSource` | One paste or uploaded file, with its text and how far making cards is |
+| `NoteSource` | One paste or uploaded file, with its text and how far making cards is. Or the special source of a topic for its AI-chosen cards, with an empty text |
 | `Card` | One question, with its schedule |
 | `Review` | One answer, with its rating and, for a typed answer, the model's feedback |
 | `StudyDay` | A day on which the quiz was finished |
 | `DailyQuiz` | The quiz of one day: its cards and how many are done |
-| `Preferences` | The settings: questions a day, question types and colour scheme. There is one row at most |
+| `Preferences` | The settings: questions a day, question types, whether AI-chosen cards are asked, and the colour scheme. There is one row at most |
 
 The tables are in [models.py](../quiz/models.py). All question types share the `Card` table. What only one type needs, such as
 the events to put in order, is JSON in the column `content`, and the class of the type checks it.
@@ -318,7 +364,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [models.py](../quiz/models.py) | The database tables |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
-| [sessions.py](../quiz/sessions.py) | Chooses today's cards, saves reviews, counts the streak |
+| [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
 | [history.py](../quiz/history.py) | The answers of every quiz day, to look back at |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards, and setting cards aside and putting them back |
@@ -354,7 +400,7 @@ What holds for every card, in `quiz/cards/`:
 
 | File | What it does |
 |---|---|
-| [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes? |
+| [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
 
 From notes to saved cards, in `quiz/generation/`:
@@ -362,13 +408,14 @@ From notes to saved cards, in `quiz/generation/`:
 | File | What it does |
 |---|---|
 | [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
+| [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) | Searches the internet for AI-chosen questions in the background, once for each tap, and saves the new ones |
 | [comparisons.py](../quiz/generation/comparisons.py) | Finds sections of two topics that are worth comparing |
 
 **2. Language model: `quiz/llm/`**
 
 | File | What it does |
 |---|---|
-| [base.py](../quiz/llm/base.py) | The one method every model has, and the making of the card maker and the answer checker |
+| [base.py](../quiz/llm/base.py) | The one method every model has, the one that only some have to search the internet, and the making of the card maker and the answer checker |
 | [ollama.py](../quiz/llm/ollama.py), [anthropic.py](../quiz/llm/anthropic.py), [openai.py](../quiz/llm/openai.py) | The three real ones |
 | [ollama_stream.py](../quiz/llm/ollama_stream.py) | Reads Ollama's answer while it is written, and ends one that only goes on with blanks |
 | [mock.py](../quiz/llm/mock.py), [mock_cards.py](../quiz/llm/mock_cards.py) | No model, only rules. For the demo |
@@ -382,6 +429,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [numbered_cards.py](../quiz/llm/numbered_cards.py) | How the rating and the fairness check send a section's cards in one request, and read the answer |
 | [puzzle_checks.py](../quiz/llm/puzzle_checks.py) | Asks the model whether a new order, match or sort puzzle, or a view to defend, is good. What it asks about each is with its type |
 | [grading.py](../quiz/llm/grading.py) | Grades a typed answer |
+| [ai_chosen.py](../quiz/llm/ai_chosen.py) | Asks the card maker to search the internet for facts that are not in the notes |
 
 **3. Web: `quiz/web/`**
 
@@ -393,6 +441,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
+| [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history shows with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 

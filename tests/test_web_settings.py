@@ -8,7 +8,7 @@ from quiz.preferences import COLOR_SCHEMES
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import KIND_LABELS
 from quiz.web.routes.settings_page import describe_llm, what_leaves_the_home
-from tests.factories import make_example_card
+from tests.factories import make_ai_chosen_card, make_example_card, make_source, make_topic
 from tests.llm_settings import (
     CLAUDE_CHECKS_ANSWERS,
     CLAUDE_FOR_BOTH,
@@ -21,6 +21,7 @@ from tests.llm_settings import (
     OPENAI_MAKES_CARDS,
     llm_settings,
 )
+from tests.progress_page import visible_text
 from tests.quiz_page import start_quiz
 
 ALL_KINDS = list(KIND_LABELS)
@@ -98,6 +99,48 @@ def test_a_type_that_is_switched_off_is_not_asked_until_it_is_on_again(client, w
         data={"questions_per_day": "10", "kinds": [Kind.MULTIPLE_CHOICE], "color_scheme": "violet"},
     )
     assert "Our judgements" in start_quiz(client).text
+
+
+def test_ai_chosen_questions_are_on_at_first_and_say_what_they_are(client):
+    page = client.get("/settings").text
+
+    assert ticked(page, "ai_chosen") == ["on"]
+    assert (
+        "AI-chosen questions Facts from the internet that are not in your notes. You ask for them with a "
+        "button on the page of a topic. They can be wrong. When this is off, the button does not work, and "
+        "the ones you have are not asked until you switch it on again. Colours"
+    ) in visible_text(page)
+
+
+def test_ai_chosen_questions_that_are_switched_off_are_not_asked_until_they_are_on_again(client, web_db):
+    make_ai_chosen_card(web_db, make_source(web_db, make_topic(web_db)))
+    add_cards(web_db, Kind.MULTIPLE_CHOICE)
+    form = {"questions_per_day": "10", "kinds": ALL_KINDS, "color_scheme": "violet"}
+
+    # A browser leaves an unticked checkbox out of the form.
+    saved_page = client.post("/settings", data=form).text
+
+    assert ticked(saved_page, "ai_chosen") == []
+    assert ticked(client.get("/settings").text, "ai_chosen") == []
+    assert visible_text(client.get("/").text).endswith("quiz · 1 card")
+
+    client.post("/settings", data=form | {"ai_chosen": "on"})
+
+    assert ticked(client.get("/settings").text, "ai_chosen") == ["on"]
+    assert visible_text(client.get("/").text).endswith("quiz · 2 cards")
+
+
+@pytest.mark.parametrize(
+    ("switch_field", "ticks"), [({}, []), ({"ai_chosen": "on"}, ["on"])], ids=["off", "on"]
+)
+def test_when_saving_fails_the_switch_for_ai_chosen_questions_stays_as_filled_in(client, switch_field, ticks):
+    form = {"questions_per_day": "99", "kinds": ALL_KINDS, "color_scheme": "violet"} | switch_field
+
+    response = client.post("/settings", data=form)
+
+    assert response.status_code == 400
+    assert ticked(response.text, "ai_chosen") == ticks
+    assert ticked(client.get("/settings").text, "ai_chosen") == ["on"]
 
 
 def test_a_quiz_that_was_started_keeps_its_questions(client, web_db):
@@ -204,6 +247,11 @@ MOCK_LINE = "No LLM, only simple rules to try out the app."
 OPENAI_LINE = "OpenAI, with the model gpt-6-luna."
 
 ALL_TOPICS = "This can include notes of all your topics."
+# Only with Claude as card maker, as only then the button searches the internet.
+TAP_SENT = (
+    ' When you tap "Generate 5 questions", the title and the questions of that topic are sent to Anthropic '
+    "too, which searches the internet with them."
+)
 NOTES_AND_ANSWERS = "Your notes and the answers you type are sent to {company}. " + ALL_TOPICS
 NOTES_SENT = "Your notes are sent to {company} to make the cards. " + ALL_TOPICS
 ANSWERS_SENT = (
@@ -211,7 +259,8 @@ ANSWERS_SENT = (
     "from, up to about a page. Some new cards are sent too, each with its quote, to check that the question "
     "is fair."
 )
-ONLY_NOTES = NOTES_SENT + " The answers you type stay at home."
+STAY_HOME = " The answers you type stay at home."
+ONLY_NOTES = NOTES_SENT + STAY_HOME
 ONLY_ANSWERS = ANSWERS_SENT + " The rest of your notes stays at home."
 
 
@@ -258,16 +307,19 @@ OPENAI_TEXTS = {"company": "OpenAI"}
     ("changes", "text"),
     [
         # One company has both roles.
-        (CLAUDE_FOR_BOTH, NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS)),
+        (CLAUDE_FOR_BOTH, NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS) + TAP_SENT),
         (OPENAI_FOR_BOTH, NOTES_AND_ANSWERS.format(**OPENAI_TEXTS)),
         (
             CLAUDE_FOR_BOTH | {"card_llm_model": "claude-opus-5-6"},
-            NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS),
+            NOTES_AND_ANSWERS.format(**ANTHROPIC_TEXTS) + TAP_SENT,
         ),
         # Only the cards are made outside.
-        (CLAUDE_MAKES_CARDS, ONLY_NOTES.format(**ANTHROPIC_TEXTS)),
+        (CLAUDE_MAKES_CARDS, NOTES_SENT.format(**ANTHROPIC_TEXTS) + TAP_SENT + STAY_HOME),
         (OPENAI_MAKES_CARDS, ONLY_NOTES.format(**OPENAI_TEXTS)),
-        (CLAUDE_MAKES_CARDS | MOCK_CHECKS_ANSWERS, ONLY_NOTES.format(**ANTHROPIC_TEXTS)),
+        (
+            CLAUDE_MAKES_CARDS | MOCK_CHECKS_ANSWERS,
+            NOTES_SENT.format(**ANTHROPIC_TEXTS) + TAP_SENT + STAY_HOME,
+        ),
         (OPENAI_MAKES_CARDS | MOCK_CHECKS_ANSWERS, ONLY_NOTES.format(**OPENAI_TEXTS)),
         # Only the answers are checked outside.
         (CLAUDE_CHECKS_ANSWERS, ONLY_ANSWERS.format(**ANTHROPIC_TEXTS)),
@@ -277,7 +329,7 @@ OPENAI_TEXTS = {"company": "OpenAI"}
         # Each company has one role.
         (
             CLAUDE_MAKES_CARDS | OPENAI_CHECKS_ANSWERS,
-            f"{NOTES_SENT.format(**ANTHROPIC_TEXTS)} {ANSWERS_SENT.format(**OPENAI_TEXTS)}",
+            f"{NOTES_SENT.format(**ANTHROPIC_TEXTS)}{TAP_SENT} {ANSWERS_SENT.format(**OPENAI_TEXTS)}",
         ),
         (
             OPENAI_MAKES_CARDS | CLAUDE_CHECKS_ANSWERS,

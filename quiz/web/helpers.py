@@ -7,6 +7,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.templating import Jinja2Templates
@@ -16,9 +17,9 @@ from sqlalchemy.orm import Session
 from quiz.config import Settings
 from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
-from quiz.generation import job
+from quiz.generation import ai_chosen_job, job
 from quiz.library import UNFINISHED_STATUSES
-from quiz.llm.base import LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMProvider, WebSearcher, get_answer_checker, get_card_maker
 from quiz.models import SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
@@ -64,6 +65,11 @@ def date_and_time(moment: datetime, today: date) -> str:
     return f"{words}, {moment:%H:%M}"
 
 
+def host_name(url: str) -> str:
+    """The site a web address leads to, such as "example.com", without "www."."""
+    return (urlsplit(url).hostname or "").removeprefix("www.")
+
+
 def color_scheme_context(request: Request) -> dict:
     """What base.html needs on every page. A function, so that pieces of a page don't read the database."""
 
@@ -85,6 +91,7 @@ templates.env.globals.update(
     SourceStatus=SourceStatus,
     UNFINISHED_STATUSES=UNFINISHED_STATUSES,
     STYLE_VERSION=file_version(STATIC_DIR / "style.css"),
+    host_name=host_name,
 )
 
 
@@ -127,6 +134,22 @@ def start_card_generation(request: Request, source_id: int) -> None:
         job.start_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
     else:
         job.run_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
+
+
+def start_ai_questions(request: Request, source_id: int) -> None:
+    """Search the internet for questions, for the topic of this special source. Call it after the source has
+    been committed. It costs money, so call it once for one tap.
+    """
+    app = request.app
+
+    def make_searcher() -> WebSearcher:
+        # Only reached when Settings.can_search_the_web() says that the card maker is one.
+        return card_maker_for(app)
+
+    if app.state.run_jobs_in_background:
+        ai_chosen_job.start_ai_questions(app.state.session_factory, make_searcher, source_id)
+    else:
+        ai_chosen_job.run_ai_questions(app.state.session_factory, make_searcher, source_id)
 
 
 def utc_now() -> datetime:

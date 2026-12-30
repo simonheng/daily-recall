@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from quiz.models import ACTIVE_CARDS, Card, NoteSource, SourceStatus, Topic
 
 PASTED_NOTES_NAME = "Pasted notes"
+# The name of the special source of a topic, which holds its AI-chosen cards. No page shows it.
+AI_QUESTIONS_NAME = "AI-chosen questions"
 
 # Notes with one of these statuses still have cards coming.
 UNFINISHED_STATUSES = (SourceStatus.PENDING, SourceStatus.GENERATING)
@@ -75,10 +77,10 @@ def _card_counts_by_source(
 def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
     """The topic's notes that cards are still being made from, oldest first.
 
-    Read from `topic.sources`, so whatever else is shown from those agrees with this, also when cards are
+    Read from `topic.notes`, so whatever else is shown from those agrees with this, also when cards are
     done meanwhile.
     """
-    unfinished = [source for source in topic.sources if source.status in UNFINISHED_STATUSES]
+    unfinished = [source for source in topic.notes if source.status in UNFINISHED_STATUSES]
     card_counts = active_card_counts_by_source(db, topic.id)
     left_out_counts = left_out_counts_by_source(db, topic.id)
     return [
@@ -91,7 +93,7 @@ def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
             card_count=card_counts.get(source.id, 0),
             left_out_count=left_out_counts.get(source.id, 0),
         )
-        for source in sorted(unfinished, key=lambda source: source.id)
+        for source in unfinished
     ]
 
 
@@ -141,6 +143,48 @@ def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSour
     db.add(source)
     db.flush()
     return source
+
+
+def ai_chosen_source(topic: Topic) -> NoteSource | None:
+    """The source that holds the topic's AI-chosen cards, or None before the first search for them."""
+    return next((source for source in topic.sources if source.ai_chosen), None)
+
+
+def mark_ai_questions_started(db: Session, topic: Topic) -> NoteSource:
+    """Note that a search for AI-chosen questions runs for the topic, in its special source, which is made
+    at the first search. The search itself is started separately (see quiz.generation.ai_chosen_job).
+    """
+    source = ai_chosen_source(topic)
+    if source is None:
+        source = NoteSource(name=AI_QUESTIONS_NAME, text="", ai_chosen=True)
+        topic.sources.append(source)
+    source.status = SourceStatus.GENERATING
+    source.error = ""
+    source.nothing_left = False
+    db.flush()
+    return source
+
+
+def allow_ai_questions_again(topic: Topic) -> None:
+    """Call it when cards were made from notes of the topic: after a search that found nothing new, the next
+    one has something new to go by.
+    """
+    source = ai_chosen_source(topic)
+    if source is not None:
+        source.nothing_left = False
+
+
+def known_questions(db: Session, topic_id: int) -> list[str]:
+    """The questions of all the topic's cards, also removed and left-out ones, oldest first, each on one
+    line.
+    """
+    return [" ".join(card.question.split()) for card in _cards_of_topic(db, topic_id, ())]
+
+
+def count_ai_chosen_cards(db: Session, topic_id: int) -> int:
+    """Also removed ones, so the difference between two moments is exactly what is new."""
+    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.ai_chosen)
+    return db.scalar(query) or 0
 
 
 @dataclass(frozen=True)

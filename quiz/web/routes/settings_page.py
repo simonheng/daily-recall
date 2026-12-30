@@ -1,5 +1,5 @@
-"""The settings page: how many questions a day, which question types and which colours. It also offers the
-backup, whose routes are in backup.py.
+"""The settings page: how many questions a day, which question types, the AI-chosen cards and which colours.
+It also offers the backup, whose routes are in backup.py.
 """
 
 from datetime import date
@@ -40,6 +40,7 @@ def settings_page(request: Request, saved: bool = False, restored: str = "") -> 
             request,
             preferences.questions_per_day,
             chosen_kinds,
+            preferences.ai_chosen_on,
             load_color_scheme(db),
             is_saved=saved,
             restored=restored,
@@ -52,17 +53,20 @@ def save_settings(
     questions_per_day: Annotated[str, Form()] = "",
     kinds: Annotated[list[str] | None, Form()] = None,
     color_scheme: Annotated[str, Form()] = "",
+    ai_chosen: Annotated[bool, Form()] = False,
 ) -> Response:
-    """`kinds` are the ticked types. A browser leaves the field out when none is ticked."""
+    """`kinds` are the ticked types and `ai_chosen` is the switch for AI-chosen cards. A browser leaves out
+    what is not ticked.
+    """
     chosen_kinds = kinds or []
     with open_db(request) as db:
         try:
-            save_preferences(db, questions_per_day, chosen_kinds, list(Kind), color_scheme)
+            save_preferences(db, questions_per_day, chosen_kinds, list(Kind), color_scheme, ai_chosen)
         except PreferencesError as error:
             # Without a known choice the saved one is ticked, so that pressing Save again works.
             chosen_scheme = color_scheme if color_scheme in COLOR_SCHEMES else load_color_scheme(db)
             return render_settings_page(
-                request, questions_per_day, chosen_kinds, chosen_scheme, error=str(error)
+                request, questions_per_day, chosen_kinds, ai_chosen, chosen_scheme, error=str(error)
             )
     return RedirectResponse("/settings?saved=true", status_code=303)
 
@@ -71,6 +75,7 @@ def render_settings_page(
     request: Request,
     questions_per_day: int | str,
     chosen_kinds: list[str],
+    ai_chosen_on: bool,
     chosen_color_scheme: str,
     is_saved: bool = False,
     restored: str = "",
@@ -81,6 +86,7 @@ def render_settings_page(
         "min_questions": MIN_QUESTIONS_PER_DAY,
         "max_questions": MAX_QUESTIONS_PER_DAY,
         "chosen_kinds": chosen_kinds,
+        "ai_chosen_on": ai_chosen_on,
         "chosen_color_scheme": chosen_color_scheme,
         "llm_lines": describe_llm(app_settings(request)),
         "privacy_note": what_leaves_the_home(app_settings(request)),
@@ -124,6 +130,12 @@ def what_leaves_the_home(settings: Settings) -> str:
     answers_company = COMPANIES.get(settings.answer_checker().provider)
     # Comparisons send pieces of other topics to the card maker, so the notes are never just the new ones.
     all_topics = "This can include notes of all your topics."
+    # Only Claude can search the internet for AI-chosen questions.
+    if settings.card_maker().provider == "anthropic":
+        all_topics += (
+            ' When you tap "Generate 5 questions", the title and the questions of that topic are sent to '
+            "Anthropic too, which searches the internet with them."
+        )
     if cards_company and cards_company == answers_company:
         return f"Your notes and the answers you type are sent to {cards_company}. {all_topics}"
 

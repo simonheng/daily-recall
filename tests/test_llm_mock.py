@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT, suggest_cards
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
@@ -192,3 +193,30 @@ def test_objection_without_usable_notes():
 def test_unknown_request_is_an_llm_error():
     with pytest.raises(LLMError):
         MockProvider().complete_json("system", "user", {"type": "object"})
+
+
+# --- Facts from the internet -----------------------------------------------------------------------------
+
+
+def test_gives_5_new_questions_then_2_then_none():
+    known_questions = ["Where does our disturbance come from?"]
+    suggested = []
+    for _ in range(3):
+        cards = suggest_cards(MockProvider(), "Meditations", known_questions, 5).cards
+        known_questions += [card.question for card in cards]
+        suggested.append(cards)
+
+    assert [len(cards) for cards in suggested] == [5, 2, 0]
+    every_card = [*suggested[0], *suggested[1]]
+    assert len({card.question for card in every_card}) == 7
+    assert all(card.question.startswith("Mock question (no LLM): ") for card in every_card)
+    assert [card.web_url for card in every_card] == [
+        f"https://example.com/mock-{number}" for number in range(1, 8)
+    ]
+    assert every_card[0].web_title == "Example page 1 (no real source)"
+    assert max(len(card.web_title) for card in every_card) > 100
+
+
+def test_refuses_to_search_for_a_request_it_does_not_know():
+    with pytest.raises(LLMError, match="does not know"):
+        MockProvider().search_and_complete_json(SUGGEST_SYSTEM_PROMPT + "?", "<questions></questions>", {})

@@ -1,6 +1,8 @@
+{% from "macros.html" import ai_chosen_mark %}
 <div class="card-row" id="card-{{ card.id }}">
   <p class="card-kind">
     {{ KIND_LABELS[card.kind] }}{% if card.other_source %} &middot; with {{ card.other_source.topic.title }}{% endif %}
+    {{- ai_chosen_mark(card) }}
   </p>
   <p class="card-question">{{ card.question }}</p>
   <p class="multiline">{{ card.answer }}</p>

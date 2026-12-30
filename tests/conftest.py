@@ -2,7 +2,8 @@
 
 import os
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, MutableSequence
+from random import Random
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +22,28 @@ from quiz.models import Base, Review
 os.environ["DATABASE_URL"] = "sqlite://"
 os.environ["CARD_LLM_PROVIDER"] = "mock"
 os.environ["ANSWER_LLM_PROVIDER"] = "mock"
+
+
+class NoShuffle(Random):
+    """Leaves equally urgent cards in the order they were made."""
+
+    def shuffle(self, x: MutableSequence) -> None:
+        pass
+
+
+@pytest.fixture(autouse=True)
+def cards_in_the_order_made(monkeypatch) -> None:
+    """A quiz draws the order of equally urgent cards (quiz/sessions.py). Most tests need to know which card
+    comes first, so here the draw leaves them as they are. Tests of the order itself give build_daily_session
+    a Random of their own, or ask for `real_draws`.
+    """
+    monkeypatch.setattr("quiz.sessions.Random", NoShuffle)
+
+
+@pytest.fixture
+def real_draws(cards_in_the_order_made, monkeypatch) -> None:
+    """Quizzes are drawn at random, as in the app."""
+    monkeypatch.setattr("quiz.sessions.Random", Random)
 
 
 @pytest.fixture(params=["UTC", "Europe/Amsterdam", "Pacific/Auckland", "Pacific/Kiritimati", "Etc/GMT+12"])

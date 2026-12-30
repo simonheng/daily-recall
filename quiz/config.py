@@ -10,6 +10,8 @@ from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROVIDERS = ("ollama", "anthropic", "openai", "mock")
+# The ones that have search_and_complete_json (see quiz/llm/base.py). The mock only acts as if.
+PROVIDERS_THAT_SEARCH = ("anthropic", "mock")
 
 
 class SettingsError(Exception):
@@ -86,6 +88,10 @@ class Settings(BaseSettings):
 
     def uses_two_models(self) -> bool:
         return self.card_maker() != self.answer_checker()
+
+    def can_search_the_web(self) -> bool:
+        """Only the card maker is ever asked to search."""
+        return self.card_maker().provider in PROVIDERS_THAT_SEARCH
 
     def _model_choice(self, provider: str, model: str) -> ModelChoice:
         if provider == "mock":

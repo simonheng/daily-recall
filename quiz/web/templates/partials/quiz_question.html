@@ -1,9 +1,10 @@
+{% from "macros.html" import ai_chosen_mark %}
 {# The frame around a question. Each question type has its own template in templates/questions/. #}
 <article class="card">
   <p class="card-meta">
     Card {{ quiz.position }} of {{ quiz.total }}
     {# The answer to "Who am I?" can be what the topic is about, so its title comes after the answer. #}
-    {% if topic_titles %}&middot; {{ topic_titles | join(" and ") }}{% endif %}
+    {% if topic_titles %}&middot; {{ topic_titles | join(" and ") }}{% endif %}{{ ai_chosen_mark(card) }}
   </p>
   <h2 class="question">{{ card.question }}</h2>
   {% if notice %}<p class="notice">{{ notice }}</p>{% endif %}

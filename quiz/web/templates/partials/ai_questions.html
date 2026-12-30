@@ -1,0 +1,28 @@
+{# The part of the panel "AI-chosen questions" that changes: the button, or that the internet is being searched.
+   Then it asks for its own update every 2 seconds. An update about notes puts it in its place with
+   hx-swap-oob; in its own update HTMX would throw a part marked like that away. #}
+<div id="ai-questions"
+     {%- if ai_panel.is_searching %} hx-get="/topics/{{ topic.id }}/ai-questions/progress?cards_before={{ ai_panel.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+     {%- if panel_is_oob %} hx-swap-oob="true"{% endif %}>
+  {% if ai_panel.is_searching %}
+    <p class="making-line">
+      <span class="spinner" aria-hidden="true"></span>
+      Searching the internet for questions. This can take a few minutes, and you can leave this page.
+    </p>
+  {% else %}
+    {% if ai_panel.error %}<p class="error">No questions were added. {{ ai_panel.error }}</p>{% endif %}
+    {% if ai_panel.new_count %}
+      <p>{{ ai_panel.new_count }} new question{{ "s" if ai_panel.new_count != 1 }}, last in the list of cards below.</p>
+    {% elif ai_panel.new_count == 0 %}
+      <p>No new questions this time.</p>
+    {% endif %}
+    <button class="button" type="button" hx-post="/topics/{{ topic.id }}/ai-questions" hx-target="#ai-questions"
+            hx-swap="outerHTML" hx-disabled-elt="this"
+            {%- if ai_panel.why_grey %} disabled aria-describedby="ai-questions-why"{% endif %}>Generate 5 questions</button>
+    {% if ai_panel.why_grey %}
+      <p class="hint" id="ai-questions-why">{{ ai_panel.why_grey }}</p>
+    {% else %}
+      <p class="hint">Each tap costs extra: Claude charges for searching the internet, on top of its usual price.</p>
+    {% endif %}
+  {% endif %}
+</div>

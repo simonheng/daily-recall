@@ -7,6 +7,9 @@ A raw card is the JSON of one card, as the language model writes it or as script
 `validate_generated_card` turns it into a `GeneratedCard`, or says why it can't be used. What the content of
 each question type must look like, and what else is checked for it alone, is in its file in
 quiz/question_types/.
+
+The one card without a quote is an AI-chosen one, with a fact from the internet, which
+`validate_ai_chosen_card` checks: instead of notes it needs a page that the search found.
 """
 
 from dataclasses import dataclass
@@ -41,6 +44,16 @@ class CardCheck:
 
 class InvalidCardError(Exception):
     """The card can't be used. The message says why, in plain words."""
+
+
+@dataclass
+class AiChosenCard:
+    question: str
+    answer: str
+    choices: list[str]
+    explanation: str
+    web_url: str
+    web_title: str
 
 
 def validate_generated_card(raw_card: object, section: str, other_section: str = "") -> CardCheck:
@@ -91,6 +104,35 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
         choices=choices,
         source_quote="\n".join(passages),
         content=content.model_dump() or None,
+    )
+
+
+def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> AiChosenCard:
+    """Check a card with a fact from the internet, given as JSON: is it complete, and is its page one that the
+    search found? `page_titles` has the title of every such page by its address. Raises InvalidCardError.
+    """
+    if not isinstance(raw_card, dict):
+        raise InvalidCardError("the card is not a JSON object")
+    question = _required_text(raw_card, "question")
+    choices = _checked_choices(raw_card.get("choices"))
+    answer = _choice_meant(_required_text(raw_card, "answer"), choices)
+    explanation = _required_text(raw_card, "explanation")
+
+    web_url = _required_text(raw_card, "page_url")
+    # Exactly: a model can make up an address that looks right. The title is not taken from it either.
+    if web_url not in page_titles:
+        raise InvalidCardError(f"this page is not one that the search found: {web_url}")
+    # The address becomes a link on a page of the app.
+    if not web_url.startswith(("http://", "https://")):
+        raise InvalidCardError(f"the address of the page does not start with http or https: {web_url}")
+
+    return AiChosenCard(
+        question=question,
+        answer=answer,
+        choices=choices,
+        explanation=explanation,
+        web_url=web_url,
+        web_title=_clean_text(page_titles[web_url]),
     )
 
 

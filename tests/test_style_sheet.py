@@ -90,3 +90,15 @@ def luminance(colour: str) -> float:
 
 def linear(channel: float) -> float:
     return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+
+
+def test_a_button_that_is_disabled_does_not_have_the_hand_cursor():
+    rules = re.findall(r"([^{}]*)\{([^}]*)\}", STYLE_SHEET)
+    disabled_cursors = [
+        cursor
+        for selector, body in rules
+        if ".button:disabled" in selector
+        for cursor in re.findall(r"cursor:\s*([\w-]+)", body)
+    ]
+
+    assert disabled_cursors == ["default"]

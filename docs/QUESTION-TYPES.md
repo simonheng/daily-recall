@@ -4,7 +4,8 @@ What each question type does, how it is stored, and the interfaces between the m
 
 The app quizzes its user every day on their own notes. A language model (LLM) writes cards from the notes. A card has a
 question, an answer and a quote from the notes, and comes back by spaced repetition according to its rating: Again, Hard,
-Good or Easy. A quiz day runs from 4 in the morning to 4 in the morning.
+Good or Easy. The one card without a quote is an [AI-chosen card](#ai-chosen-cards). A quiz day runs from 4 in the
+morning to 4 in the morning.
 
 ## Ratings and when a card comes back
 
@@ -47,8 +48,9 @@ on the same day.
 | Interaction | Tap only, no drag and drop, no JavaScript beyond HTMX |
 | Mistakes in order / match / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
+| Order of the cards | Due cards first, those due longest first, then new cards. Equally urgent ones come in random order: those due on the same quiz day, and all new cards of all topics |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
-| Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes |
+| Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes. The one exception is an [AI-chosen card](#ai-chosen-cards), which is marked as such |
 | Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
 | LLM | Ollama, the Claude API or the OpenAI API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker), which also tries out another answer on new free-text cards |
 
@@ -104,8 +106,7 @@ These are the normal cards. One request per section makes both kinds.
 A card is set aside when it is about a small detail, or when it is a free-text card whose question another answer fits
 too (see "Which questions are fair"). It is saved, but it is in no quiz and in no count of cards. The topic page lists
 these cards under "Left out", each with its reason, and for the second reason with the other answer. **Put back** makes
-one a normal new card, with its old place in the order of new cards, and forgets the other answer. They have no Edit or
-Remove before that.
+one a normal new card and forgets the other answer. They have no Edit or Remove before that.
 
 - When all multiple-choice and free-text cards of a section are saved, the card maker rates them together in one
   extra request: 1 (a detail), 2 (good to know) or 3 (changes how you see the subject). Only the 1s are set aside.
@@ -170,7 +171,7 @@ and before the special card:
 3. **Rewrite** (card maker): a new question, answer and quote. They pass what a new free-text card passes: the quote is in
    this section, and the answer check, which may shorten the answer. Otherwise there is no rewrite.
 4. **Once more** steps 1 and 2 for the new card alone. When it is fair, it takes the place of the old texts. The card
-   keeps its id, its schedule and its place in the order. A rewrite is only logged.
+   keeps its id and its schedule. A rewrite is only logged.
 5. No rewrite, or still unfair: the **original** card is set aside, with the other answer of step 1. Its question, answer
    and quote stay as they were. There is never a second rewrite.
 
@@ -255,6 +256,50 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
   logged with the LLM's reason.
 - As with puzzles, only new cards from the LLM are judged.
 
+## AI-chosen cards
+
+A card with a fact from the internet, not from the notes. It is made only when the user taps **Generate 5 questions** on
+the page of a topic, as often as they like, never by itself. It works when the card maker is Claude, or the mock for the
+demo.
+
+How they are made (see also "Questions from the internet" in [docs/ARCHITECTURE.md](ARCHITECTURE.md)):
+
+- One request per tap, with at most 5 searches of the internet. When Claude pauses a long search, the app lets it go on,
+  at most 3 times, and the limit of 5 searches holds for all of it together. The request gets the title of the topic and
+  all its questions, also removed and left-out ones, and not the notes. Nothing is repeated by itself after a failure or
+  a restart. A connection that breaks off is told as one that may still have cost money.
+- At most 5 new cards. A question the topic has already, apart from case and punctuation, is not saved.
+- They are saved together at the end, in the special source of the topic, and are asked like other new cards: in random
+  order.
+- A search that worked and gave nothing new makes the button grey, until new cards are made from notes of the topic. Not
+  when the check refused any question of it. A failed search never does: no pages found, no answer after the last search,
+  or every question refused by the check, counts as a failure.
+- The button is also grey, with the reason, when the card maker can't search, when AI-chosen questions or "Multiple
+  choice" are switched off, while cards are being made from notes of the topic, and when the topic has no questions at
+  all.
+
+What such a card is:
+
+- It is always a multiple-choice card. So another right answer that is not among the choices does no harm, and what is
+  typed is never judged against something that is not in the notes.
+- It has no quote: `Card.ai_chosen` is true, `Card.source_quote` is empty, `Card.explanation` says why the fact is
+  interesting, and `Card.web_url` and `Card.web_title` are the page it is from. All other cards still need a quote from
+  the notes.
+- The app checks each one itself: a question, four different choices with the answer among them, an explanation, and an
+  `http` or `https` address that is exactly one of the pages the search of this same answer found. The title comes from
+  the search, not from the model.
+- It is marked "* AI-chosen" after the topic above the question and the answer and in the history, and after the type in
+  the topic's list of cards.
+- Where another answer shows the quote, it shows the explanation, "Source:" with the title of the page as a link and the
+  host name (without a title the host name is the link), and "* AI-chosen. This is not from your notes: the model found it
+  on the internet. It can be wrong." The question itself has no link. In the history the folded part is then called
+  "Right answer", not "Right answer and your notes".
+- "Remove card" and **Remove** throw it out, as for every card. An edited one keeps its mark and link, and the
+  explanation can't be edited.
+- **Settings** has a switch for them, on at first, also for settings saved before. When it is off, they are not asked.
+  They keep their schedule and come back when it is on again. With "Multiple choice" switched off they are not asked
+  either, and the button is grey.
+
 ## Storage
 
 `quiz/models.py`:
@@ -267,7 +312,12 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
   model's own knowledge. Empty for a small detail, so there is no column for the reason.
 - `Card.answer`: for the four item types (order, match, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
-  passage.
+  passage. Empty only for an AI-chosen card.
+- `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards".
+- `NoteSource.ai_chosen`: the one source of a topic that holds its AI-chosen cards and is not notes, so `Topic.notes`
+  leaves it out. It is made at the first search, and its `status` and `error` are those of the last one.
+  `NoteSource.nothing_left`: for that source, that the last search found nothing new.
+- `Preferences.ai_chosen_on`: the switch for them on the settings page.
 - `Review.answer_text`: what the user answered, as the history shows it, without a template of the type.
 - `Review.feedback`: what the LLM said about a typed answer; otherwise empty.
 
@@ -518,6 +568,10 @@ class GeneratedCard:                                           # kind, question,
                                                                # choices: list[str] | None,
                                                                # content: dict | None = None
 def validate_generated_card(raw_card, section, other_section="") -> CardCheck  # every kind
+@dataclass
+class AiChosenCard:                                            # question, answer, choices, explanation,
+                                                               # web_url, web_title
+def validate_ai_chosen_card(raw_card, page_titles) -> AiChosenCard             # raises InvalidCardError
 ```
 
 - Every quote is checked against the notes: `quotes()` or `source_quote` against the section, and `other_quotes()`
@@ -563,11 +617,17 @@ def most_related_sections(sections: list[str], other_sections: list[str]) -> tup
 
 ### `quiz/sessions.py` (core)
 
-`build_daily_session(db, now, size, switched_off_kinds)` leaves out the types switched off on the settings page. It
-returns at most one long card (`LONG_KINDS` in `quiz/question_types/registry.py`), as the last one, and none when a
-long card was already answered on the same quiz day. A long card counts toward `size`. When there is one to ask (due
-ones first, then new ones), the last place is kept for it, so there is a long question every day for as long as there
-are any.
+`build_daily_session(db, now, size, switched_off_kinds, ai_chosen_on, randomness=None)` leaves out the types switched
+off on the settings page, and the AI-chosen cards while those are off. It returns at most one long card (`LONG_KINDS` in
+`quiz/question_types/registry.py`), as the last one, and none when a long card was already answered on the same quiz
+day. A long card counts toward `size`. When there is one to ask (due ones first, then new ones), the last place is kept
+for it, so there is a long question every day for as long as there are any.
+
+The most urgent cards come first: due cards, those due longest first, and then new cards. Cards that are equally urgent
+come in random order: those due on the same quiz day, whatever their times of day, and all new cards, from all topics,
+AI-chosen or not. The long card is chosen in the same way. `randomness`, a `random.Random`, draws that order, so a test
+can fix it. Without one every call draws anew: only the number of cards is then the same from call to call, which is all
+the home page takes from its own draw. A quiz keeps what was drawn when it started.
 
 A card reviewed before is due when its due time falls on the current quiz day or earlier, and it was not answered on
 that day yet (see "Ratings and when a card comes back"). One function says when a card comes back, in quiz days from
@@ -642,6 +702,16 @@ def grade_answer(provider, question, expected_answer, source_quote, user_answer)
                                                                # also used for compare_topics. Grade(verdict, feedback):
                                                                # "correct", "partial" or "wrong", with
                                                                # suggested_rating Good, Hard or Again
+
+# ai_chosen.py
+def suggest_cards(searcher, topic_title, known_questions, count) -> Suggestions
+                                                               # one search, Suggestions(cards, any_refused)
+                                                               # with at most `count` complete cards;
+                                                               # LLMError also when every card was refused
+
+# base.py: only Claude and the mock have it, see Settings.can_search_the_web()
+class WebSearcher:
+    def search_and_complete_json(system, user, schema) -> SearchedAnswer(answer, page_titles)
 ```
 
 A raw card, as the LLM returns it and as `scripts/import_cards.py` reads it. Fields that a kind does not need may be left
@@ -719,6 +789,22 @@ with sections from other topics.
 - `make_card(source, generated_card, other_source_id=None)` turns a `GeneratedCard` into a `Card`. A comparison needs
   the id of the second note source.
 
+### `quiz/generation/ai_chosen_job.py` (core)
+
+```python
+QUESTIONS_PER_TAP = 5
+def start_ai_questions(session_factory, make_searcher, source_id) -> threading.Thread
+def run_ai_questions(session_factory, make_searcher, source_id) -> None    # one search, no repeat
+def save_ai_questions(session_factory, source_key, suggestions, questions_sent) -> None
+```
+
+`source_id` is the special source of the topic, which the caller has marked as started with
+`mark_ai_questions_started(db, topic)` and committed. The other functions for these cards are in `quiz/library.py`:
+`ai_chosen_source(topic)`, `known_questions(db, topic_id)`, `count_ai_chosen_cards(db, topic_id)` and
+`allow_ai_questions_again(topic)`, which the job calls in the transaction that saves cards from notes. `LLMError` is
+stored as the source's `error` as it is. The thread is named like those of `job.py`, so `cards_are_being_made()` is
+true while it runs. `mark_interrupted_sources_failed` gives a search a message of its own.
+
 ### `quiz/web/` (web)
 
 - Steps are HTMX round trips that carry their state in hidden form fields (placements, the first try, clues shown, the
@@ -742,6 +828,10 @@ with sections from other topics.
   saved together or not at all, and they are saved before the page is sent (`scope="function"`). When the answer is to be
   ignored, `open_question` raises `NotTheCurrentCardError`, the route does not run, and the handler named in
   `quiz/web/app.py` shows the current card.
+- `POST /topics/{id}/ai-questions` is the button "Generate 5 questions". It answers with the panel, which asks
+  `GET /topics/{id}/ai-questions/progress?cards_before=` every 2 seconds while the search runs: 204 until it is over,
+  then the panel and the list of cards. `ai_questions_panel(settings, db, topic, cards_before=None)` in
+  `quiz/web/ai_questions.py` works out what the panel shows.
 - `POST /cards/{id}/put-back` puts a left-out card back. Its answer holds only the lists of notes and cards and the
   number of left-out cards, each for its own place on the page, so the card's row in the left-out list goes.
 - The edit form (`/cards/{id}/edit`) takes the place of the card's row or, in the quiz, of the card tools. Its `origin`

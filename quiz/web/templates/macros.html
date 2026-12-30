@@ -7,6 +7,12 @@
 {% endmacro %}
 
 
+{# After the topic or the type of a card with a fact that is not from the notes. Nothing for other cards. #}
+{% macro ai_chosen_mark(card) -%}
+  {% if card.ai_chosen %} &middot; <span class="ai-chosen">* AI-chosen</span>{% endif %}
+{%- endmacro %}
+
+
 {# Something that was typed or said, under a small heading. Line breaks stay as they are. #}
 {% macro labelled_text(label, text) %}
   <div class="labelled-text">

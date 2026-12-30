@@ -221,6 +221,18 @@ see Anthropic's website for the prices.
 `claude-haiku-5-5` is the cheap choice. For cards from a stronger Claude model, put its name in `CARD_LLM_MODEL`. Your
 answers are then still checked by the model in `ANSWER_LLM_MODEL`.
 
+### Questions from the internet
+
+With Claude as card maker, the page of a topic has a button, **Generate 5 questions**. Claude searches the internet and
+adds up to 5 questions with facts that are not in your notes, each marked "AI-chosen" and with a link to its source.
+They can be wrong.
+
+- **Each tap costs extra.** Claude charges for searching the internet, on top of its usual price. In one trial with Sonnet
+  5.6, in December 2026, a tap cost about 20 cents.
+- Nothing is searched by itself, and a search that failed is not repeated.
+- Web search can be switched off for your account in the Claude Console, under Capabilities. The button then says so
+  after a tap.
+
 ## 3. The OpenAI API
 
 > **This has only been tested with made-up answers, not with the real OpenAI.** Run `scripts/check_llm.py` first, as in
@@ -271,10 +283,15 @@ What leaves your home, where "a company" is Anthropic (Claude) or OpenAI:
 - With a company's model as answer checker, the answers you type are sent to that company, each with its card and the
   piece of your notes it was made from. So are some new cards, each with its quote, while cards are made: those to which
   another answer may be right too.
+- With Claude as card maker, a tap on **Generate 5 questions** sends the title and the questions of that topic to
+  Anthropic, which searches the internet with them. Nothing of this is sent without a tap, and your notes are not part
+  of it.
 
 Good to know:
 
 - An API key alone sends nothing. Only a provider that is `anthropic` or `openai` does.
+- **Generate 5 questions** works only with `anthropic` as card maker, not with Ollama or OpenAI. With one of those the
+  button is grey and says why.
 - When you change a provider, change its model too. The app does not check at the start that they fit. With `anthropic`
   or `openai` and a model of Ollama it starts, and your notes or answers are sent to the company before it says that it
   does not know the model.

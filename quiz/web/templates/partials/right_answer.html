@@ -1,3 +1,13 @@
 {% from "macros.html" import labelled_text, source_quote %}
 {{ labelled_text("Answer", card.answer) }}
-{{ source_quote(card.source_quote, card.topic.title) }}
+{% if card.ai_chosen %}
+  <p>{{ card.explanation }}</p>
+  {# The other site does not learn the address of the app. A title can say anything, so the host name is
+     always there. #}
+  {% set link_text = card.web_title or host_name(card.web_url) %}
+  <p>Source: <a href="{{ card.web_url }}" target="_blank" rel="noopener noreferrer">{{ link_text }}</a>
+    {%- if card.web_title %} ({{ host_name(card.web_url) }}){% endif %}</p>
+  <p class="hint">* AI-chosen. This is not from your notes: the model found it on the internet. It can be wrong.</p>
+{% else %}
+  {{ source_quote(card.source_quote, card.topic.title) }}
+{% endif %}

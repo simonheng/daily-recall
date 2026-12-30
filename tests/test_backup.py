@@ -16,9 +16,12 @@ from quiz.backup import BackupError, DataSummary, check_backup, restore_backup, 
 from quiz.copies import CopyReason, saved_copies
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation.job import INTERRUPTED_MESSAGE
-from quiz.models import Base, NoteSource, Preferences, Rating, Review, SourceStatus, StudyDay, Topic
-from tests.factories import make_card, make_source, make_topic
+from quiz.migrations import DATABASE_VERSION
+from quiz.models import Base, Card, NoteSource, Preferences, Rating, Review, SourceStatus, StudyDay, Topic
+from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.old_databases import (
+    BACK_TO_VERSION_1,
+    BEFORE_THE_WEB_SEARCH,
     BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
     FIRST_VERSION_TABLES,
@@ -33,7 +36,7 @@ TOO_NEW = "This backup is from a newer version of Daily Recall. Update the app f
 
 # What can be wrong with a file, as changes to a good backup.
 WRONG_CHANGES = {
-    "a newer version": (["PRAGMA user_version = 2"], TOO_NEW),
+    "a newer version": ([f"PRAGMA user_version = {DATABASE_VERSION + 1}"], TOO_NEW),
     "no table of reviews": (["DROP TABLE reviews"], NOT_A_BACKUP),
     "a trigger": (
         ["CREATE TRIGGER sneaky AFTER INSERT ON reviews BEGIN DELETE FROM cards; END"],
@@ -202,6 +205,73 @@ def test_a_backup_of_the_first_version_is_brought_up_to_date(database_file, tmp_
     assert first_version_file.read_bytes() == original
     assert files_in(first_version_file.parent).count("book_recall.db") == 1
     assert not list(first_version_file.parent.glob("*before-*"))
+
+
+def read_named_rows(database_file: Path) -> dict[str, list[dict]]:
+    """Like read_rows, by column name: an updated table has its new columns in another place."""
+    with closing(sqlite3.connect(database_file)) as connection:
+        connection.row_factory = sqlite3.Row
+        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
+        return {
+            name: [dict(row) for row in connection.execute(f"SELECT * FROM {name} ORDER BY rowid")]
+            for (name,) in tables
+        }
+
+
+NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0}
+NEW_WEB_VALUES = {"web_url": "", "web_title": ""}
+
+
+def test_a_backup_of_version_1_can_be_restored_with_every_row(database_file, backup_file):
+    run_sql(backup_file, *BACK_TO_VERSION_1)
+    old_rows = read_named_rows(backup_file)
+
+    checked = check(backup_file)
+    restore_backup(checked, database_file)
+
+    assert checked.summary == DataSummary(topics=1, cards=1, answers=1, last_answer_at=ANSWERED_AT)
+    new_card_values = {"ai_chosen": 0, "explanation": ""} | NEW_WEB_VALUES
+    assert read_named_rows(database_file) == old_rows | {
+        "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
+        "cards": [card | new_card_values for card in old_rows["cards"]],
+        "preferences": [preferences | {"ai_chosen_on": 1} for preferences in old_rows["preferences"]],
+    }
+
+
+def test_a_backup_from_before_the_web_search_can_be_restored_with_every_row(database_file, backup_file):
+    run_sql(backup_file, *BEFORE_THE_WEB_SEARCH)
+    old_rows = read_named_rows(backup_file)
+
+    restore_backup(check(backup_file), database_file)
+
+    assert read_named_rows(database_file) == old_rows | {
+        "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
+        "cards": [card | NEW_WEB_VALUES for card in old_rows["cards"]],
+    }
+
+
+def test_a_backup_keeps_all_that_belongs_to_an_ai_chosen_card(database_file, backup_file):
+    engine = make_engine(f"sqlite:///{backup_file}")
+    with make_session_factory(engine)() as db:
+        topic = db.scalars(select(Topic)).one()
+        source = make_source(db, topic, text="", ai_chosen=True)
+        source.nothing_left = True
+        make_ai_chosen_card(db, source)
+        db.commit()
+    engine.dispose()
+
+    restore_backup(check(backup_file), database_file)
+
+    engine = make_engine(f"sqlite:///{database_file}")
+    with make_session_factory(engine)() as db:
+        [card] = db.scalars(select(Card).where(Card.ai_chosen.is_(True)))
+        assert (card.explanation, card.source_quote) == ("Tomatoes come from the Americas.", "")
+        assert (card.web_url, card.web_title) == (
+            "https://www.example.com/tomatoes",
+            "History of the tomato",
+        )
+        assert (card.source.ai_chosen, card.source.nothing_left) == (True, True)
+    engine.dispose()
 
 
 def test_notes_that_were_being_made_are_failed_with_regenerate(database_file, backup_file):

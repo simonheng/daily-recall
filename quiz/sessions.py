@@ -8,11 +8,14 @@ caller.
 
 The schedule is in whole quiz days: a card is due for the whole quiz day in which its due time falls, so a
 card answered in the evening that comes back the next day is also in a quiz early that morning.
+
+Cards that are equally urgent come in random order: those due on the same quiz day, and all new ones.
 """
 
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from random import Random
 
 from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
@@ -33,19 +36,29 @@ class StreakSummary:
 
 
 def build_daily_session(
-    db: Session, now: datetime, size: int = 10, switched_off_kinds: Collection[str] = ()
+    db: Session,
+    now: datetime,
+    size: int = 10,
+    switched_off_kinds: Collection[str] = (),
+    ai_chosen_on: bool = True,
+    randomness: Random | None = None,
 ) -> list[int]:
-    """Card ids for a quiz started now: due reviews first (oldest due first), then new cards; `size` at most.
+    """Card ids for a quiz started now: due reviews first (those due longest first), then new cards; `size`
+    at most. `randomness` orders the cards that are equally urgent. Without one, every call draws anew, so
+    only the number of cards is the same from one call to the next.
 
-    Cards of the kinds switched off on the settings page are left out. They keep their schedule, so they come
-    back when the kind is switched on again.
+    Cards of the kinds switched off on the settings page are left out, and so are the AI-chosen cards while
+    those are off. They keep their schedule, so they come back when switched on again.
 
     The last place is kept for one long card, chosen in the same order, even when that leaves a due short card
     for the next day. Without a long card to ask, or when one was already answered today, short cards get all
     places.
     """
-    cards = find_due_cards(db, now) + find_new_cards(db)
+    randomness = randomness or Random()
+    cards = find_due_cards(db, now, randomness) + find_new_cards(db, randomness)
     cards = [card for card in cards if card.kind not in switched_off_kinds]
+    if not ai_chosen_on:
+        cards = [card for card in cards if not card.ai_chosen]
 
     short_card_ids = [card.id for card in cards if card.kind not in LONG_KINDS]
     long_card_ids = [card.id for card in cards if card.kind in LONG_KINDS]
@@ -55,8 +68,9 @@ def build_daily_session(
     return short_card_ids[: size - 1] + long_card_ids[:1]
 
 
-def find_due_cards(db: Session, now: datetime) -> list[Row]:
-    """Id and kind of the cards reviewed before that are due on the current quiz day, oldest due first.
+def find_due_cards(db: Session, now: datetime, randomness: Random) -> list[Row]:
+    """Id, kind, ai_chosen and due of the cards reviewed before that are due on the current quiz day, those
+    due longest first, and those of one quiz day in random order.
 
     A card already answered on this quiz day is left out, whatever its due time says: cards rated under the
     old schedule are due after minutes.
@@ -66,26 +80,32 @@ def find_due_cards(db: Session, now: datetime) -> list[Row]:
         Review.reviewed_at >= day_start, Review.reviewed_at < day_end
     )
     query = (
-        select(Card.id, Card.kind)
+        select(Card.id, Card.kind, Card.ai_chosen, Card.due)
         .where(
             *ACTIVE_CARDS,
             Card.review_count > 0,
             Card.due < day_end,
             Card.id.not_in(answered_today),
         )
-        .order_by(Card.due, Card.id)
+        .order_by(Card.id)
     )
-    return list(db.execute(query))
+    cards = list(db.execute(query))
+    randomness.shuffle(cards)
+    # Sorting keeps the shuffled order within a quiz day. The times of day say nothing about urgency.
+    return sorted(cards, key=lambda card: quiz_day_of(card.due))
 
 
-def find_new_cards(db: Session) -> list[Row]:
-    """Id and kind of the cards never reviewed, oldest first."""
+def find_new_cards(db: Session, randomness: Random) -> list[Row]:
+    """Id, kind and ai_chosen of the cards never reviewed, in random order."""
     query = (
-        select(Card.id, Card.kind)
+        select(Card.id, Card.kind, Card.ai_chosen)
         .where(*ACTIVE_CARDS, Card.review_count == 0)
-        .order_by(Card.created_at, Card.id)
+        # The same randomness then gives the same order.
+        .order_by(Card.id)
     )
-    return list(db.execute(query))
+    cards = list(db.execute(query))
+    randomness.shuffle(cards)
+    return cards
 
 
 def long_card_answered_on(db: Session, quiz_day: date) -> bool:

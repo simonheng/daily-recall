@@ -11,7 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from quiz.config import ModelChoice, Settings, SettingsError, get_settings
+from quiz.config import PROVIDERS, ModelChoice, Settings, SettingsError, get_settings
+from quiz.llm.base import get_card_maker
 from quiz.llm.fake import FakeProvider
 from tests.llm_settings import (
     CLAUDE_CHECKS_ANSWERS,
@@ -169,6 +170,31 @@ def test_two_mocks_with_other_model_names_are_one_model():
     settings = llm_settings(**MOCK_FOR_BOTH, card_llm_model="qwen3.5:9b")
 
     assert not settings.uses_two_models()
+
+
+@pytest.mark.parametrize(
+    ("changes", "can_search"),
+    [
+        (CLAUDE_MAKES_CARDS, True),
+        (MOCK_MAKES_CARDS, True),
+        ({}, False),
+        (OPENAI_MAKES_CARDS, False),
+        (CLAUDE_CHECKS_ANSWERS, False),
+        (MOCK_CHECKS_ANSWERS, False),
+    ],
+    ids=["Claude", "mock", "Ollama", "OpenAI", "only Claude checks", "only the mock checks"],
+)
+def test_only_a_card_maker_that_can_search_the_web_counts(changes, can_search):
+    assert llm_settings(**changes).can_search_the_web() == can_search
+
+
+@pytest.mark.parametrize("provider", PROVIDERS)
+def test_the_providers_that_search_are_the_ones_with_the_method(provider):
+    settings = llm_settings(card_llm_provider=provider, card_llm_model="some-model")
+
+    has_the_method = hasattr(get_card_maker(settings), "search_and_complete_json")
+
+    assert settings.can_search_the_web() == has_the_method
 
 
 # --- What is missing --------------------------------------------------------------------------------

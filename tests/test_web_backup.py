@@ -21,6 +21,7 @@ from quiz.copies import saved_copies
 from quiz.generation.job import start_generation
 from quiz.library import delete_note_source
 from quiz.llm.fake import FakeProvider
+from quiz.migrations import DATABASE_VERSION
 from quiz.models import (
     Base,
     Card,
@@ -88,7 +89,7 @@ def test_the_downloaded_file_has_every_row(client, web_db, database_file, tmp_pa
     assert rows == read_rows(database_file)
     with closing(sqlite3.connect(downloaded_file)) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
-        assert connection.execute("PRAGMA user_version").fetchone() == (1,)
+        assert connection.execute("PRAGMA user_version").fetchone() == (DATABASE_VERSION,)
 
 
 def test_the_name_of_the_download_has_the_date_of_today(client):

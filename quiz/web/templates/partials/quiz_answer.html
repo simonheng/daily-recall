@@ -1,6 +1,7 @@
+{% from "macros.html" import ai_chosen_mark %}
 {# The frame around an answer. Each question type has its own template in templates/answers/. #}
 <article class="card">
-  <p class="card-meta">{{ topic_titles | join(" and ") }}</p>
+  <p class="card-meta">{{ topic_titles | join(" and ") }}{{ ai_chosen_mark(card) }}</p>
   <h2 class="question">{{ card.question }}</h2>
 
   {% include "answers/" ~ card.kind ~ ".html" %}

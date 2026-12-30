@@ -127,6 +127,20 @@ def add_set_aside(rows: Rows) -> None:
         card["other_answer"] = ""
 
 
+def add_ai_chosen(rows: Rows) -> None:
+    """Cards saved before there were AI-chosen ones are none, and saved settings have them switched on."""
+    for source in rows["note_sources"]:
+        source["ai_chosen"] = 0
+        source["nothing_left"] = 0
+    for card in rows["cards"]:
+        card["ai_chosen"] = 0
+        card["explanation"] = ""
+        card["web_url"] = ""
+        card["web_title"] = ""
+    for preferences in rows["preferences"]:
+        preferences["ai_chosen_on"] = 1
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -151,6 +165,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
     add_color_scheme(expected)
     add_feedback(expected)
     add_set_aside(expected)
+    add_ai_chosen(expected)
     assert read_rows(old_database) == expected
 
 
@@ -171,6 +186,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
     add_color_scheme(expected)
     add_feedback(expected)
     add_set_aside(expected)
+    add_ai_chosen(expected)
     expected["daily_quizzes"] = []
     assert read_rows(database_file) == expected
 
@@ -318,6 +334,7 @@ def test_a_failure_between_the_statements_changes_nothing(
     add_color_scheme(expected)
     add_feedback(expected)
     add_set_aside(expected)
+    add_ai_chosen(expected)
     assert read_rows(old_database) == expected
 
 

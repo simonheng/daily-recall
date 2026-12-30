@@ -23,7 +23,7 @@ from quiz.models import Base
 
 # The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
 # SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
-DATABASE_VERSION = 1
+DATABASE_VERSION = 2
 
 # Columns added to `cards` after the first version, with the statement that adds each one.
 ADD_CARD_COLUMN_STATEMENTS = {
@@ -31,10 +31,20 @@ ADD_CARD_COLUMN_STATEMENTS = {
     "other_source_id": "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
     "set_aside": "ALTER TABLE cards ADD COLUMN set_aside BOOLEAN NOT NULL DEFAULT 0",
     "other_answer": "ALTER TABLE cards ADD COLUMN other_answer TEXT NOT NULL DEFAULT ''",
+    "ai_chosen": "ALTER TABLE cards ADD COLUMN ai_chosen BOOLEAN NOT NULL DEFAULT 0",
+    "explanation": "ALTER TABLE cards ADD COLUMN explanation TEXT NOT NULL DEFAULT ''",
+    "web_url": "ALTER TABLE cards ADD COLUMN web_url TEXT NOT NULL DEFAULT ''",
+    "web_title": "ALTER TABLE cards ADD COLUMN web_title TEXT NOT NULL DEFAULT ''",
+}
+# The same for `note_sources`.
+ADD_NOTE_SOURCE_COLUMN_STATEMENTS = {
+    "ai_chosen": "ALTER TABLE note_sources ADD COLUMN ai_chosen BOOLEAN NOT NULL DEFAULT 0",
+    "nothing_left": "ALTER TABLE note_sources ADD COLUMN nothing_left BOOLEAN NOT NULL DEFAULT 0",
 }
 # The same for `preferences`. The default is what settings saved before the column existed get.
 ADD_PREFERENCES_COLUMN_STATEMENTS = {
     "color_scheme": "ALTER TABLE preferences ADD COLUMN color_scheme VARCHAR(20) NOT NULL DEFAULT 'violet'",
+    "ai_chosen_on": "ALTER TABLE preferences ADD COLUMN ai_chosen_on BOOLEAN NOT NULL DEFAULT 1",
 }
 # The same for `reviews`.
 ADD_REVIEW_COLUMN_STATEMENTS = {
@@ -152,6 +162,7 @@ def update_database(engine: Engine, database_file: Path | None) -> None:
 
 def run_update_steps(connection: Connection) -> None:
     add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
+    add_missing_columns(connection, "note_sources", ADD_NOTE_SOURCE_COLUMN_STATEMENTS)
     add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)
     add_missing_columns(connection, "reviews", ADD_REVIEW_COLUMN_STATEMENTS)
     turn_flashcards_into_free_text(connection)

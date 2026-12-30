@@ -58,9 +58,13 @@ def make_topic(db: Session, title: str = "Meditations", author: str = "Marcus Au
 
 
 def make_source(
-    db: Session, topic: Topic, text: str = "Some notes.", status: str = SourceStatus.DONE
+    db: Session,
+    topic: Topic,
+    text: str = "Some notes.",
+    status: str = SourceStatus.DONE,
+    ai_chosen: bool = False,
 ) -> NoteSource:
-    source = NoteSource(topic_id=topic.id, name="Pasted notes", text=text, status=status)
+    source = NoteSource(topic_id=topic.id, name="Pasted notes", text=text, status=status, ai_chosen=ai_chosen)
     db.add(source)
     db.flush()
     return source
@@ -76,6 +80,10 @@ def make_card(
     content: dict | None = None,
     source_quote: str = "our disturbance comes only from our own judgements",
     other_source: NoteSource | None = None,
+    ai_chosen: bool = False,
+    explanation: str = "",
+    web_url: str = "",
+    web_title: str = "",
 ) -> Card:
     fsrs_state, due = new_card_schedule()
     card = Card(
@@ -88,12 +96,35 @@ def make_card(
         choices=choices,
         content=content,
         source_quote=source_quote,
+        ai_chosen=ai_chosen,
+        explanation=explanation,
+        web_url=web_url,
+        web_title=web_title,
         fsrs_state=fsrs_state,
         due=due,
     )
     db.add(card)
     db.flush()
     return card
+
+
+def make_ai_chosen_card(
+    db: Session, source: NoteSource, question: str = "Which of these did cooks in ancient Rome not have?"
+) -> Card:
+    """A card with a fact from the internet: multiple choice, explained, with a link and without a quote."""
+    return make_card(
+        db,
+        source,
+        Kind.MULTIPLE_CHOICE,
+        question=question,
+        answer="Tomatoes",
+        choices=["Olive oil", "Garlic", "Tomatoes", "Cheese"],
+        source_quote="",
+        ai_chosen=True,
+        explanation="Tomatoes come from the Americas.",
+        web_url="https://www.example.com/tomatoes",
+        web_title="History of the tomato",
+    )
 
 
 def make_example_card(db: Session, kind: str, topic: Topic | None = None) -> Card:

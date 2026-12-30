@@ -33,7 +33,14 @@ from quiz.cards.checks import GeneratedCard
 from quiz.daily_quiz import is_being_asked
 from quiz.db import session_scope
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
-from quiz.library import UNFINISHED_STATUSES, SourceKey, find_source, is_untouched, set_card_aside
+from quiz.library import (
+    UNFINISHED_STATUSES,
+    SourceKey,
+    allow_ai_questions_again,
+    find_source,
+    is_untouched,
+    set_card_aside,
+)
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
@@ -52,6 +59,9 @@ SessionFactory = sessionmaker[Session]
 ProviderFactory = Callable[[], LLMProvider]
 
 INTERRUPTED_MESSAGE = "Making cards was interrupted. Press Regenerate cards."
+# For a search for AI-chosen questions (quiz/generation/ai_chosen_job.py). The page says before it that no
+# questions were added.
+AI_QUESTIONS_INTERRUPTED_MESSAGE = "The app was stopped before they were ready."
 NO_CARDS_MESSAGE = "No cards could be made from these notes."
 
 # How the threads that make cards are told apart from others.
@@ -300,6 +310,9 @@ def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> list
         db.add_all(cards)
         db.flush()
         card_ids = [card.id for card in cards]
+        # Here and not in finish_job, which a job that crashes or is interrupted never reaches.
+        if cards:
+            allow_ai_questions_again(source.topic)
     job.cards_saved += len(card_ids)
     return card_ids
 
@@ -361,6 +374,8 @@ def make_comparison(job: GenerationJob, section: str, other: OtherSection) -> No
         if other_source is None:
             return
         db.add(make_card(source, generated_card, other_source_id=other_source.id))
+        db.flush()
+        allow_ai_questions_again(source.topic)
     job.cards_saved += 1
 
 
@@ -399,9 +414,11 @@ def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message:
 
 
 def mark_interrupted_sources_failed(session_factory: SessionFactory) -> None:
-    """Called at startup and for a backup: notes still 'generating' in it have no thread any more."""
+    """Called at startup and for a backup: notes still 'generating' in it have no thread any more, and
+    neither has a search for AI-chosen questions.
+    """
     with session_scope(session_factory) as db:
         query = select(NoteSource).where(NoteSource.status.in_(UNFINISHED_STATUSES))
         for source in db.scalars(query):
             source.status = SourceStatus.FAILED
-            source.error = INTERRUPTED_MESSAGE
+            source.error = AI_QUESTIONS_INTERRUPTED_MESSAGE if source.ai_chosen else INTERRUPTED_MESSAGE

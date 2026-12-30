@@ -5,11 +5,13 @@ from types import SimpleNamespace
 
 import anthropic
 import httpx
+import httpx2
 import pytest
 
+from quiz.llm.ai_chosen import suggest_schema
 from quiz.llm.answer_prompts import GRADING_SCHEMA
 from quiz.llm.anthropic import AnthropicProvider
-from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMError, SearchedAnswer, get_answer_checker, get_card_maker
 from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
@@ -334,6 +336,7 @@ APP_SCHEMAS = {
     "shorter answer": SHORTEN_SCHEMA,
     "guess": GUESS_SCHEMA,
     "objection": OBJECTION_SCHEMA,
+    "AI-chosen cards": suggest_schema(5),
     **{f"card of {kind}": prompt.schema for kind, prompt in SPECIAL_PROMPTS.items()},
     **{f"check of {kind}": check.schema for kind, check in PUZZLE_CHECKS.items()},
 }
@@ -445,6 +448,289 @@ def test_anthropic_api_errors_become_llm_errors(error, message):
 
     with pytest.raises(LLMError, match=message):
         provider.complete_json("s", "u", SCHEMA)
+
+
+# --- Anthropic: searching the web ---
+
+SEARCH_KEY = "sk-ant-secret-1234567890"
+TOMATO = ("https://en.wikipedia.org/wiki/Tomato", "Tomato - Wikipedia")
+ROME = ("https://www.example.edu/rome", "Food in Rome")
+GARUM = ("https://www.example.org/garum", "Garum")
+NO_CARDS = '{"cards": []}'
+
+
+def searching_claude(*replies: httpx2.Response | Exception) -> tuple[AnthropicProvider, list[dict]]:
+    """A provider with the real package, answered here instead of by Anthropic. The list gets the JSON of
+    every request that is sent.
+    """
+    requests = []
+    remaining = list(replies)
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        requests.append(json.loads(request.content))
+        reply = remaining.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        return reply
+
+    http_client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    client = anthropic.Anthropic(api_key=SEARCH_KEY, base_url="https://claude.test", http_client=http_client)
+    return AnthropicProvider(api_key=SEARCH_KEY, model="claude-haiku-5-5", client=client), requests
+
+
+def claude_reply(*blocks: dict, stop_reason: str = "end_turn") -> httpx2.Response:
+    message = {
+        "id": "msg_1",
+        "type": "message",
+        "role": "assistant",
+        "model": "claude-haiku-5-5",
+        "content": list(blocks),
+        "stop_reason": stop_reason,
+        "stop_sequence": None,
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+    }
+    return httpx2.Response(200, json=message)
+
+
+def written(text: str) -> dict:
+    return {"type": "text", "text": text}
+
+
+def searched_for(number: int) -> dict:
+    query = {"query": "Roman food"}
+    return {"type": "server_tool_use", "id": f"srvtoolu_{number}", "name": "web_search", "input": query}
+
+
+def found(number: int, *pages: tuple[str, str]) -> dict:
+    results = [
+        {
+            "type": "web_search_result",
+            "url": url,
+            "title": title,
+            "encrypted_content": "abc",
+            "page_age": None,
+        }
+        for url, title in pages
+    ]
+    return {"type": "web_search_tool_result", "tool_use_id": f"srvtoolu_{number}", "content": results}
+
+
+def search_failed(number: int) -> dict:
+    error = {"type": "web_search_tool_result_error", "error_code": "max_uses_exceeded"}
+    return {"type": "web_search_tool_result", "tool_use_id": f"srvtoolu_{number}", "content": error}
+
+
+def search(provider: AnthropicProvider) -> SearchedAnswer:
+    return provider.search_and_complete_json("system text", "user text", SCHEMA)
+
+
+def test_anthropic_searches_at_most_five_times_for_one_request_with_a_fixed_form():
+    provider, requests = searching_claude(claude_reply(found(1, TOMATO), written(NO_CARDS)))
+
+    assert search(provider) == SearchedAnswer({"cards": []}, dict([TOMATO]))
+
+    [request] = requests
+    assert request["model"] == "claude-haiku-5-5"
+    assert request["max_tokens"] == 16_000
+    assert request["system"] == "system text"
+    assert request["messages"] == [{"role": "user", "content": "user text"}]
+    assert request["tools"] == [{"type": "web_search_20250305", "name": "web_search", "max_uses": 5}]
+    assert request["output_config"] == {
+        "format": {"type": "json_schema", "schema": anthropic.transform_schema(SCHEMA)}
+    }
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx2.Response(500, json={}),
+        httpx2.Response(529, json={}),
+        httpx2.ReadTimeout("slow"),
+        httpx2.ConnectError("offline"),
+    ],
+    ids=["server error", "overloaded", "too slow", "no connection"],
+)
+def test_anthropic_never_repeats_a_search_that_failed(failure):
+    provider, requests = searching_claude(failure, failure, failure)
+
+    with pytest.raises(LLMError):
+        search(provider)
+
+    assert len(requests) == 1
+
+
+BROKE_OFF = "The connection to Claude broke off during the search. It may still have cost money."
+NOT_REACHED = "Could not reach the Claude API. Is this computer online?"
+
+
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        (httpx2.ReadTimeout("slow"), BROKE_OFF),
+        (httpx2.WriteTimeout("slow"), BROKE_OFF),
+        (httpx2.ReadError("reset"), BROKE_OFF),
+        (httpx2.RemoteProtocolError("cut off"), BROKE_OFF),
+        (httpx2.ConnectError("offline"), NOT_REACHED),
+        (httpx2.ConnectTimeout("asleep"), NOT_REACHED),
+    ],
+    ids=["too slow", "too slow to send", "reset", "cut off", "no connection", "no connection in time"],
+)
+def test_anthropic_says_that_a_search_that_broke_off_may_have_cost_money(failure, message):
+    provider, _ = searching_claude(failure)
+
+    with pytest.raises(LLMError) as problem:
+        search(provider)
+
+    assert str(problem.value) == message
+
+
+def test_anthropic_that_is_lost_after_a_pause_may_have_cost_money_too():
+    paused = claude_reply(searched_for(1), found(1, TOMATO), stop_reason="pause_turn")
+    provider, requests = searching_claude(paused, httpx2.ConnectError("offline"))
+
+    with pytest.raises(LLMError) as problem:
+        search(provider)
+
+    assert str(problem.value) == BROKE_OFF
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        [written(NO_CARDS), searched_for(1), found(1, TOMATO)],
+        [found(1, TOMATO), written(NO_CARDS), searched_for(2), found(2, ROME)],
+        [found(1, TOMATO), written(NO_CARDS), searched_for(2), search_failed(2)],
+    ],
+    ids=["only before the search", "only between searches", "before a search that failed"],
+)
+def test_anthropic_does_not_take_a_text_from_before_the_last_search_as_the_answer(blocks):
+    provider, _ = searching_claude(claude_reply(*blocks))
+
+    with pytest.raises(LLMError, match="not valid JSON"):
+        search(provider)
+
+
+def test_anthropic_reads_the_json_from_the_last_text_block():
+    reply = claude_reply(
+        written("I will search for this."),
+        searched_for(1),
+        found(1, TOMATO),
+        written('{"cards": ["an earlier text"]}'),
+        searched_for(2),
+        found(2, ROME),
+        written(NO_CARDS),
+    )
+    provider, _ = searching_claude(reply)
+
+    assert search(provider).answer == {"cards": []}
+
+
+def test_anthropic_collects_the_pages_of_every_search_and_skips_one_that_failed():
+    reply = claude_reply(
+        searched_for(1),
+        found(1, TOMATO, ROME),
+        searched_for(2),
+        search_failed(2),
+        searched_for(3),
+        found(3, GARUM),
+        written(NO_CARDS),
+    )
+    provider, _ = searching_claude(reply)
+
+    assert search(provider).page_titles == dict([TOMATO, ROME, GARUM])
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [[], [searched_for(1), search_failed(1)], [searched_for(1), found(1)]],
+    ids=["no search", "only an error", "no results"],
+)
+def test_anthropic_search_without_any_page_is_an_llm_error(blocks):
+    provider, _ = searching_claude(claude_reply(*blocks, written(NO_CARDS)))
+
+    with pytest.raises(LLMError) as failure:
+        search(provider)
+
+    assert str(failure.value) == "The search on the internet found no pages. Try again later."
+
+
+def test_anthropic_lets_a_paused_search_finish():
+    first = [written("Searching."), searched_for(1), found(1, TOMATO), searched_for(2)]
+    second = [found(2, ROME), searched_for(3)]
+    third = [found(3, GARUM), written(NO_CARDS)]
+    provider, requests = searching_claude(
+        claude_reply(*first, stop_reason="pause_turn"),
+        claude_reply(*second, stop_reason="pause_turn"),
+        claude_reply(*third),
+    )
+
+    assert search(provider) == SearchedAnswer({"cards": []}, dict([TOMATO, ROME, GARUM]))
+
+    question = {"role": "user", "content": "user text"}
+    first_part = {"role": "assistant", "content": first}
+    second_part = {"role": "assistant", "content": second}
+    assert [request["messages"] for request in requests] == [
+        [question],
+        [question, first_part],
+        [question, first_part, second_part],
+    ]
+    assert all(request["tools"] == requests[0]["tools"] for request in requests)
+
+
+def test_anthropic_gives_up_on_a_search_after_three_continuations():
+    paused = claude_reply(searched_for(1), found(1, TOMATO), stop_reason="pause_turn")
+    provider, requests = searching_claude(*[paused] * 5)
+
+    with pytest.raises(LLMError) as failure:
+        search(provider)
+
+    assert str(failure.value) == "Claude did not finish its answer (pause_turn)."
+    assert len(requests) == 4
+
+
+@pytest.mark.parametrize(
+    "stop_reason, message",
+    [("refusal", "refused to answer"), ("max_tokens", "too long, so it was cut off")],
+)
+def test_anthropic_search_that_is_not_finished_is_an_llm_error(stop_reason, message):
+    reply = claude_reply(found(1, TOMATO), written(NO_CARDS), stop_reason=stop_reason)
+    provider, _ = searching_claude(reply)
+
+    with pytest.raises(LLMError, match=message):
+        search(provider)
+
+
+def bad_request(message: str) -> httpx2.Response:
+    error = {"type": "invalid_request_error", "message": message}
+    return httpx2.Response(400, json={"type": "error", "error": error})
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["Web search is not enabled for this organization.", "WEB SEARCH IS NOT ENABLED for " + SEARCH_KEY],
+)
+def test_anthropic_says_when_web_search_is_switched_off(message):
+    provider, requests = searching_claude(bad_request(message))
+
+    with pytest.raises(LLMError) as failure:
+        search(provider)
+
+    assert str(failure.value) == (
+        "Web search is switched off for your Claude account. Switch it on in the Claude Console, "
+        "under Capabilities."
+    )
+    assert SEARCH_KEY not in "".join(traceback.format_exception(failure.value))
+    assert len(requests) == 1
+
+
+def test_anthropic_tells_another_refused_search_without_the_key():
+    provider, _ = searching_claude(bad_request(f"Something else about {SEARCH_KEY}"))
+
+    with pytest.raises(LLMError, match="The Claude API call failed: .*Something else") as failure:
+        search(provider)
+
+    assert SEARCH_KEY not in "".join(traceback.format_exception(failure.value))
 
 
 # --- OpenAI ---

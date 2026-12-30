@@ -212,6 +212,79 @@ def make_mock_comparison(section: str, other_section: str) -> list[dict]:
     ]
 
 
+# --- Facts from the internet ----------------------------------------------------------------------
+
+# How many are given at a time: with seven facts, three taps give 5, 2 and 0.
+MOCK_SUGGESTIONS_AT_A_TIME = 5
+
+# Question, the four choices with the right one first, and why it is interesting.
+MOCK_FACTS = [
+    (
+        "how many minutes are there in two hours?",
+        ["120", "60", "90", "200"],
+        "The hour of 60 minutes goes back to counting in sixties.",
+    ),
+    (
+        "how many days are there in a leap year?",
+        ["366", "364", "365", "367"],
+        "The extra day keeps the calendar in step with the sun.",
+    ),
+    (
+        "how many sides does a hexagon have?",
+        ["Six", "Five", "Seven", "Eight"],
+        "Bees build their combs with this shape.",
+    ),
+    (
+        "which planet is closest to the sun?",
+        ["Mercury", "Venus", "Earth", "Mars"],
+        "Its year is shorter than three of our months.",
+    ),
+    (
+        "which gas do plants take from the air to grow?",
+        ["Carbon dioxide", "Oxygen", "Nitrogen", "Helium"],
+        "Most of the weight of a tree comes from the air.",
+    ),
+    (
+        "how many letters does the English alphabet have?",
+        ["26", "24", "25", "28"],
+        "Some letters, such as J and U, were added late.",
+    ),
+    (
+        "what is half of one hundred?",
+        ["50", "25", "40", "60"],
+        "A half is also written as 50 percent.",
+    ),
+]
+
+# One made-up page per fact, in the same order. The second title is very long, to see that it wraps.
+MOCK_PAGE_TITLES = {
+    f"https://example.com/mock-{number}": f"Example page {number} (no real source)"
+    for number in range(1, len(MOCK_FACTS) + 1)
+}
+MOCK_PAGE_TITLES["https://example.com/mock-2"] += (
+    ": a very long title that goes on and on, to show that such a title wraps on a small screen instead of "
+    "making the page scroll sideways"
+)
+
+
+def make_mock_suggestions(known_questions: list[str]) -> list[dict]:
+    """The first facts that are not among the known questions, each with its made-up page."""
+    known = {simplified_text(question) for question in known_questions}
+    suggestions = [
+        {
+            "question": f"Mock question (no LLM): {question}",
+            "answer": choices[0],
+            # Sorted, so the right answer is not always in the same position.
+            "choices": sorted(choices),
+            "explanation": f"Mock explanation (no LLM): {explanation}",
+            "page_url": page_url,
+        }
+        for (question, choices, explanation), page_url in zip(MOCK_FACTS, MOCK_PAGE_TITLES, strict=True)
+    ]
+    new_ones = [card for card in suggestions if simplified_text(card["question"]) not in known]
+    return new_ones[:MOCK_SUGGESTIONS_AT_A_TIME]
+
+
 # --- Sentences and words --------------------------------------------------------------------------
 
 

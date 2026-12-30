@@ -1,4 +1,6 @@
 from datetime import UTC, date, datetime, timedelta
+from itertools import permutations
+from random import Random
 
 import pytest
 
@@ -32,7 +34,15 @@ def source(db):
 
 
 def add_card(
-    db, source, *, kind=Kind.FREE_TEXT, due=NOW, review_count=0, suspended=False, created_at=NOW
+    db,
+    source,
+    *,
+    kind=Kind.FREE_TEXT,
+    due=NOW,
+    review_count=0,
+    suspended=False,
+    created_at=NOW,
+    ai_chosen=False,
 ) -> int:
     state_json, _ = new_card_schedule()
     card = Card(
@@ -47,6 +57,7 @@ def add_card(
         review_count=review_count,
         suspended=suspended,
         created_at=created_at,
+        ai_chosen=ai_chosen,
     )
     db.add(card)
     db.flush()
@@ -61,13 +72,74 @@ def add_review(db, card_id: int, reviewed_at: datetime) -> None:
 # --- build_daily_session --------------------------------------------------------------------------
 
 
-def test_due_cards_come_first_oldest_due_first_then_new_cards_oldest_first(db, source):
+def orders_drawn(db, **options) -> set[tuple[int, ...]]:
+    """The quizzes that different draws give. Seeded, so the test sees the same ones every time."""
+    return {tuple(build_daily_session(db, NOW, randomness=Random(seed), **options)) for seed in range(200)}
+
+
+def test_due_cards_come_first_those_due_longest_first_then_new_cards(db, source):
     new_later = add_card(db, source, created_at=NOW - timedelta(days=1))
     new_earlier = add_card(db, source, created_at=NOW - timedelta(days=2))
     due_recently = add_card(db, source, review_count=1, due=NOW - timedelta(hours=1))
     due_long_ago = add_card(db, source, review_count=3, due=NOW - timedelta(days=5))
 
-    assert build_daily_session(db, NOW) == [due_long_ago, due_recently, new_earlier, new_later]
+    assert orders_drawn(db) == {
+        (due_long_ago, due_recently, *new_ids) for new_ids in permutations([new_earlier, new_later])
+    }
+
+
+def test_cards_due_on_the_same_quiz_day_come_in_random_order_whatever_their_time(db, source):
+    day_before = add_card(db, source, review_count=1, due=local_time(23, 3, 59))
+    morning = add_card(db, source, review_count=1, due=local_time(23, 4))
+    evening = add_card(db, source, review_count=4, due=local_time(23, 22))
+    after_midnight = add_card(db, source, review_count=2, due=local_time(24, 3, 59))
+    new_card = add_card(db, source)
+
+    assert orders_drawn(db) == {
+        (day_before, *same_day, new_card) for same_day in permutations([morning, evening, after_midnight])
+    }
+
+
+def test_new_cards_come_in_random_order_from_all_topics_ai_chosen_or_not(db, source):
+    other_source = NoteSource(topic=Topic(title="Meditations"), name="Pasted notes", text="Notes")
+    db.add(other_source)
+    db.flush()
+    card_ids = [
+        add_card(db, source, created_at=NOW - timedelta(days=30)),
+        add_card(db, other_source),
+        add_card(db, source, kind=Kind.MULTIPLE_CHOICE, ai_chosen=True),
+    ]
+
+    assert orders_drawn(db) == set(permutations(card_ids))
+
+
+def test_the_same_randomness_gives_the_same_quiz(db, source):
+    for _ in range(8):
+        add_card(db, source)
+
+    first = build_daily_session(db, NOW, randomness=Random(1))
+
+    assert build_daily_session(db, NOW, randomness=Random(1)) == first
+
+
+def test_without_randomness_given_every_quiz_is_drawn_anew(db, source, real_draws):
+    card_ids = [add_card(db, source) for _ in range(8)]
+
+    quizzes = {tuple(build_daily_session(db, NOW)) for _ in range(20)}
+
+    assert len(quizzes) > 1
+    assert all(sorted(quiz) == card_ids for quiz in quizzes)
+
+
+def test_how_many_cards_a_quiz_has_does_not_depend_on_the_draw(db, source):
+    """The home page counts a draw of its own."""
+    for _ in range(5):
+        add_card(db, source)
+    for kind in [Kind.DEFEND_VIEW, Kind.COMPARE_TOPICS]:
+        add_card(db, source, kind=kind)
+
+    for size in [1, 3, 6, 10]:
+        assert len({len(quiz) for quiz in orders_drawn(db, size=size)}) == 1
 
 
 def test_session_skips_suspended_cards_and_cards_not_yet_due(db, source):
@@ -95,8 +167,8 @@ def test_session_is_limited_to_size(db, source):
     due_ids = [add_card(db, source, review_count=1, due=NOW - timedelta(days=day)) for day in range(3, 0, -1)]
     new_ids = [add_card(db, source, created_at=NOW - timedelta(days=day)) for day in range(3, 0, -1)]
 
-    assert build_daily_session(db, NOW, size=4) == due_ids + new_ids[:1]
-    assert build_daily_session(db, NOW, size=2) == due_ids[:2]
+    assert orders_drawn(db, size=4) == {(*due_ids, new_id) for new_id in new_ids}
+    assert orders_drawn(db, size=2) == {tuple(due_ids[:2])}
 
 
 def test_new_cards_are_included_even_if_due_in_the_future(db, source):
@@ -132,12 +204,28 @@ def test_due_long_card_goes_before_a_new_one(db, source):
     assert build_daily_session(db, NOW) == [due_long]
 
 
+def test_a_new_long_card_is_drawn_at_random(db, source):
+    short = add_card(db, source, review_count=1, due=NOW - timedelta(days=1))
+    long_ids = [add_card(db, source, kind=kind) for kind in [Kind.DEFEND_VIEW, Kind.COMPARE_TOPICS]]
+
+    assert orders_drawn(db) == {(short, long_id) for long_id in long_ids}
+
+
+def test_long_cards_due_on_the_same_quiz_day_are_drawn_at_random(db, source):
+    morning = add_card(db, source, kind=Kind.DEFEND_VIEW, review_count=1, due=local_time(23, 5))
+    evening = add_card(db, source, kind=Kind.COMPARE_TOPICS, review_count=1, due=local_time(23, 21))
+    add_card(db, source, kind=Kind.COMPARE_TOPICS, review_count=1, due=NOW + timedelta(days=1))
+    add_card(db, source, kind=Kind.COMPARE_TOPICS)
+
+    assert orders_drawn(db) == {(morning,), (evening,)}
+
+
 def test_long_card_that_is_removed_or_not_yet_due_does_not_take_a_place(db, source):
     add_card(db, source, kind=Kind.DEFEND_VIEW, suspended=True)
     add_card(db, source, kind=Kind.DEFEND_VIEW, review_count=1, due=NOW + timedelta(days=1))
     short_ids = [add_card(db, source) for _ in range(3)]
 
-    assert build_daily_session(db, NOW, size=3) == short_ids
+    assert sorted(build_daily_session(db, NOW, size=3)) == short_ids
 
 
 def test_session_of_one_place_is_the_long_card(db, source):
@@ -157,7 +245,7 @@ def test_no_long_card_when_one_was_answered_on_the_same_quiz_day(db, source, ans
     add_review(db, answered, day_start)
 
     # The last place, kept for a long card, goes to the short ones: there are only three.
-    assert build_daily_session(db, NOW, size=4) == short_ids
+    assert sorted(build_daily_session(db, NOW, size=4)) == short_ids
 
 
 def test_long_card_is_back_the_day_after_one_was_answered(db, source):
@@ -169,17 +257,25 @@ def test_long_card_is_back_the_day_after_one_was_answered(db, source):
     assert build_daily_session(db, NOW) == [waiting]
 
 
+@pytest.mark.parametrize("review_count", [0, 1], ids=["new", "due"])
+def test_ai_chosen_cards_are_only_asked_while_they_are_switched_on(db, source, review_count):
+    extra = add_card(db, source, kind=Kind.MULTIPLE_CHOICE, ai_chosen=True, review_count=review_count)
+    normal = add_card(db, source, kind=Kind.MULTIPLE_CHOICE, review_count=review_count)
+
+    assert build_daily_session(db, NOW, ai_chosen_on=False) == [normal]
+    assert sorted(build_daily_session(db, NOW)) == [extra, normal]
+
+
 def test_switched_off_kinds_leave_their_places_to_other_cards(db, source):
     due_long = add_card(db, source, kind=Kind.DEFEND_VIEW, review_count=1)
     new_long = add_card(db, source, kind=Kind.COMPARE_TOPICS)
     short_ids = [add_card(db, source) for _ in range(3)]
 
-    assert build_daily_session(db, NOW, size=3) == [*short_ids[:2], due_long]
-    assert build_daily_session(db, NOW, size=3, switched_off_kinds=[Kind.DEFEND_VIEW]) == [
-        *short_ids[:2],
-        new_long,
-    ]
-    assert build_daily_session(db, NOW, size=3, switched_off_kinds=LONG_KINDS) == short_ids
+    two_short_ids = list(permutations(short_ids, 2))
+    assert orders_drawn(db, size=3) == {(*short, due_long) for short in two_short_ids}
+    without_defend_view = orders_drawn(db, size=3, switched_off_kinds=[Kind.DEFEND_VIEW])
+    assert without_defend_view == {(*short, new_long) for short in two_short_ids}
+    assert orders_drawn(db, size=3, switched_off_kinds=LONG_KINDS) == set(permutations(short_ids))
 
 
 def test_answering_a_short_card_does_not_hold_back_a_long_one(db, source):

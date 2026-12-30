@@ -146,3 +146,21 @@ def other_answers_response(*other_answers: str | None) -> dict:
 def rewrite_response(question: str, answer: str, quote: str) -> dict:
     """What the LLM answers when it rewrites a question that was too open."""
     return {"possible": True, "question": question, "answer": answer, "source_quote": quote}
+
+
+# --- AI-chosen cards -------------------------------------------------------------------------------------
+
+PAGE = "https://en.wikipedia.org/wiki/Tomato"
+# What a search found: the address of each page and its title.
+PAGE_TITLES = {PAGE: "Tomato - Wikipedia"}
+
+
+def ai_chosen_card(**changes: object) -> dict:
+    card = {
+        "question": "Which of these did cooks in ancient Rome not have?",
+        "answer": "Tomatoes",
+        "choices": ["Olive oil", "Garlic", "Tomatoes", "Cheese"],
+        "explanation": "Tomatoes come from the Americas.",
+        "page_url": PAGE,
+    }
+    return card | changes

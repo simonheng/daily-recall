@@ -1,4 +1,5 @@
-"""What the user can change on the settings page: how many questions a day, which types and which colours.
+"""What the user can change on the settings page: how many questions a day, which types, whether
+AI-chosen cards are asked and which colours.
 
 Kept in the database, so all devices use the same settings. How to reach the LLM is not here but in
 .env (see quiz/config.py), because that includes a secret key.
@@ -32,6 +33,7 @@ def load_preferences(db: Session) -> Preferences:
         questions_per_day=DEFAULT_QUESTIONS_PER_DAY,
         switched_off_kinds=[],
         color_scheme=DEFAULT_COLOR_SCHEME,
+        ai_chosen_on=True,
     )
 
 
@@ -47,6 +49,7 @@ def save_preferences(
     chosen_kinds: list[str],
     all_kinds: list[str],
     color_scheme: str,
+    ai_chosen_on: bool,
 ) -> None:
     """Check and save what was filled in. Raises PreferencesError when something is not right."""
     question_count = read_questions_per_day(questions_per_day)
@@ -61,6 +64,7 @@ def save_preferences(
         questions_per_day=question_count,
         switched_off_kinds=switched_off_kinds,
         color_scheme=color_scheme,
+        ai_chosen_on=ai_chosen_on,
     )
     # Replaces the row when there is one already.
     db.merge(preferences)

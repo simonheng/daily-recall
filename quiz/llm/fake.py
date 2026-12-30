@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from quiz.llm.base import LLMError
+from quiz.llm.base import LLMError, SearchedAnswer
 
 
 @dataclass
@@ -10,19 +10,26 @@ class FakeCall:
     system: str
     user: str
     schema: dict
+    searched: bool = False  # Whether it was asked with search_and_complete_json.
 
 
 class FakeProvider:
-    def __init__(self, responses: list[dict | Exception] | None = None):
+    def __init__(self, responses: list[dict | SearchedAnswer | Exception] | None = None):
         # A queued exception is raised instead of returned, to simulate a failing LLM.
         self.responses = list(responses or [])
         self.calls: list[FakeCall] = []
 
-    def queue(self, response: dict | Exception) -> None:
+    def queue(self, response: dict | SearchedAnswer | Exception) -> None:
         self.responses.append(response)
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        self.calls.append(FakeCall(system=system, user=user, schema=schema))
+        return self._answer(FakeCall(system=system, user=user, schema=schema))
+
+    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+        return self._answer(FakeCall(system=system, user=user, schema=schema, searched=True))
+
+    def _answer(self, call: FakeCall) -> dict | SearchedAnswer:
+        self.calls.append(call)
         if not self.responses:
             raise LLMError("FakeProvider has no responses left.")
         response = self.responses.pop(0)

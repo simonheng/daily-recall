@@ -6,8 +6,9 @@ Questions you find hard come back sooner, questions you know come back later.
 
 It is made for a home server next to [Home Assistant](https://www.home-assistant.io/), and for a phone in your hand.
 
-- **Questions come only from your notes.** Every card stores the quote it was made from. A card whose quote is not in the
-  notes is thrown away. The quote you see has the words of your own notes.
+- **Questions come from your notes.** Every card made from them stores its quote, and a card whose quote is not in the
+  notes is thrown away. With Claude you can also ask for extra questions from the internet. Those are marked "AI-chosen"
+  and link to their source.
 - **Nine types of questions**, from multiple choice and putting events in order to defending a view against an objection.
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with
   Claude or OpenAI if you prefer that. One model can also make the cards and another check your answers.

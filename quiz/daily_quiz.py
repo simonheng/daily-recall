@@ -50,6 +50,7 @@ def choose_card_ids(db: Session, now: datetime) -> list[int]:
         now,
         size=preferences.questions_per_day,
         switched_off_kinds=preferences.switched_off_kinds,
+        ai_chosen_on=preferences.ai_chosen_on,
     )
 
 

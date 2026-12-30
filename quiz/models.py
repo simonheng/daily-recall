@@ -7,7 +7,7 @@ tables needs a higher DATABASE_VERSION there.
 from datetime import UTC, date, datetime
 from enum import IntEnum, StrEnum
 
-from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, false
+from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -29,6 +29,12 @@ class Topic(Base):
 
     sources: Mapped[list["NoteSource"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
     cards: Mapped[list["Card"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
+
+    @property
+    def notes(self) -> list["NoteSource"]:
+        """The sources that hold notes, oldest first: without the special one of the AI-chosen cards."""
+        notes = [source for source in self.sources if not source.ai_chosen]
+        return sorted(notes, key=lambda source: source.id)
 
 
 class SourceStatus(StrEnum):
@@ -56,6 +62,11 @@ class NoteSource(Base):
     # Last problem during generation, shown to the user. Empty when all went well.
     error: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # The one source per topic that holds its AI-chosen cards, with an empty text. It is not notes: see
+    # Topic.notes.
+    ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Only for that source: the last search found nothing that the topic did not have yet.
+    nothing_left: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
     topic: Mapped[Topic] = relationship(back_populates="sources")
     cards: Mapped[list["Card"]] = relationship(
@@ -85,7 +96,8 @@ class Card(Base):
     # What the kind needs besides question and answer; read it with load_content() in quiz/question_types/.
     # Null for multiple_choice, free_text and defend_view.
     content: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None)
-    # The passage of the notes this card was made from. Several quotes are joined by line breaks.
+    # The passage of the notes this card was made from. Several quotes are joined by line breaks. Empty only
+    # for an AI-chosen card.
     source_quote: Mapped[str] = mapped_column(Text)
 
     # Spaced-repetition state, as JSON produced by quiz.scheduler.
@@ -103,6 +115,14 @@ class Card(Base):
     # knowledge. Empty means a small detail, so there is no column for the reason, and cards set aside before
     # are details by themselves.
     other_answer: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # A fact from the internet, not from the notes, so `source_quote` is empty.
+    ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # Only for an AI-chosen card: why the fact is interesting.
+    explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Only for an AI-chosen card: the page that says the fact, with its title. Not "source_...", which means
+    # notes here.
+    web_url: Mapped[str] = mapped_column(Text, default="", server_default="")
+    web_title: Mapped[str] = mapped_column(Text, default="", server_default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     topic: Mapped[Topic] = relationship(back_populates="cards")
@@ -199,3 +219,5 @@ class Preferences(Base):
     switched_off_kinds: Mapped[list[str]] = mapped_column(JSON)
     # A name from quiz.preferences.COLOR_SCHEMES.
     color_scheme: Mapped[str] = mapped_column(String(20), server_default="violet")
+    # Whether AI-chosen cards are asked.
+    ai_chosen_on: Mapped[bool] = mapped_column(Boolean, server_default=true())
