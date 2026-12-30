@@ -137,7 +137,7 @@ def test_a_download_that_fails_says_why(client, temporary_folder, monkeypatch):
     assert list(temporary_folder.iterdir()) == []
 
 
-def test_settings_ends_with_the_backup_panel(client):
+def test_settings_ends_with_the_backup_panels(client):
     page = client.get("/settings").text
 
     assert "<h2>Backup</h2>" in page
@@ -212,15 +212,25 @@ def assert_refused(response, message: str) -> None:
 def test_the_panel_has_a_form_to_restore_a_backup(client):
     page = client.get("/settings").text
 
-    assert "<h3>Restore a backup</h3>" in page
+    assert "<h2>Restore a backup</h2>" in page
     assert "This replaces everything in the app. You first see what is in the file." in page
     assert 'action="/settings/restore" enctype="multipart/form-data"' in page
     file_field = re.search(r'<input[^>]*type="file"[^>]*>', page).group(0)
     # An iPhone may grey out files with an ending it does not know.
     assert "accept" not in file_field
-    assert page.index("Download backup") < page.index("Restore a backup")
+    # A panel of its own, after the one to download.
+    between = page[page.index("Download backup") : page.index("<h2>Restore a backup</h2>")]
+    assert re.search(r'</section>\s*<section class="panel">', between)
     assert "Earlier copies" not in page
     assert RESTORED not in page
+
+
+def test_the_restore_button_is_as_wide_as_its_text(client):
+    """Like "Download backup". A stacked form would make it as wide as the page."""
+    style_sheet = client.get("/static/style.css").text
+
+    assert '<button class="button button-fit" type="submit">Check this backup' in client.get("/settings").text
+    assert ".button-fit {\n  align-self: flex-start;" in style_sheet
 
 
 def test_download_change_everything_and_restore(client, web_db, database_file):
