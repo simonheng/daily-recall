@@ -1,21 +1,28 @@
 """Reading the notes of a topic for its timeline, one after another."""
 
+import re
 import threading
 
 import pytest
 from sqlalchemy import select
 
-from quiz.generation.job import (
-    cards_are_being_made,
-    mark_interrupted_sources_failed,
-)
-from quiz.generation.timeline_job import run_timeline, start_timeline
+from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
+from quiz.generation.timeline_job import is_running, run_timeline, start_timeline
 from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
-from quiz.llm.base import LLMError
+from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
+from quiz.preferences import save_preferences
+from quiz.question_types.kinds import Kind
 from tests.factories import make_source, make_topic
-from tests.raw_cards import ruler, things
+from tests.raw_cards import (
+    SEARCHED_PAGE,
+    ruler,
+    search_result,
+    things,
+    undated_ruler,
+    years_found,
+)
 
 FIRST_NOTES = "Henry VII ruled from 1485 to 1509."
 SECOND_NOTES = "Henry VIII ruled from 1509 to 1547."
@@ -251,3 +258,249 @@ def test_no_questions_for_a_topic_that_was_unmarked_while_it_was_read(session_fa
     run_timeline(session_factory, lambda: provider, topic_id)
 
     assert question_count(session_factory) == 0
+
+
+# --- Years that the notes don't have ---------------------------------------------------------------
+
+KINGS_NOTES = "Henry VII ruled from 1485 to 1509. Stephen was a king. John was a king."
+KINGS = things(ruler("Henry VII", "1485", "1509"), undated_ruler("Stephen"), undated_ruler("John"))
+FOUND = search_result(years_found("Stephen", "1135", "1154"), years_found("John", "1199", "1216"))
+
+
+def search(session_factory, topic_id: int, *responses, can_search: bool = True) -> FakeProvider:
+    provider = FakeProvider(list(responses))
+    run_timeline(session_factory, lambda: provider, topic_id, can_search)
+    return provider
+
+
+def searches_of(provider: FakeProvider) -> list[str]:
+    """The names that each search asked for."""
+    return [
+        ", ".join(re.findall(r'"name": "([^"]*)"', call.user)) for call in provider.calls if call.searched
+    ]
+
+
+def years_of(session_factory) -> list[tuple[str, int | None, str, bool]]:
+    """Name, first year, page and whether it was looked up, of all entries."""
+    with session_factory() as db:
+        entries = db.scalars(select(TimelineEntry).order_by(TimelineEntry.id))
+        return [(e.name, e.start_year, e.web_url, e.looked_up) for e in entries]
+
+
+def search_error(session_factory, topic_id: int) -> str:
+    """Why the last search failed."""
+    with session_factory() as db:
+        return db.get(Topic, topic_id).years_error
+
+
+def switch_ai_chosen_questions(db, on: bool) -> None:
+    save_preferences(db, "10", list(Kind), list(Kind), "violet", on)
+
+
+def test_one_tap_reads_the_notes_and_then_searches_once_for_the_missing_years(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+
+    provider = search(session_factory, topic_id, KINGS, FOUND)
+
+    assert [call.searched for call in provider.calls] == [False, True]
+    assert searches_of(provider) == ["Stephen, John"]
+    assert years_of(session_factory) == [
+        ("Henry VII", 1485, "", False),
+        ("Stephen", 1135, SEARCHED_PAGE, True),
+        ("John", 1199, SEARCHED_PAGE, True),
+    ]
+    assert search_error(session_factory, topic_id) == ""
+    assert question_count(session_factory) == 1
+
+
+@pytest.mark.parametrize("why", ["nothing missing", "can't search", "switched off"])
+def test_when_there_is_no_search(session_factory, why):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+    if why == "switched off":
+        with session_factory() as db:
+            switch_ai_chosen_questions(db, False)
+            db.commit()
+    answer = THREE if why == "nothing missing" else KINGS
+
+    provider = search(session_factory, topic_id, answer, can_search=why != "can't search")
+
+    assert searches_of(provider) == []
+    assert search_error(session_factory, topic_id) == ""
+
+
+@pytest.mark.parametrize("change", ["switched off", "unmarked"])
+def test_no_search_when_that_changed_while_the_notes_were_read(session_factory, change):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+
+    def apply(db) -> None:
+        if change == "switched off":
+            switch_ai_chosen_questions(db, False)
+        else:
+            db.get(Topic, topic_id).categories = []
+
+    provider = DuringTheFirstRequest(session_factory, apply, [KINGS, FOUND])
+
+    run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
+
+    assert len(provider.calls) == 1
+
+
+def test_no_search_after_a_reading_that_failed(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES, SECOND_NOTES)
+
+    provider = search(session_factory, topic_id, KINGS, LLMError("No answer."), FOUND)
+
+    assert searches_of(provider) == []
+    assert search_error(session_factory, topic_id) == ""
+
+
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        (LLMError("The connection broke off."), "The connection broke off."),
+        (RuntimeError("boom"), "Something went wrong: boom"),
+    ],
+)
+def test_a_failed_search_keeps_what_was_read_and_is_not_repeated(session_factory, failure, message):
+    notes = THREE_NOTES + " Stephen was a king."
+    topic_id = add_topic(session_factory, notes)
+    answer = things(*THREE["things"], undated_ruler("Stephen"))
+
+    provider = search(session_factory, topic_id, answer, failure, FOUND)
+
+    assert len(provider.calls) == 2
+    assert notes_of(session_factory) == [(TimelineStatus.READ, "")]
+    assert question_count(session_factory) == 1
+    assert search_error(session_factory, topic_id) == message
+    assert years_of(session_factory)[-1] == ("Stephen", None, "", False)
+
+    # The next tap asks again, as a failure is not a result.
+    with session_factory() as db:
+        mark_timeline_reading_started(db, db.get(Topic, topic_id))
+        db.commit()
+    again = search(session_factory, topic_id, search_result(years_found("Stephen", "1135", "1154")))
+
+    assert searches_of(again) == ["Stephen"]
+    assert search_error(session_factory, topic_id) == ""
+
+
+def test_a_name_without_a_result_is_not_looked_up_again(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+    search(session_factory, topic_id, KINGS, search_result(years_found("John", "1199", "1216")))
+
+    again = search(session_factory, topic_id, FOUND)
+
+    assert again.calls == []
+    assert ("Stephen", None, "", True) in years_of(session_factory)
+
+
+def test_one_search_asks_for_twelve_and_the_next_tap_for_the_rest(session_factory):
+    names = [f"King {letter}" for letter in "ABCDEFGHIJKLMN"]
+    topic_id = add_topic(session_factory, " ".join(f"{name} was a king." for name in names))
+    answer = things(*[undated_ruler(name) for name in names])
+
+    first = search(session_factory, topic_id, answer, search_result())
+    second = search(session_factory, topic_id, search_result())
+    third = search(session_factory, topic_id)
+
+    assert searches_of(first) == [", ".join(names[:12])]
+    assert searches_of(second) == [", ".join(names[12:])]
+    assert third.calls == []
+
+
+def test_new_notes_with_a_thing_that_was_looked_up_get_its_years_without_a_search(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+    search(session_factory, topic_id, KINGS, FOUND)
+    with session_factory() as db:
+        make_source(db, db.get(Topic, topic_id), text="Stephen was a king.")
+        db.commit()
+        db.expire_all()
+        mark_timeline_reading_started(db, db.get(Topic, topic_id))
+        db.commit()
+
+    provider = search(session_factory, topic_id, things(undated_ruler("Stephen")))
+
+    assert searches_of(provider) == []
+    with session_factory() as db:
+        delete_note_source(db, first_notes(db))
+        db.commit()
+    assert years_of(session_factory) == [("Stephen", 1135, SEARCHED_PAGE, True)]
+
+
+def test_notes_deleted_during_the_search_are_left_alone(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES, SECOND_NOTES)
+
+    def delete(db) -> None:
+        delete_note_source(db, first_notes(db))
+
+    provider = DuringTheSearch(session_factory, delete, [KINGS, SECOND, FOUND])
+
+    run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
+
+    assert years_of(session_factory) == [("Henry VIII", 1509, "", False)]
+    assert search_error(session_factory, topic_id) == ""
+
+
+def test_a_topic_deleted_during_the_search_ends_it(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+    provider = DuringTheSearch(
+        session_factory, lambda db: delete_topic(db, db.get(Topic, topic_id)), [KINGS, FOUND]
+    )
+
+    run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
+
+    assert years_of(session_factory) == []
+
+
+class DuringTheSearch(FakeProvider):
+    """Changes the database while the search is out."""
+
+    def __init__(self, session_factory, change, responses):
+        super().__init__(responses)
+        self.session_factory = session_factory
+        self.change = change
+
+    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+        with self.session_factory() as db:
+            self.change(db)
+            db.commit()
+        return super().search_and_complete_json(system, user, schema)
+
+
+def test_the_thread_runs_while_the_search_is_out_and_blocks_a_restore(session_factory):
+    topic_id = add_topic(session_factory, KINGS_NOTES)
+    searching, release = threading.Event(), threading.Event()
+
+    class Waiting(FakeProvider):
+        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+            searching.set()
+            release.wait(timeout=5)
+            return super().search_and_complete_json(system, user, schema)
+
+    provider = Waiting([KINGS, FOUND])
+    thread = start_timeline(session_factory, lambda: provider, topic_id, True)
+    try:
+        assert searching.wait(timeout=5)
+        assert cards_are_being_made()
+        assert is_running(topic_id)
+    finally:
+        release.set()
+        thread.join(timeout=5)
+
+    assert not is_running(topic_id)
+
+
+def test_years_from_the_internet_are_written_as_the_notes_of_the_topic_write_them(session_factory):
+    topic_id = add_topic(session_factory, "Sargon ruled from 721 to 705 BCE.", "Stephen was a king.")
+    sargon = ruler("Sargon", "721", "705") | {
+        "when": "from 721 to 705 BCE",
+        "era": "BC",
+        "quote": "Sargon ruled from 721 to 705 BCE",
+    }
+    found = search_result(years_found("Stephen", "1154", "1135", era="BC"))
+
+    search(session_factory, topic_id, things(sargon), things(undated_ruler("Stephen")), found)
+
+    with session_factory() as db:
+        words = list(db.scalars(select(TimelineEntry.when_text).order_by(TimelineEntry.id)))
+    assert words == ["from 721 to 705 BCE", "1154 - 1135 BCE"]

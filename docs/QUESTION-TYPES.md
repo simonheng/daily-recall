@@ -50,7 +50,7 @@ on the same day.
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Order of the cards | Due cards first, those due longest first, then new cards. Equally urgent ones come in random order: those due on the same quiz day, and all new cards of all topics |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
-| Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes. The one exception is an [AI-chosen card](#ai-chosen-cards), which is marked as such |
+| Grounding | Everything comes from the user's notes. Every item in a card has its own quote, with the words of the notes. The exceptions are marked "AI-chosen": an [AI-chosen card](#ai-chosen-cards), and [years that a timeline was missing](#years-that-the-notes-dont-have) |
 | Cards that make sense | A second request lets the LLM judge each new free-text, order, match, sort and defend-a-view card, and shortens a free-text answer with something extra where a clean cut can do it. Better no card than a bad one |
 | LLM | Ollama, the Claude API or the OpenAI API. **Ollama comes first**: it is what `.env.example` fills in. One model can make the cards (the card maker) and another judge what is typed in a quiz (the answer checker), which also tries out another answer on new free-text cards |
 
@@ -222,8 +222,10 @@ Called "Place in time" on the pages. "Kings and queens of England: who ruled whe
 "from 1485 to 1509", and the names shuffled. It plays like match pairs, with its own words on the page. The edit form has "Name 1", "When 1" and so on.
 
 No model writes these cards. The button "Make timeline questions" of a topic marked as History or Philosophy reads its
-unread notes for the [timeline](ARCHITECTURE.md#the-timeline), and the app then makes the questions from what is on it
-([generation/timeline.py](../quiz/generation/timeline.py)), also when not all notes could be read.
+unread notes for the [timeline](ARCHITECTURE.md#the-timeline), looks up the [years that are
+missing](#years-that-the-notes-dont-have), and the app then makes the questions from what is on it
+([generation/timeline.py](../quiz/generation/timeline.py)), also when not all notes could be read. With "Place in time"
+switched off in Settings, the button is grey and says so, and nothing is read or searched.
 
 - **One kind per question**, and for people one group: a king and a battle never share one, as most battles fall inside a
   reign. The app writes the question: "<group>: who ruled when?", "who lived when?" or "who worked when?" for people, and
@@ -233,23 +235,65 @@ unread notes for the [timeline](ARCHITECTURE.md#the-timeline), and the app then 
   empires that overlap. An empire inside a longer one is not, nor a battle inside a war, nor two events in one year. When
   one has no end, only the starts count. With a century, the first must end before the second starts. "c." is ignored,
   as the dates of one book fit each other.
+- **A year of the notes and one of the internet** may be counted or dated differently. Between those two, both the starts
+  and the ends must differ by at least 3 years, as sources count a year of a reign one or two apart, and without a known
+  end there is no clear order. Before 1000 BC datings can differ by decades. So when either of the two starts before
+  that, the first must be clearly over when the second starts: at least 10 years before, with both taken 50 years wider
+  on both sides, as with "c.", and a century whole.
 - **The words for the time must not give it away or blur it.** A thing whose own name is in them gets no question, and
   neither does a decade, such as "the 1840s": it counts as its first year, while its other years are just as right.
   Both stay on the list. Two things clash when the words for the time of one have the name of the other.
 - **What does not fit goes out:** as long as two things have no clear order, the one with the most such clashes leaves,
   and of several with as many the one read last. So an empire that spans all the others leaves, and not the others. Two
   things with the same words for their time clash too. Then each thing that left but clashes with none that stayed comes
-  back, in the order of reading.
+  back, in the order of reading. All this is done for the years of the notes first, and then for the years of the
+  internet that fit them, so that those never push out a year of the notes.
 - **Groups:** 3 to 5 things are one question. From 6 on, groups of 4 overlap, about one for every three things: nine
   kings give the 1st to 4th, the 3rd to 6th and the 6th to 9th.
 - **Nothing twice:** a question is only made when it has a thing whose time no card of the topic asks yet, removed cards
   too. A timeline question asks it when it has the name, or the same words for the time from the same sentence, so that
   a name changed by hand does not bring the question back. So does an order-events card that quotes the same sentence,
-  and a match-pairs card with a pair that has both the name and the words for the time.
+  unless the year is from the internet, as that sentence does not say it, and a match-pairs card with a pair that has
+  both the name and the words for the time. While AI-chosen questions are off, only years of the notes are asked, and
+  AI-chosen cards don't count, as they are not asked.
 - A card is a **snapshot** with its own names, times and quotes. It belongs to the newest notes it quotes: "Delete notes"
   of those deletes it, and of older ones leaves it. "Regenerate cards" leaves it, with its schedule and answers.
 - The topic page lists these cards under "Timeline questions", the newest first, and they are not counted in the list of
   notes. Which section a card is in follows from its kind first, and then from whether it is AI-chosen.
+
+#### Years that the notes don't have
+
+People and empires whose notes give no year are on the list without one. The same tap can look them up on the internet, so
+that they get questions too. Say the notes call Lady Jane Grey a queen and never say when.
+
+- **When:** only after a tap, after the notes are read, when the card maker can search (Claude, or the mock for the demo)
+  and AI-chosen questions are on. Not after a reading that failed. The button is there while notes are unread or years are
+  to be looked up, and then says that this costs extra.
+- **One request per tap**, with at most 3 searches, for at most 12 names, in the order they were read. A next tap does the
+  rest. It gets the title of the topic and the names, kinds and groups, and never the notes
+  ([llm/timeline.py](../quiz/llm/timeline.py)). The prompt asks to leave out what is not certain, such as a name that
+  could be two people.
+- **Not looked up:** a person who has years under another kind, such as when they lived but not when they ruled.
+- **Checked by the app:** a name that was asked, years that are whole numbers, not centuries, with "BC", "AD" or "BC to
+  AD", an end that is not before the start, an `http` or `https` address that is exactly one of the pages the search
+  found, and words of that page, given by the model, that have every year. The app can't check those words against the
+  page, so it neither saves nor shows them. They are asked so that a model does not put just any page next to years it
+  knows itself. The prompt also asks for museums, universities, encyclopedias and journals first, and never a shop, a
+  blog or a forum. The app writes the words for the time itself, in one style: "1553 - 1554", "c 2000 - 1900 BC",
+  "63 BC - 14 AD", and "from 1952" without an end. "AD" is written where the years start before Christ or before 1000,
+  as "98 - 117" alone can be misread. When a time of the notes on the timeline says "BCE" or "CE", the app writes those.
+  A thing of which a page only gives a century stays without a year.
+- **Never twice:** a name that was looked up without a result is remembered, also when later notes name it again. A
+  failed search is not a result: the panel says why, the button stays, and nothing is repeated by itself. What was
+  looked up is remembered with the notes, so after deleting them and adding them again the names are looked up again.
+- **The notes go first:** a thing that has a year of the notes never gets one of the internet, also when those notes come
+  later. A card made before keeps what it has.
+- **A question with such a year** has `Card.ai_chosen`. It is marked "* AI-chosen", also while it is asked, and after the
+  answer it shows the link at that year and "* AI-chosen. The years with a link are not from your notes. They can be
+  wrong." It is not asked while AI-chosen questions are off. It stays under "Timeline questions" and is not counted as an
+  AI-chosen card.
+- **Edited by hand:** a time that is changed loses its link, as the page does not say it, and a card with no link left
+  is no longer AI-chosen. A changed name keeps the link.
 
 ### Spot the mistake
 
@@ -298,7 +342,8 @@ A view can have real quotes and still be a plain fact, be stiff or unclear, or c
 
 A card with a fact from the internet, not from the notes. It is made only when the user taps **Generate 5 questions** on
 the page of a topic, as often as they like, never by itself. It works when the card maker is Claude, or the mock for the
-demo.
+demo. A [timeline question with a year from the internet](#years-that-the-notes-dont-have) is marked as AI-chosen too,
+but is another thing: what follows is about the cards of this button.
 
 How they are made (see also "Questions from the internet" in [docs/ARCHITECTURE.md](ARCHITECTURE.md)):
 
@@ -336,7 +381,8 @@ What such a card is:
   on the internet. It can be wrong." The question itself has no link. In the history the folded part is then called
   "Right answer", not "Right answer and your notes".
 - "Remove card" and **Remove** throw it out, as for every card. An edited one keeps its mark and link, and the
-  explanation can't be edited.
+  explanation can't be edited. A timeline question is different: a time that is edited
+  [loses its link](#years-that-the-notes-dont-have).
 - **Settings** has a switch for them, on at first, also for settings saved before. When it is off, they are not asked.
   They keep their schedule and come back when it is on again. With "Multiple choice" switched off they are not asked
   either, and the button is grey.
@@ -354,7 +400,10 @@ What such a card is:
 - `Card.answer`: for the five item types (order, match, timeline, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage. Empty only for an AI-chosen card.
-- `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards".
+- `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards". A timeline question
+  with a year from the internet has `ai_chosen` too, with the links in its `content`, and the other three empty.
+- `TimelineEntry.web_url` and `web_title`: the page of years that are not from the notes. `TimelineEntry.looked_up`: its
+  years were asked of a search. `Topic.years_error`: why the last search failed.
 - `NoteSource.ai_chosen`: the one source of a topic that holds its AI-chosen cards and is not notes, so `Topic.notes`
   leaves it out. It is made at the first search, and its `status` and `error` are those of the last one.
   `NoteSource.nothing_left`: for that source, that the last search found nothing new.
@@ -420,7 +469,7 @@ class OrderEvents(PlacementQuestion): events: list[Event]      # 3-5, in the rig
 class Pair(BaseModel): left: str; right: str; quote: str
 class MatchPairs(PlacementQuestion): pairs: list[Pair]         # 3-5, no text used twice on a side
 
-class TimedThing(BaseModel): name: str; when: str; quote: str
+class TimedThing(BaseModel): name: str; when: str; quote: str; web_url: str = ""; web_title: str = ""
 class TimelineOrder(PlacementQuestion): things: list[TimedThing]  # 3-5, in order of time, names and whens all differ
 
 class Statement(BaseModel): text: str; group: str; quote: str
@@ -468,6 +517,8 @@ class QuestionType(BaseModel):
     def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str
                                                                # why a card from the LLM or a file is dropped, or ""
     def puzzle_text(self, answer: str) -> str                  # the card without its question, for puzzle_check
+    def web_sources(self) -> dict[str, WebPage]                # by their text, the parts of the answer that are from
+                                                               # the internet: timeline, a time
     def editable_texts(self) -> dict[str, str]                 # field label -> text, for the edit form
     def with_texts(self, texts: dict[str, str]) -> Self        # a copy with these texts, one for every label
     def fixed_texts(self) -> dict[str, str]                    # label -> text the edit form only shows
@@ -620,7 +671,12 @@ The rules of the timeline, without database or model:
 ```python
 def checked_entry(thing: object, notes: str) -> TimelineEntry  # a thing as the model wrote it; UnusableThingError
 def merged_entries(entries) -> list[TimelineEntry]             # each once, in order of time, without a year last
+def things_to_look_up(entries) -> list[TimelineEntry]          # without a year and never looked up
+def looked_up_years(thing: dict, kind: str) -> Years           # as a search found them; UnusableThingError
+def copy_lookups(entries, looked_up) -> None                   # what was looked up for a thing, onto its other entries
+def uses_common_era(entries) -> bool                           # a time of the notes says "BCE" or "CE"
 def comes_before(first, second) -> bool                        # clearly: neither is inside the other
+def is_clearly_over_before(first, second, both_are_about=False) -> bool   # also across two datings, as of two books
 def in_clear_order(entries) -> list[TimelineEntry]             # those of which every two have a clear order
 def groups_of(entries) -> list[list[TimelineEntry]]            # the things of each question, of those that can be asked
 
@@ -629,16 +685,21 @@ def numbers_meant(words: str) -> set[int]                      # "1914-18" means
 def names_a_decade(words: str) -> bool                         # "the 1840s"
 def ordinals_in(words: str) -> set[int]                        # "the 5th century"
 def written_era(words: str) -> str | None                      # "BC", "AD", "BC to AD" or None
+def says_common_era(words: str) -> bool                        # "BCE" or "CE"
+def number_follows_era(words: str) -> bool                     # "from 27 BC to 14"
+def numbers_of_a_stretch(words: str) -> set[int]               # 200 in "200 years later"
+def words_for_years(start, end, era, precision) -> str         # "c 1808 - 1776 BC", for years from the internet
+def in_common_era_words(words: str) -> str                     # those words with "BCE" and "CE"
 def first_and_last_year(number, sign, precision) -> tuple[int, int]
 ```
 
-`entries` of `in_clear_order` and `groups_of` are in the order they were read.
+`entries` of `things_to_look_up`, `in_clear_order` and `groups_of` are in the order they were read.
 
 ### `quiz/generation/timeline.py` (core)
 
 ```python
 def new_timeline_cards(db, topic) -> list[tuple[NoteSource, GeneratedCard]]   # with the notes each belongs to
-def questions_about(topic_title, entries, cards) -> list[tuple[list[TimelineEntry], GeneratedCard]]
+def questions_about(topic_title, entries, cards, ai_chosen_on=True) -> list[tuple[list[TimelineEntry], GeneratedCard]]
                                                                # those that `cards` don't ask yet, no database;
                                                                # also for scripts/eval_generation.py --timeline
 ```
@@ -649,12 +710,13 @@ def questions_about(topic_title, entries, cards) -> list[tuple[list[TimelineEntr
 @dataclass
 class GeneratedCard:                                           # kind, question, answer, source_quote,
                                                                # choices: list[str] | None,
-                                                               # content: dict | None = None
+                                                               # content: dict | None = None, ai_chosen = False
 def validate_generated_card(raw_card, section, other_section="") -> CardCheck  # every kind
 @dataclass
 class AiChosenCard:                                            # question, answer, choices, explanation,
                                                                # web_url, web_title
 def validate_ai_chosen_card(raw_card, page_titles) -> AiChosenCard             # raises InvalidCardError
+def problem_with_page(web_url, page_titles) -> str                             # why it can't be a link, or ""
 ```
 
 - Every quote is checked against the notes: `quotes()` or `source_quote` against the section, and `other_quotes()`
@@ -864,8 +926,7 @@ with sections from other topics.
 - `cards_are_being_made()` says whether such a thread is running, also for notes that were deleted meanwhile. A backup is
   not restored then. `thread_is_running(key)` asks for one of them.
 - `add_timeline_cards(session_factory, topic_id) -> int` saves the new [timeline](#timeline) questions of a topic, under
-  a lock so that two calls don't make the same one. `timeline_job.py` calls it at the end of every reading, and the
-  button does when there is nothing left to read.
+  a lock so that two calls don't make the same one. `timeline_job.py` calls it at the end of every run.
 - `check_typed_questions` saves what came of each card right away, with `save_question_check`: it looks whether the notes
   are still there, whether the card is untouched (`is_untouched` in `quiz/library.py`) and not being asked, and writes, all
   in one transaction. No database session is open during a request.
@@ -890,6 +951,20 @@ def save_ai_questions(session_factory, source_key, suggestions, questions_sent) 
 `allow_ai_questions_again(topic)`, which the job calls in the transaction that saves cards from notes. `LLMError` is
 stored as the source's `error` as it is. The thread is named like those of `job.py`, so `cards_are_being_made()` is
 true while it runs. `mark_interrupted_sources_failed` gives a search a message of its own.
+
+### `quiz/generation/timeline_job.py` (core)
+
+```python
+def start_timeline(session_factory, make_card_maker, topic_id, can_search=False) -> threading.Thread
+def run_timeline(session_factory, make_card_maker, topic_id, can_search=False) -> None
+                                                               # reads, looks up once, makes the questions
+def years_to_look_up(db, topic, can_search) -> list[TimelineEntry]   # none when there is no search to do
+```
+
+`can_search` is `Settings.can_search_the_web()`. The caller has marked the notes with `mark_timeline_reading_started(db,
+topic)` in `quiz/library.py` and committed. That the job runs is not saved: `is_running(topic_id)` asks for its thread.
+So a caller that must not start it twice starts it under one lock with that question, and after a restart the button is
+simply there again.
 
 ### `quiz/web/` (web)
 
@@ -918,18 +993,19 @@ true while it runs. `mark_interrupted_sources_failed` gives a search a message o
   `GET /topics/{id}/ai-questions/progress?cards_before=` every 2 seconds while the search runs: 204 until it is over,
   then the panel. `ai_questions_panel(settings, db, topic, cards_before=None)` in
   `quiz/web/ai_questions.py` works out what the panel shows.
-- `POST /topics/{id}/timeline` is the button "Make timeline questions", and
-  `GET /topics/{id}/timeline/progress?cards_before=` what its panel asks every 2 seconds, as for AI-chosen questions.
-  `timeline_panel(db, topic, cards_before=None)` in `quiz/web/timeline_panel.py` works out what it shows. With all notes
-  read, the button is there while `new_timeline_cards` finds questions that no card asks. A tap then makes them at once
-  and answers with the finished panel, as nothing is read.
+- `POST /topics/{id}/timeline` is the button "Make timeline questions", and `GET
+  /topics/{id}/timeline/progress?cards_before=` what its panel asks every 2 seconds, as for AI-chosen questions.
+  `timeline_panel(settings, db, topic, cards_before=None)` in `quiz/web/timeline_panel.py` works out what it shows. With
+  all notes read, the button is there while there are years to look up, or while `new_timeline_cards` finds questions
+  that no card asks. A tap for those starts the same job, which then asks no model, and the next update brings them.
 - `GET /topics/{id}/cards/{section}?search=` is what the search field of a section of cards asks for, with `notes`,
   `ai-chosen` or `timeline` as the section: its active cards, or what the search found in it, and for their own places
   its numbers.
   For `notes` also the list of notes and the left-out cards. The sections are in `quiz/web/card_sections.py`.
 - `POST /cards/{id}/put-back` puts a left-out or removed card back, and `POST /cards/{id}/remove` removes a card. Both
-  answer with nothing but the header `HX-Trigger`, after which every section's field asks for its list. So do the two progress
-  requests of the topic page, once notes are done or the search is over (`CARDS_CHANGED` in `quiz/web/helpers.py`).
+  answer with nothing but the header `HX-Trigger`, after which every section's field asks for its list. So do the three
+  progress requests of the topic page, once there is news (`CARDS_CHANGED` in `quiz/web/helpers.py`): `/progress` for
+  notes that are done, `/ai-questions/progress` for the search, and `/timeline/progress` for the timeline questions.
 - The edit form (`/cards/{id}/edit`) takes the place of the card's row or, in the quiz, of the card tools. Its `origin`
   field ("topic", "question" or "answer") decides what Save and Cancel put back (see `routes/cards.py`). Cancel asks for
   `GET /cards/{id}?origin=...`, the card as it was before the form opened; an unknown or missing origin gives a 422.

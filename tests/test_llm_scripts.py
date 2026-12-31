@@ -34,7 +34,10 @@ from tests.raw_cards import (
     other_answers_response,
     rewrite_response,
     ruler,
+    search_result,
     things,
+    undated_ruler,
+    years_found,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -578,3 +581,57 @@ def test_evaluation_prints_the_timeline_what_was_dropped_and_the_questions(
     assert "Kings of England: who ruled when?" in output
     assert "from 1547 to 1553 → Edward VI" in output
     assert "4 things found, 1 question." in output
+    # No year is missing, so there is no search, which would have failed with this provider.
+    assert "NOT LOOKED UP" not in output
+
+
+def evaluate_a_timeline_without_a_year(
+    monkeypatch, tmp_path, settings, *arguments, responses
+) -> FakeProvider:
+    notes = tmp_path / "english_kings.md"
+    notes.write_text("Stephen was a king.", encoding="utf-8")
+    provider = FakeProvider([things(undated_ruler("Stephen")), *responses])
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**settings))
+    monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: provider)
+    monkeypatch.setattr(sys, "argv", ["eval_generation.py", "--timeline", str(notes), *arguments])
+    assert eval_generation.main() == 0
+    return provider
+
+
+def test_evaluation_looks_up_missing_years_and_says_so_first(monkeypatch, capsys, tmp_path, restore_loggers):
+    result = search_result(years_found("Stephen", "1135", "1154"), years_found("John", "1199", "1216"))
+
+    provider = evaluate_a_timeline_without_a_year(
+        monkeypatch, tmp_path, CLAUDE_MAKES_CARDS, "--search", responses=[result]
+    )
+
+    output = capsys.readouterr().out
+    assert [call.searched for call in provider.calls] == [False, True]
+    assert output.index("which costs extra") < output.index("--- Found ---")
+    assert "[ruled] 1135 - 1154 | Stephen | Kings of England | https://example.com/kings" in output
+
+
+@pytest.mark.parametrize(
+    "settings, arguments",
+    [(CLAUDE_MAKES_CARDS, []), ({}, ["--search"])],
+    ids=["not asked to", "can't search"],
+)
+def test_evaluation_without_a_search(monkeypatch, capsys, tmp_path, restore_loggers, settings, arguments):
+    provider = evaluate_a_timeline_without_a_year(monkeypatch, tmp_path, settings, *arguments, responses=[])
+
+    output = capsys.readouterr().out
+    assert len(provider.calls) == 1
+    assert "costs extra" not in output
+    assert "[ruled] no year | Stephen" in output
+
+
+def test_evaluation_says_when_the_search_fails(monkeypatch, capsys, tmp_path, restore_loggers):
+    failure = LLMError("The connection broke off.")
+
+    evaluate_a_timeline_without_a_year(
+        monkeypatch, tmp_path, CLAUDE_MAKES_CARDS, "--search", responses=[failure]
+    )
+
+    output = capsys.readouterr().out
+    assert "NOT LOOKED UP: The connection broke off." in output
+    assert "0 questions." in output

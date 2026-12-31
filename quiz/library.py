@@ -171,6 +171,8 @@ def mark_timeline_reading_started(db: Session, topic: Topic) -> None:
         if notes.timeline_status != TimelineStatus.READ:
             notes.timeline_status = TimelineStatus.READING
             notes.timeline_error = ""
+    # A new tap, so what went wrong with the last search for years is no longer news.
+    topic.years_error = ""
     db.flush()
 
 
@@ -223,8 +225,13 @@ def has_active_timeline_cards(db: Session, topic_id: int) -> bool:
 
 
 def count_ai_chosen_cards(db: Session, topic_id: int) -> int:
-    """Also removed ones, so the difference between two moments is exactly what is new."""
-    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.ai_chosen)
+    """The cards of "Generate 5 questions", also removed ones, so the difference between two moments is
+    exactly what is new. Not the timeline questions with a year from the internet, which are a part of the
+    timeline.
+    """
+    query = select(func.count(Card.id)).where(
+        Card.topic_id == topic_id, Card.ai_chosen, Card.kind.not_in(TIMELINE_KINDS)
+    )
     return db.scalar(query) or 0
 
 

@@ -154,6 +154,8 @@ def add_token_counts(rows: Rows) -> None:
 
 def add_timeline(rows: Rows) -> None:
     """Notes from before there was a timeline are unread for it, and its table is empty."""
+    for topic in rows["topics"]:
+        topic["years_error"] = ""
     for source in rows["note_sources"]:
         source["timeline_status"] = ""
         source["timeline_error"] = ""

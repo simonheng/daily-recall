@@ -1,10 +1,14 @@
 {# The rows of the list of the panel "Timeline". #}
+{% from "macros.html" import web_link %}
 {% for entry in timeline.entries %}
   <li>
     <span class="timeline-when">{{ entry.when_text or "no year" }}</span>
     <span>
       {{ entry.name }}
       {% if entry.group_name %}<span class="timeline-group">{{ entry.group_name }}</span>{% endif %}
+      {% if entry.web_url %}
+        <span class="timeline-group">Years from: {{ web_link(entry.web_url, entry.web_title) }}</span>
+      {% endif %}
     </span>
   </li>
 {% endfor %}

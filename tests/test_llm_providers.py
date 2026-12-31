@@ -23,7 +23,7 @@ from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
 from quiz.llm.openai import OpenAIProvider
-from quiz.llm.timeline import TIMELINE_SCHEMA
+from quiz.llm.timeline import TIMELINE_SCHEMA, YEARS_SCHEMA
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import OBJECTION_SCHEMA
 from quiz.question_types.free_text import ANSWER_CHECK_SCHEMA, SHORTEN_SCHEMA
@@ -416,6 +416,7 @@ APP_SCHEMAS = {
     "objection": OBJECTION_SCHEMA,
     "AI-chosen cards": suggest_schema(5),
     "timeline": TIMELINE_SCHEMA,
+    "years of a timeline": YEARS_SCHEMA,
     **{f"card of {kind}": prompt.schema for kind, prompt in SPECIAL_PROMPTS.items()},
     **{f"check of {kind}": check.schema for kind, check in PUZZLE_CHECKS.items()},
 }

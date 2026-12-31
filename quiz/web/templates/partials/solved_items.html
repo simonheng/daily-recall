@@ -1,4 +1,5 @@
 {# The solution of an order, match, timeline or sort question: every item with how it went and its own quote. #}
+{% from "macros.html" import searched_years_hint, web_link %}
 {% include "partials/puzzle_verdict.html" %}
 
 <ul class="solved-items">
@@ -13,7 +14,11 @@
         <p class="verdict-correct">&check; Right</p>
       {% endif %}
       <p class="item-quote">{{ item.quote }}</p>
+      {% if item.web_page %}
+        <p class="hint">Years from: {{ web_link(item.web_page.url, item.web_page.title) }}</p>
+      {% endif %}
     </li>
   {% endfor %}
 </ul>
 <p class="hint">Quotes from your notes on {{ card.topic.title }}</p>
+{% if card.ai_chosen %}{{ searched_years_hint() }}{% endif %}

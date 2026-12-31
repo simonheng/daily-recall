@@ -237,7 +237,8 @@ def read_named_rows(database_file: Path) -> dict[str, list[dict]]:
         }
 
 
-NEW_TOPIC_VALUES = {"categories": "[]"}
+NEW_SEARCH_VALUES = {"years_error": ""}
+NEW_TOPIC_VALUES = {"categories": "[]"} | NEW_SEARCH_VALUES
 NEW_TIMELINE_VALUES = {"timeline_status": "", "timeline_error": ""}
 NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0} | NEW_TIMELINE_VALUES
 NEW_WEB_VALUES = {"web_url": "", "web_title": ""}
@@ -297,6 +298,7 @@ def test_a_backup_of_version_4_leaves_all_notes_unread_for_the_timeline(database
     restore_backup(check(backup_file), database_file)
 
     assert read_named_rows(database_file) == old_rows | {
+        "topics": [topic | NEW_SEARCH_VALUES for topic in old_rows["topics"]],
         "note_sources": [source | NEW_TIMELINE_VALUES for source in old_rows["note_sources"]],
         "timeline_entries": [],
     }

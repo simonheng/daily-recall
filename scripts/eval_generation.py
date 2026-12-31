@@ -1,7 +1,7 @@
 """Try card generation on the sample notes with the configured card maker and answer checker.
 
 Usage: uv run python scripts/eval_generation.py [--all-kinds] [notes.md ...]
-       uv run python scripts/eval_generation.py --timeline notes.md
+       uv run python scripts/eval_generation.py --timeline notes.md [--search]
 
 Without file names it uses every file in samples/. For each section it makes multiple-choice and free-text
 cards, and one card of a special kind, taking the next kind each time as the app does. With --all-kinds every
@@ -16,7 +16,8 @@ REWRITTEN or LEFT OUT AS UNFAIR, or NOT CHECKED when a request failed. A rewrite
 and counts as DROPPED.
 
 With --timeline it only reads one file for the timeline, as the button of a topic does, and prints what was
-found, what was dropped and why, and the timeline questions that come of it.
+found, what was dropped and why, and the timeline questions that come of it. With --search too, and a card
+maker that can search the internet, it also looks up the missing years, which costs extra.
 """
 
 import argparse
@@ -38,11 +39,13 @@ from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers  # noqa: E402
 from quiz.llm.fairness import logger as fairness_logger  # noqa: E402
 from quiz.llm.importance import find_minor_cards  # noqa: E402
+from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline  # noqa: E402
 from quiz.llm.timeline import logger as timeline_reading_logger  # noqa: E402
-from quiz.llm.timeline import read_timeline  # noqa: E402
+from quiz.models import TimelineEntry  # noqa: E402
 from quiz.notes.chunking import split_into_sections  # noqa: E402
 from quiz.question_types.kinds import Kind  # noqa: E402
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND  # noqa: E402
+from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era  # noqa: E402
 from quiz.timeline import logger as timeline_logger  # noqa: E402
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
@@ -89,7 +92,8 @@ def print_content(content: dict) -> None:
         items = value if isinstance(value, list) else [value]
         print(f"      {name}:")
         for item in items:
-            print(f"        - {' | '.join(item.values()) if isinstance(item, dict) else item}")
+            # Without the empty ones, such as a timeline thing without a link.
+            print(f"        - {' | '.join(filter(None, item.values())) if isinstance(item, dict) else item}")
 
 
 def print_indented(label: str, text: str) -> None:
@@ -217,15 +221,25 @@ def evaluate_comparison(provider: LLMProvider, path: Path, other_path: Path) -> 
     return 1
 
 
-def evaluate_timeline(card_maker: LLMProvider, path: Path) -> None:
-    """Print what the app would find in one file for a timeline, and the questions that come of it."""
+def evaluate_timeline(card_maker: LLMProvider, path: Path, searches: bool) -> None:
+    """Print what the app would find in one file for a timeline, and the questions that come of it. With
+    `searches`, the card maker also looks up the missing years, as one tap does.
+    """
     print(f"\n=== Timeline of {path.name} ===")
+    if searches:
+        print(
+            "Years that are not in the notes are looked up on the internet, with one search request, which "
+            "costs extra."
+        )
     topic_title = topic_title_of(path)
     entries = read_timeline(card_maker, topic_title, path.read_text(encoding="utf-8"), known_groups=[])
+    if searches:
+        add_years_from_the_internet(card_maker, topic_title, entries)
 
     print("\n--- Found ---")
     for entry in entries:
-        print(f"  [{entry.kind}] {entry.when_text or 'no year'} | {entry.name} | {entry.group_name}")
+        link = f" | {entry.web_url}" if entry.web_url else ""
+        print(f"  [{entry.kind}] {entry.when_text or 'no year'} | {entry.name} | {entry.group_name}{link}")
 
     print("\n--- Questions ---")
     questions = questions_about(topic_title, entries, cards=[])
@@ -234,6 +248,21 @@ def evaluate_timeline(card_maker: LLMProvider, path: Path) -> None:
 
     plural = "" if len(questions) == 1 else "s"
     print(f"\n{len(entries)} things found, {len(questions)} question{plural}.")
+
+
+def add_years_from_the_internet(
+    card_maker: LLMProvider, topic_title: str, entries: list[TimelineEntry]
+) -> None:
+    things = things_to_look_up(entries)[:MOST_THINGS_IN_A_SEARCH]
+    if not things:
+        return
+    try:
+        looked_up = look_up_years(card_maker, topic_title, things, uses_common_era(entries))
+    except LLMError as error:
+        # As in the app, what was read stays.
+        print(f"  NOT LOOKED UP: {error}")
+        return
+    copy_lookups(entries, looked_up)
 
 
 def read_sections(path: Path) -> list[str]:
@@ -254,6 +283,9 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--timeline", type=Path, metavar="FILE", help="only read this file for the timeline and its questions"
+    )
+    parser.add_argument(
+        "--search", action="store_true", help="with --timeline: also look up years on the internet"
     )
     return parser.parse_args()
 
@@ -276,7 +308,8 @@ def main() -> int:
         answer_checker = get_answer_checker(settings)
         print(f"Provider: {settings.card_maker().description()}.")
         if arguments.timeline:
-            evaluate_timeline(card_maker, arguments.timeline)
+            searches = arguments.search and settings.can_search_the_web()
+            evaluate_timeline(card_maker, arguments.timeline, searches)
             return 0
         print(f"Answer checker: {settings.answer_checker().description()}.")
         kept_total = sum(

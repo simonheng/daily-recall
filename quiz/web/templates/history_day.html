@@ -27,7 +27,7 @@
     </p>
 
     <details class="right-answer">
-      <summary>{{ "Right answer" if card.ai_chosen else "Right answer and your notes" }}</summary>
+      <summary>{{ "Right answer" if card.web_url else "Right answer and your notes" }}</summary>
       {% include "partials/right_answer.html" %}
       {% for quote in content.other_quotes() %}
         {{ source_quote(quote, card.other_source.topic.title) }}

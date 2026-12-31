@@ -5,6 +5,7 @@ Nothing reads notes but that button.
 import re
 import threading
 import time
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
@@ -12,12 +13,16 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import select
 
+from quiz.generation import timeline_job
+from quiz.generation.job import cards_are_being_made
 from quiz.generation.timeline_job import run_timeline
-from quiz.llm.base import LLMError
+from quiz.library import count_ai_chosen_cards, known_questions, mark_timeline_reading_started
+from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
 from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from quiz.question_types.kinds import Kind
+from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_source, make_topic
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
@@ -28,19 +33,29 @@ from tests.progress_page import (
     update_urls,
     visible_text,
 )
-from tests.quiz_page import start_quiz
-from tests.raw_cards import ruler, things
+from tests.quiz_page import QuizPage, start_quiz
+from tests.raw_cards import (
+    SEARCHED_PAGE,
+    ruler,
+    search_result,
+    things,
+    undated_ruler,
+    years_found,
+)
 
 BUTTON = "Make timeline questions"
 INTRODUCTION = "Questions that ask when people lived or ruled and when things happened, from your notes."
 ONCE = "The model that makes your cards reads each of your notes once."
-NO_QUESTIONS_YET = "No questions yet. One takes at least three things with a year."
-NONE_FROM_NEW_NOTES = "Your new notes gave no new questions."
+COSTS = "Years that are not in your notes are looked up on the internet, which costs extra."
+NO_QUESTIONS_YET = (
+    "No questions yet. One takes at least three people, or three events, whose years give a clear order."
+)
+NO_NEW_QUESTIONS = "No new questions."
 QUESTIONS_BELOW = 'Your questions are in "Timeline questions" below, the newest first.'
 NOT_MADE_YET = "Your timeline has questions that were not made yet."
 NOTHING_FOUND = "No people or events were found in your notes."
 TIMELINE_QUESTIONS_STAY = "The timeline questions stay."
-READING = "Reading your notes. This can take a few minutes, and you can leave this page."
+WORKING = "Working on your timeline. This can take a few minutes, and you can leave this page."
 CARDS_BEING_MADE = "Cards are being made from your notes. You can use this when they are done."
 
 FIRST_NOTES = "Henry VII ruled from 1485 to 1509."
@@ -127,7 +142,7 @@ def test_a_marked_topic_has_the_panel_above_the_ai_chosen_questions(client, web_
     page = topic_page(client, topic)
 
     assert page.index('id="notes"') < page.index("<h2>Timeline</h2>") < page.index('id="ai-questions"')
-    assert f"Timeline {INTRODUCTION} 2 of your 2 notes have not been read yet. {BUTTON} {ONCE}" in (
+    assert f"Timeline {INTRODUCTION} Your notes have not been read yet. {BUTTON} {ONCE}" in (
         visible_text(page)
     )
     assert not is_grey(page)
@@ -189,7 +204,7 @@ def test_the_button_works_with_every_card_maker(client, web_app, topic, changes)
 def test_a_tap_shows_that_the_notes_are_being_read(client, topic, waiting_readings):
     response = tap(client, topic)
 
-    assert panel_text(response.text) == READING
+    assert panel_text(response.text) == WORKING
     assert "spinner" in response.text
     assert "<button" not in response.text
     assert update_urls(response.text) == [f"/topics/{topic.id}/timeline/progress?cards_before=0"]
@@ -197,7 +212,7 @@ def test_a_tap_shows_that_the_notes_are_being_read(client, topic, waiting_readin
     # HTMX would throw the panel away if it were marked to go to a place of its own.
     assert "hx-swap-oob" not in panel_of(response.text)
     assert waiting_readings == [topic.id]
-    assert panel_text(topic_page(client, topic)) == READING
+    assert panel_text(topic_page(client, topic)) == WORKING
 
 
 def test_the_button_swaps_the_panel_and_cannot_be_pressed_twice(client, topic):
@@ -297,7 +312,7 @@ def test_two_taps_at_once_start_one_reading(client, topic, waiting_readings, mon
         responses = list(pool.map(lambda _: tap(client, topic), range(2)))
 
     assert waiting_readings == [topic.id]
-    assert [panel_text(response.text) for response in responses] == [READING, READING]
+    assert [panel_text(response.text) for response in responses] == [WORKING, WORKING]
 
 
 @pytest.mark.parametrize("status", [SourceStatus.PENDING, SourceStatus.GENERATING])
@@ -432,7 +447,8 @@ def test_a_failure_halfway_is_told_and_the_button_tries_again(
     update = read_notes(client, topic)
 
     expected = (
-        f"Not all your notes were read. {problem} 1 of your 2 notes has not been read yet. {BUTTON} {ONCE}"
+        f"Not all your notes were read. {problem} 1 of your 2 notes has not been read yet. {BUTTON} {ONCE} "
+        f"{COSTS}"
     )
     assert panel_text(update) == expected
     assert '<p class="error">' in panel_of(update)
@@ -459,7 +475,7 @@ def test_a_reading_interrupted_by_a_restart_is_told_and_the_button_works(
 
     assert panel_text(page) == (
         "Not all your notes were read. The app was stopped while reading them. "
-        f"2 of your 2 notes have not been read yet. {BUTTON} {ONCE}"
+        f"Your notes have not been read yet. {BUTTON} {ONCE} {COSTS}"
     )
     assert fake_provider.calls == []
 
@@ -603,7 +619,6 @@ def test_a_failure_without_new_questions_does_not_speak_of_them(client, topic, f
 
 
 def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
-    from quiz.generation import timeline_job
     from quiz.web.app import create_app
 
     saving, release = threading.Event(), threading.Event()
@@ -628,7 +643,7 @@ def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
         assert saving.wait(timeout=5)
         # All notes are read by now.
         assert ask_for_update(client, page, tapped).status_code == 204
-        assert panel_text(topic_page(client, topic)) == READING
+        assert panel_text(topic_page(client, topic)) == WORKING
     finally:
         release.set()
         for thread in threads:
@@ -714,7 +729,7 @@ def test_new_notes_without_new_questions_say_so_when_the_list_has_enough(
 
     update = read_notes(client, three_kings)
 
-    assert panel_text(update) == f"{NONE_FROM_NEW_NOTES} {QUESTIONS_BELOW}"
+    assert panel_text(update) == f"{NO_NEW_QUESTIONS} {QUESTIONS_BELOW}"
 
 
 def test_the_panel_says_where_the_questions_are_also_after_a_reload(
@@ -744,9 +759,11 @@ def delete_the_notes_of_the_only_question(client, web_db, topic: Topic, fake_pro
     client.post(f"/sources/{first_notes.id}/delete")
 
 
+@pytest.mark.parametrize("changes", [{}, CLAUDE_MAKES_CARDS], ids=["no search", "can search"])
 def test_the_button_makes_the_questions_that_are_missing_without_reading(
-    client, web_db, three_kings, fake_provider
+    client, web_app, web_db, three_kings, fake_provider, changes
 ):
+    web_app.state.settings = llm_settings(**changes)
     delete_the_notes_of_the_only_question(client, web_db, three_kings, fake_provider)
     assert questions_of(web_db) == []
 
@@ -757,9 +774,13 @@ def test_the_button_makes_the_questions_that_are_missing_without_reading(
 
     response = tap(client, three_kings)
 
-    assert panel_text(response.text) == '1 new question, first in "Timeline questions" below.'
-    assert says_cards_changed(response)
-    assert update_urls(response.text) == []
+    # The job makes them, and the next update of the page brings them.
+    assert panel_text(response.text) == WORKING
+    update = ask_for_update(client, page, response.text)
+    assert panel_text(update.text) == '1 new question, first in "Timeline questions" below.'
+    assert says_cards_changed(update)
+    assert update_urls(update.text) == []
+    # No model is asked, so it costs nothing.
     assert len(fake_provider.calls) == 2
     assert len(questions_of(web_db)) == 1
     assert "<button" not in panel_of(topic_page(client, three_kings))
@@ -794,3 +815,369 @@ def test_regenerate_says_that_the_timeline_questions_stay(client, three_kings, f
     for shown in (topic_page(client, three_kings), ask_for_card_lists(client, three_kings.id)):
         (question,) = regenerate_questions(shown)
         assert question.endswith(TIMELINE_QUESTIONS_STAY)
+
+
+# --- With "Place in time" off --------------------------------------------------------------------
+
+PLACE_IN_TIME_OFF = (
+    'Timeline questions are "Place in time" questions, and those are switched off in Settings.'
+)
+
+
+def switch_place_in_time_off(client) -> None:
+    kinds = [kind for kind in Kind if kind != Kind.TIMELINE_ORDER]
+    form = {"questions_per_day": "10", "kinds": kinds, "color_scheme": "violet", "ai_chosen": "on"}
+    client.post("/settings", data=form)
+
+
+def test_grey_with_place_in_time_off_and_nothing_is_read(client, topic, fake_provider):
+    switch_place_in_time_off(client)
+
+    page = topic_page(client, topic)
+    response = tap(client, topic)
+
+    assert is_grey(page)
+    assert panel_text(page).endswith(f"{BUTTON} {PLACE_IN_TIME_OFF}")
+    assert panel_text(response.text) == panel_text(page)
+    assert fake_provider.calls == []
+
+
+def test_grey_with_place_in_time_off_and_nothing_is_searched(client, web_app, web_db, fake_provider):
+    topic = make_history_topic(web_db, "Stephen was a king.")
+    read_without_searching(web_app, web_db, topic, things(undated_ruler("Stephen")))
+    switch_place_in_time_off(client)
+
+    page = topic_page(client, topic)
+    tap(client, topic)
+
+    assert is_grey(page)
+    assert panel_text(page).endswith(f"{BUTTON} {PLACE_IN_TIME_OFF}")
+    assert fake_provider.calls == []
+
+
+# --- Years that the notes don't have ---------------------------------------------------------------
+
+BROKE_OFF = "The connection to Claude broke off during the search. It may still have cost money."
+NOT_FROM_YOUR_NOTES = "* AI-chosen. The years with a link are not from your notes. They can be wrong."
+ONE_MISSING = "1 person or period on your timeline has no year yet."
+TWO_MISSING = "2 people or periods on your timeline have no year yet."
+LINK = f'<a href="{SEARCHED_PAGE}" target="_blank" rel="noopener noreferrer">List of kings</a> (example.com)'
+
+KINGS_NOTES = "Henry VII ruled from 1485 to 1509. Stephen was a king. John was a king."
+KINGS = things(ruler("Henry VII", "1485", "1509"), undated_ruler("Stephen"), undated_ruler("John"))
+FOUND = search_result(years_found("Stephen", "1135", "1154"), years_found("John", "1199", "1216"))
+QUESTION = "Kings of England: who ruled when?"
+
+
+@pytest.fixture
+def kings(web_db) -> Topic:
+    return make_history_topic(web_db, KINGS_NOTES)
+
+
+def switch_ai_chosen_questions(client, on: bool) -> None:
+    form = {"questions_per_day": "10", "kinds": list(Kind), "color_scheme": "violet"}
+    client.post("/settings", data=form | ({"ai_chosen": "on"} if on else {}))
+
+
+def fail_the_search(client, kings: Topic, fake_provider) -> str:
+    """Tap, with notes that are read and a search that breaks off. Returns the update after it."""
+    fake_provider.queue(KINGS)
+    fake_provider.queue(LLMError(BROKE_OFF))
+    return read_notes(client, kings)
+
+
+def searches(fake_provider) -> int:
+    return sum(call.searched for call in fake_provider.calls)
+
+
+def read_without_searching(web_app, web_db, topic: Topic, *responses: dict) -> None:
+    """The notes are read, and the years they don't have are still to be looked up."""
+    mark_timeline_reading_started(web_db, web_db.get(Topic, topic.id))
+    web_db.commit()
+    finish_reading(web_app, topic.id, *responses)
+
+
+def test_the_button_says_that_looking_up_years_costs_extra(client, kings):
+    assert panel_text(topic_page(client, kings)).endswith(f"{BUTTON} {ONCE} {COSTS}")
+
+
+@pytest.mark.parametrize("why", ["can't search", "switched off"])
+def test_without_a_search_all_works_as_before(client, web_app, kings, fake_provider, why):
+    if why == "switched off":
+        switch_ai_chosen_questions(client, False)
+    else:
+        web_app.state.settings = llm_settings(**OPENAI_MAKES_CARDS)
+    assert panel_text(topic_page(client, kings)).endswith(f"{BUTTON} {ONCE}")
+    fake_provider.queue(KINGS)
+
+    update = read_notes(client, kings)
+
+    assert searches(fake_provider) == 0
+    assert panel_text(update) == NO_QUESTIONS_YET
+    assert "<button" not in panel_of(topic_page(client, kings))
+    assert "no year Stephen" in list_text(update)
+
+
+def test_the_years_that_are_found_are_on_the_list_with_their_links(client, kings, fake_provider):
+    fake_provider.queue(KINGS)
+    fake_provider.queue(FOUND)
+
+    update = read_notes(client, kings)
+
+    assert panel_text(update) == '1 new question, first in "Timeline questions" below.'
+    assert searches(fake_provider) == 1
+    assert list_text(update) == (
+        "On the timeline (3) "
+        "1135 - 1154 Stephen Kings of England Years from: List of kings (example.com) "
+        "1199 - 1216 John Kings of England Years from: List of kings (example.com) "
+        "from 1485 to 1509 Henry VII Kings of England"
+    )
+    assert rows_of(update).count(LINK) == 2
+    # The link says that the year is not from the notes. The cards are marked.
+    assert "AI-chosen" not in rows_of(update)
+    assert list_text(topic_page(client, kings)) == list_text(update)
+
+
+def test_a_failed_search_keeps_the_button_and_says_why(client, web_db, kings, fake_provider):
+    update = fail_the_search(client, kings, fake_provider)
+
+    expected = f"No years were added. {BROKE_OFF} {TWO_MISSING} {BUTTON} {COSTS}"
+    assert panel_text(update) == expected
+    assert not is_grey(update)
+    # Also after a reload, and nothing is searched again by itself.
+    assert panel_text(topic_page(client, kings)) == expected
+    assert searches(fake_provider) == 1
+
+
+@pytest.fixture
+def held_jobs(web_app, monkeypatch) -> Iterator[list[int]]:
+    """Jobs that a tap starts in their real thread, where they stay at work: the ids of their topics. That the
+    thread runs is all that says that years are looked up.
+    """
+    started, end = [], threading.Event()
+    start = timeline_job.start_timeline
+
+    def start_and_note(session_factory, make_card_maker, topic_id, can_search):
+        started.append(topic_id)
+        return start(session_factory, make_card_maker, topic_id, can_search)
+
+    monkeypatch.setattr(timeline_job, "start_timeline", start_and_note)
+    monkeypatch.setattr(timeline_job, "run_timeline", lambda *args: end.wait(timeout=5))
+    web_app.state.run_jobs_in_background = True
+    yield started
+    end.set()
+    for thread in threading.enumerate():
+        if thread.name.startswith("generate-cards-"):
+            thread.join(timeout=5)
+
+
+def test_a_tap_that_only_searches_says_so(client, web_app, web_db, kings, held_jobs):
+    read_without_searching(web_app, web_db, kings, KINGS)
+
+    response = tap(client, kings)
+
+    assert panel_text(response.text) == WORKING
+    assert update_urls(response.text) == [f"/topics/{kings.id}/timeline/progress?cards_before=0"]
+    assert panel_text(topic_page(client, kings)) == WORKING
+    assert held_jobs == [kings.id]
+    assert cards_are_being_made()
+
+
+def test_a_reload_during_the_search_after_the_reading_says_that_it_works(tmp_path):
+    from quiz.web.app import create_app
+
+    searching, release = threading.Event(), threading.Event()
+
+    class Waiting(FakeProvider):
+        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
+            searching.set()
+            release.wait(timeout=5)
+            return super().search_and_complete_json(system, user, schema)
+
+    settings = llm_settings(database_url=f"sqlite:///{tmp_path / 'thread.db'}", **CLAUDE_MAKES_CARDS)
+    app = create_app(settings=settings, provider=Waiting([KINGS, FOUND]))
+    with app.state.session_factory() as db:
+        topic = make_history_topic(db, KINGS_NOTES)
+    client = TestClient(app)
+
+    tap(client, topic)
+    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
+    try:
+        assert searching.wait(timeout=5)
+        assert panel_text(topic_page(client, topic)) == WORKING
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(timeout=5)
+
+    assert panel_text(topic_page(client, topic)) == QUESTIONS_BELOW
+
+
+def test_the_button_looks_up_years_without_reading_again(client, web_app, web_db, kings, fake_provider):
+    read_without_searching(web_app, web_db, kings, KINGS)
+    fake_provider.queue(FOUND)
+    assert panel_text(topic_page(client, kings)) == f"{TWO_MISSING} {BUTTON} {COSTS}"
+
+    update = read_notes(client, kings)
+
+    assert [call.searched for call in fake_provider.calls] == [True]
+    assert panel_text(update) == '1 new question, first in "Timeline questions" below.'
+    assert "<button" not in panel_of(topic_page(client, kings))
+
+
+def test_two_taps_at_once_start_one_search(client, web_app, web_db, kings, held_jobs, monkeypatch):
+    read_without_searching(web_app, web_db, kings, KINGS)
+    mark = topic_routes.mark_timeline_reading_started
+
+    def mark_slowly(db, marked_topic):
+        time.sleep(0.2)
+        mark(db, marked_topic)
+
+    monkeypatch.setattr(topic_routes, "mark_timeline_reading_started", mark_slowly)
+
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda _: tap(client, kings), range(2)))
+
+    assert held_jobs == [kings.id]
+    assert [panel_text(response.text) for response in responses] == [WORKING, WORKING]
+
+
+def test_a_search_switched_off_after_the_page_was_loaded_does_not_happen(
+    client, web_app, web_db, kings, fake_provider
+):
+    read_without_searching(web_app, web_db, kings, KINGS)
+    assert BUTTON in panel_text(topic_page(client, kings))
+    switch_ai_chosen_questions(client, False)
+
+    response = tap(client, kings)
+
+    assert fake_provider.calls == []
+    assert panel_text(response.text) == NO_QUESTIONS_YET
+
+
+def test_one_missing_year_is_said_in_the_singular(client, web_app, web_db, kings):
+    read_without_searching(web_app, web_db, kings, things(undated_ruler("Stephen")))
+
+    assert panel_text(topic_page(client, kings)).startswith(ONE_MISSING)
+
+
+def test_the_line_about_no_questions_waits_until_all_is_looked_up(client, web_db, kings, fake_provider):
+    update = fail_the_search(client, kings, fake_provider)
+    assert "No questions yet" not in panel_text(update)
+
+    fake_provider.queue(search_result())
+    update = read_notes(client, kings)
+
+    assert panel_text(update) == NO_QUESTIONS_YET
+    assert panel_text(topic_page(client, kings)) == NO_QUESTIONS_YET
+
+
+def test_no_questions_although_three_things_have_a_year(client, web_db, fake_provider):
+    topic = make_history_topic(web_db, THREE_NOTES)
+    one_of_each_group = [
+        thing | {"group": group}
+        for thing, group in zip(THREE["things"], ["Tudors", "Kings", "Princes"], strict=True)
+    ]
+    fake_provider.queue(things(*one_of_each_group))
+
+    assert panel_text(read_notes(client, topic)) == NO_QUESTIONS_YET
+
+
+# --- A question with a year from the internet ------------------------------------------------------
+
+
+def make_question_with_searched_years(client, kings: Topic, fake_provider) -> None:
+    fake_provider.queue(KINGS)
+    fake_provider.queue(FOUND)
+    read_notes(client, kings)
+
+
+def answer_rightly(page: QuizPage) -> QuizPage:
+    for name in ["Stephen", "John", "Henry VII"]:
+        page = page.tap(name)
+    return page.tap("Check")
+
+
+def test_the_question_is_marked_and_the_answer_has_the_links(client, web_db, kings, fake_provider):
+    make_question_with_searched_years(client, kings, fake_provider)
+    (question,) = questions_of(web_db)
+    assert question.ai_chosen
+
+    page = start_quiz(client)
+
+    assert "* AI-chosen" in page.text
+    assert SEARCHED_PAGE not in page.html
+
+    page = answer_rightly(page)
+
+    assert page.html.count(LINK) == 2
+    assert page.text.count("Years from:") == 2
+    assert NOT_FROM_YOUR_NOTES in page.text
+    assert "Stephen was a king" in page.text
+
+
+def test_the_history_shows_the_links_of_the_years(client, kings, fake_provider):
+    make_question_with_searched_years(client, kings, fake_provider)
+    answer_rightly(start_quiz(client))
+
+    (day,) = set(re.findall(r'href="(/history/[0-9-]+)"', client.get("/history").text))
+    history = client.get(day).text
+
+    assert history.count(LINK) == 2
+    text = visible_text(history)
+    assert "Right answer and your notes" in text
+    assert "1135 - 1154: List of kings (example.com)" in text
+    assert NOT_FROM_YOUR_NOTES in text
+    assert "This is not from your notes" not in text
+
+
+def test_a_question_without_searched_years_is_as_before(client, three_kings, fake_provider):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+
+    page = start_quiz(client)
+    for name in ["Henry VII", "Henry VIII", "Edward VI"]:
+        page = page.tap(name)
+    page = page.tap("Check")
+
+    assert "AI-chosen" not in page.text
+
+
+def test_such_a_question_is_not_asked_while_ai_chosen_questions_are_off(client, kings, fake_provider):
+    make_question_with_searched_years(client, kings, fake_provider)
+    switch_ai_chosen_questions(client, False)
+
+    assert client.post("/quiz/start").text.count("Card 1 of") == 0
+
+    switch_ai_chosen_questions(client, True)
+    assert QUESTION in start_quiz(client).text
+
+
+def test_such_a_question_stays_with_the_timeline_and_is_not_an_ai_chosen_question(
+    client, web_db, kings, fake_provider
+):
+    make_source(web_db, kings, text="Notes with a card.")
+    web_db.commit()
+    fake_provider.queue(KINGS)
+    fake_provider.queue(things())
+    fake_provider.queue(FOUND)
+    read_notes(client, kings)
+
+    page = topic_page(client, kings)
+
+    assert title_of_questions(page) == "Timeline questions (1)"
+    assert "AI-chosen cards (0)" in visible_text(page)
+    assert count_ai_chosen_cards(web_db, kings.id) == 0
+    assert known_questions(web_db, kings.id) == [QUESTION]
+    ai_panel = ai_questions_panel(llm_settings(**CLAUDE_MAKES_CARDS), web_db, web_db.get(Topic, kings.id))
+    assert (ai_panel.why_grey, ai_panel.card_count) == ("", 0)
+
+
+def test_a_search_that_adds_no_question_says_so(client, web_app, web_db, fake_provider):
+    topic = make_history_topic(web_db, THREE_NOTES + " Stephen was a king.")
+    read_without_searching(web_app, web_db, topic, things(*THREE["things"], undated_ruler("Stephen")))
+    fake_provider.queue(search_result())
+
+    update = read_notes(client, topic)
+
+    assert panel_text(update) == f"{NO_NEW_QUESTIONS} {QUESTIONS_BELOW}"

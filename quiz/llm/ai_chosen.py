@@ -14,7 +14,7 @@ from quiz.question_types.multiple_choice import MULTIPLE_CHOICE_COUNT
 
 logger = logging.getLogger(__name__)
 
-# Tried: the search and the form of the answer, not this choice of questions. Lines are long on purpose.
+# Tried with the search, apart from the sentence about always searching. Lines are long on purpose.
 SUGGEST_SYSTEM_PROMPT = """\
 You suggest a few extra quiz questions for someone who learns about a topic from their own notes. The reader is curious but no
 specialist. Look at what their questions below leave out, and choose from two kinds, in this order:
@@ -28,7 +28,7 @@ specialist. Look at what their questions below leave out, and choose from two ki
 - No trivia. Never ask for a name, place, job, object or number that only a specialist knows, or for a side remark about a
   famous person.
 - You can search the web at most {max_searches} times. First think of your questions, then search to check them, several in one
-  search. Use only facts that a page you found says, and give the address of that page in "page_url", copied exactly from the
+  search. Always search at least once before you answer, also when you expect nothing new. Use only facts that a page you found says, and give the address of that page in "page_url", copied exactly from the
   search results. Prefer museums, universities, encyclopedias and journals.
 - Only well-established facts. No legends told as facts, no disputed numbers, no "first" or "largest" unless nobody disputes
   it, nothing that soon changes. When nothing new passes the test, answer {"cards": []}.

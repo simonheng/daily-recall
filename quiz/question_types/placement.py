@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from typing import ClassVar
 
 from quiz.models import Card
-from quiz.question_types.base import QuestionType
+from quiz.question_types.base import QuestionType, WebPage
 from quiz.question_types.one_retry import FIRST_ATTEMPT, RETRY_ATTEMPT
 
 # Marks a place that is still empty while the user is answering.
@@ -160,6 +160,8 @@ class SolvedItem:
     was_right_first_time: bool
     # What the user chose last.
     given_choice: str
+    # For a place that is not from the notes: the page that says it.
+    web_page: WebPage | None = None
 
 
 def restore_puzzle(question: PlacementQuestion, placements: list[int], first_try: list[int]) -> PuzzleState:
@@ -208,6 +210,7 @@ def solved_items(puzzle: PuzzleState) -> list[SolvedItem]:
     solution = question.right_placements()
     results = question.check_placements(puzzle.placements)
     first_results = question.check_placements(puzzle.first_try or puzzle.placements)
+    web_sources = question.web_sources()
 
     return [
         SolvedItem(
@@ -216,6 +219,7 @@ def solved_items(puzzle: PuzzleState) -> list[SolvedItem]:
             is_right=results[index],
             was_right_first_time=first_results[index],
             given_choice=choices[puzzle.placements[index]],
+            web_page=web_sources.get(places[index]),
         )
         for index in range(len(places))
     ]

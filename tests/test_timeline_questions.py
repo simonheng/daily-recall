@@ -20,7 +20,10 @@ from quiz.library import (
     reset_source_for_regeneration,
 )
 from quiz.models import Card, NoteSource, TimelineEntry, Topic
+from quiz.preferences import save_preferences
+from quiz.question_types.base import WebPage
 from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import load_content
 from tests.factories import make_card, make_source, make_topic
 
 
@@ -99,6 +102,8 @@ def test_what_a_question_holds(db, session_factory):
         "name": "Henry VII",
         "when": "from 1485 to 1509",
         "quote": "Henry VII: from 1485 to 1509.",
+        "web_url": "",
+        "web_title": "",
     }
     assert card.source_id == topic.notes[0].id
     assert (card.ai_chosen, card.review_count, card.is_active) == (False, 0, True)
@@ -379,3 +384,117 @@ def test_two_runs_at_once_do_not_make_the_same_question(tmp_path, monkeypatch):
     with session_factory() as db:
         assert len(cards(db)) == 1
     engine.dispose()
+
+
+# --- Years from the internet -----------------------------------------------------------------------
+
+PAGE = "https://example.com/kings"
+
+
+def searched(name: str, start: int, end: int) -> TimelineEntry:
+    """A thing whose years are from the internet: its quote has the name alone."""
+    entry = thing(name, start, end)
+    entry.quote, entry.web_url, entry.web_title = f"{name} was a king.", PAGE, "List of kings"
+    return entry
+
+
+def test_a_year_from_the_internet_marks_the_question_and_keeps_its_link(db, session_factory):
+    topic = add_topic(db, thing(*HENRY_VII), searched(*HENRY_VIII), thing(*EDWARD_VI))
+
+    make_questions(session_factory, topic)
+
+    (card,) = cards(db)
+    assert card.ai_chosen
+    assert [(each["web_url"], each["web_title"]) for each in card.content["things"]] == [
+        ("", ""),
+        (PAGE, "List of kings"),
+        ("", ""),
+    ]
+    assert load_content(card).web_sources() == {"from 1509 to 1547": WebPage(PAGE, "List of kings")}
+
+
+def searched_question(db, session_factory) -> Card:
+    """One question of which all three times are from the internet."""
+    make_questions(session_factory, add_topic(db, *[searched(*each) for each in TUDORS]))
+    (card,) = cards(db)
+    return card
+
+
+def edit_texts(db, card: Card, texts: dict[str, str]) -> Card:
+    edit = card_edit_from(card)
+    edit.texts |= texts
+    update_card(db, card, edit)
+    db.commit()
+    return cards(db)[0]
+
+
+def links_of(card: Card) -> list[tuple[str, str]]:
+    return [(each["web_url"], each["web_title"]) for each in card.content["things"]]
+
+
+def test_a_changed_name_keeps_the_links(db, session_factory):
+    card = searched_question(db, session_factory)
+
+    # Only the spaces of the first time differ.
+    card = edit_texts(db, card, {"Name 2": "Harry VIII", "When 1": " from 1485  to 1509 "})
+
+    assert card.ai_chosen
+    assert [url for url, _ in links_of(card)] == [PAGE] * 3
+
+
+def test_a_time_that_is_changed_by_hand_loses_its_link(db, session_factory):
+    card = searched_question(db, session_factory)
+
+    card = edit_texts(db, card, {"When 2": "from 1509 to 1546"})
+
+    assert card.ai_chosen
+    assert links_of(card) == [(PAGE, "List of kings"), ("", ""), (PAGE, "List of kings")]
+
+
+def test_a_question_without_a_link_left_is_no_longer_ai_chosen(db, session_factory):
+    card = searched_question(db, session_factory)
+
+    card = edit_texts(db, card, {"When 1": "1485", "When 2": "1509", "When 3": "1547"})
+
+    assert not card.ai_chosen
+    assert links_of(card) == [("", "")] * 3
+
+
+def test_an_order_card_with_the_sentences_of_searched_things_does_not_stop_the_question(db, session_factory):
+    # Those sentences have no time, so the card does not ask it.
+    topic = add_topic(db, *[searched(*each) for each in TUDORS])
+    order_card(db, topic, [f"{name} was a king." for name, _, _ in TUDORS])
+
+    assert make_questions(session_factory, topic) == 1
+
+
+def switch_ai_chosen_questions_off(db) -> None:
+    save_preferences(db, "10", list(Kind), list(Kind), "violet", False)
+    db.commit()
+
+
+def test_with_ai_chosen_questions_off_only_years_of_the_notes_are_asked(db, session_factory):
+    noted = [thing(*HENRY_VII), thing(*HENRY_VIII), thing(*EDWARD_VI)]
+    topic = add_topic(db, *noted, searched("Mary I", 1553, 1558))
+    switch_ai_chosen_questions_off(db)
+
+    make_questions(session_factory, topic)
+
+    (card,) = cards(db)
+    assert names_of(card) == ["Henry VII", "Henry VIII", "Edward VI"]
+    assert not card.ai_chosen
+
+
+def test_with_ai_chosen_questions_off_an_ai_chosen_card_asks_nothing(db, session_factory):
+    noted = [thing(*HENRY_VII), thing(*HENRY_VIII), thing(*EDWARD_VI)]
+    topic = add_topic(db, *noted, searched("Mary I", 1553, 1558))
+    make_questions(session_factory, topic)
+    (with_searched,) = cards(db)
+    assert with_searched.ai_chosen
+    assert make_questions(session_factory, topic) == 0
+
+    switch_ai_chosen_questions_off(db)
+
+    # The card that asks them now is not asked, so another one is made from the notes alone.
+    assert make_questions(session_factory, topic) == 1
+    assert names_of(cards(db)[-1]) == ["Henry VII", "Henry VIII", "Edward VI"]

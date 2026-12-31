@@ -6,7 +6,7 @@ The times are the places, in order, and the names are shuffled.
 
 from pydantic import BaseModel, Field, model_validator
 
-from quiz.question_types.base import CleanText, require_all_different
+from quiz.question_types.base import CleanText, WebPage, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import PlacementQuestion
 
@@ -16,6 +16,9 @@ class TimedThing(BaseModel):
     # The words of the notes for when it was, which the question shows as they are.
     when: CleanText
     quote: CleanText
+    # Only for a time that is not from the notes: the page on the internet that says it, with its title.
+    web_url: str = ""
+    web_title: str = ""
 
 
 class TimelineOrder(PlacementQuestion):
@@ -39,7 +42,7 @@ class TimelineOrder(PlacementQuestion):
 
     def with_quotes(self, quotes: list[str]) -> "TimelineOrder":
         things = [
-            TimedThing(name=thing.name, when=thing.when, quote=quote)
+            thing.model_copy(update={"quote": quote})
             for thing, quote in zip(self.things, quotes, strict=True)
         ]
         return TimelineOrder(things=things)
@@ -52,11 +55,19 @@ class TimelineOrder(PlacementQuestion):
         return texts
 
     def with_texts(self, texts: dict[str, str]) -> "TimelineOrder":
-        things = [
-            TimedThing(name=texts[f"Name {number}"], when=texts[f"When {number}"], quote=thing.quote)
-            for number, thing in enumerate(self.things, start=1)
-        ]
+        # Made anew, and not copied, so that the new texts are checked.
+        things = []
+        for number, thing in enumerate(self.things, start=1):
+            new_texts = {"name": texts[f"Name {number}"], "when": texts[f"When {number}"]}
+            new_thing = TimedThing(**thing.model_dump() | new_texts)
+            if new_thing.when != thing.when:
+                # The page on the internet does not say a time that was typed by hand.
+                new_thing = new_thing.model_copy(update={"web_url": "", "web_title": ""})
+            things.append(new_thing)
         return TimelineOrder(things=things)
+
+    def web_sources(self) -> dict[str, WebPage]:
+        return {thing.when: WebPage(thing.web_url, thing.web_title) for thing in self.things if thing.web_url}
 
     # A place is a time, and a choice is a name.
 

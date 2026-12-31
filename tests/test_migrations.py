@@ -321,7 +321,7 @@ def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (5, "d81c4776deb6")
+VERSION_AND_TABLES = (5, "c1eb2eac425f")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -405,7 +405,7 @@ def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
     # The new columns are at the end: not AI-chosen, no explanation, address or title, the switch on, and no
     # categories.
     assert rows == old_rows | {
-        "topics": [(*topic, "[]") for topic in old_rows["topics"]],
+        "topics": [(*topic, "[]", "") for topic in old_rows["topics"]],
         "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
         "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
         "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
@@ -428,7 +428,7 @@ def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_pa
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
     assert rows == old_rows | {
-        "topics": [(*topic, "[]") for topic in old_rows["topics"]],
+        "topics": [(*topic, "[]", "") for topic in old_rows["topics"]],
         "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
         "cards": [(*card, "", "") for card in old_rows["cards"]],
         "token_counts": [],
@@ -464,7 +464,7 @@ def test_a_version_3_database_is_copied_and_its_topics_get_no_categories(tmp_pat
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
     assert rows == before[2] | {
-        "topics": [(*topic, "[]") for topic in before[2]["topics"]],
+        "topics": [(*topic, "[]", "") for topic in before[2]["topics"]],
         "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
         "timeline_entries": [],
     }
@@ -483,6 +483,7 @@ def test_a_version_4_database_is_copied_and_its_notes_are_unread(tmp_path):
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
     assert rows == before[2] | {
+        "topics": [(*topic, "") for topic in before[2]["topics"]],
         "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
         "timeline_entries": [],
     }

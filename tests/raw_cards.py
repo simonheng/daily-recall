@@ -2,6 +2,7 @@
 
 import copy
 
+from quiz.llm.base import SearchedAnswer
 from quiz.question_types.kinds import Kind
 
 SECTION = """Things themselves do not touch the soul; our disturbance comes only
@@ -200,3 +201,30 @@ def ruler(name: str, start: str, end: str, group: str = "Kings of England") -> d
 def things(*raw_things: dict) -> dict:
     """The model's answer to a request for the timeline."""
     return {"things": list(raw_things)}
+
+
+SEARCHED_PAGE = "https://example.com/kings"
+SEARCHED_PAGES = {SEARCHED_PAGE: "List of kings"}
+
+
+def undated_ruler(name: str, group: str = "Kings of England") -> dict:
+    """A thing without a year, for notes that say "<name> was a king."."""
+    return ruler(name, "", "", group) | {"when": "", "quote": f"{name} was a king"}
+
+
+def years_found(name: str, start: str, end: str, era: str = "AD", kind: str = "ruled") -> dict:
+    """A thing as the model writes it after its search, with the years it found."""
+    return {
+        "name": name,
+        "kind": kind,
+        "start": start,
+        "end": end,
+        "precision": "year",
+        "era": era,
+        "page_url": SEARCHED_PAGE,
+        "page_quote": f"{name} reigned from {start} to {end}.",
+    }
+
+
+def search_result(*answers: dict) -> SearchedAnswer:
+    return SearchedAnswer({"things": list(answers)}, SEARCHED_PAGES)

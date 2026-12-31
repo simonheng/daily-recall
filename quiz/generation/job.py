@@ -351,6 +351,7 @@ def make_card(source: NoteSource, generated_card: GeneratedCard, other_source_id
         choices=generated_card.choices,
         content=generated_card.content,
         source_quote=generated_card.source_quote,
+        ai_chosen=generated_card.ai_chosen,
         fsrs_state=fsrs_state,
         due=due,
     )

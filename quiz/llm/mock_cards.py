@@ -36,10 +36,11 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # Letters only, in any language; digits, underscores and punctuation separate words.
 WORD = re.compile(r"[^\W\d_]+")
 LIST_MARKERS = "-*• "
-# A heading or line such as "Henry VIII (1509 - 1547)", also in a list, and with "BC" after the years.
+# A heading or line such as "Henry VIII (1509 - 1547)", also in a list, and with "BC" after the years. Or
+# "Stephen (?)", a ruler without a year, so that the demo has years to look up.
 RULER_LINE = re.compile(
     r"^[#*•-]*[ \t]*(?P<name>[^#()\n]+?)[ \t]*"
-    r"\((?P<when>(?P<start>\d+)[ \t]*[-–][ \t]*(?P<end>\d+)(?P<bc>[ \t]*BCE?)?)\)[ \t]*$",
+    r"\((?:(?P<when>(?P<start>\d+)[ \t]*[-–][ \t]*(?P<end>\d+)(?P<bc>[ \t]*BCE?)?)|\?)\)[ \t]*$",
     re.MULTILINE,
 )
 
@@ -88,20 +89,38 @@ def _free_text(sentence: str) -> dict:
 
 
 def make_mock_timeline(notes: str) -> list[dict]:
-    """A ruler of one group for every line with a name and two years."""
+    """A ruler of one group for every line with a name and two years, or a question mark."""
     return [
         {
             "kind": "ruled",
             "group": "Rulers",
             "name": line["name"],
-            "when": line["when"],
-            "start": line["start"],
-            "end": line["end"],
+            "when": line["when"] or "",
+            "start": line["start"] or "",
+            "end": line["end"] or "",
             "precision": "year",
             "era": "BC" if line["bc"] else "AD",
             "quote": line[0].lstrip(f"#{LIST_MARKERS}"),
         }
         for line in RULER_LINE.finditer(notes)
+    ]
+
+
+def make_mock_years(things: list[dict]) -> list[dict]:
+    """Made-up years for each thing that was asked, one after another, each with a made-up page."""
+    pages = list(MOCK_PAGE_TITLES)
+    return [
+        {
+            "name": thing["name"],
+            "kind": thing["kind"],
+            "start": str(1400 + 20 * position),
+            "end": str(1415 + 20 * position),
+            "precision": "year",
+            "era": "AD",
+            "page_url": pages[position % len(pages)],
+            "page_quote": f"{thing['name']}, {1400 + 20 * position} to {1415 + 20 * position}",
+        }
+        for position, thing in enumerate(things)
     ]
 
 

@@ -41,7 +41,8 @@ BUTTON = "Generate 5 questions"
 COST = "Each tap costs extra: Claude charges for searching the internet, on top of its usual price."
 SEARCHING = "Searching the internet for questions. This can take a few minutes, and you can leave this page."
 INTRODUCTION = (
-    "Facts from the internet that are not in your notes, each with a link to its source. They can be wrong."
+    "Facts from the internet that your questions don't cover yet, each with a link to its source. "
+    "They can be wrong."
 )
 NO_QUESTIONS = "Add notes first. Your questions show what to look for."
 SWITCHED_OFF = "AI-chosen questions are switched off in Settings."

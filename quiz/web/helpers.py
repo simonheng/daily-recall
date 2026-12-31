@@ -160,12 +160,14 @@ def start_ai_questions(request: Request, source_id: int) -> None:
 
 
 def start_timeline(request: Request, topic_id: int) -> None:
-    """Read the topic's unread notes for its timeline. Call it after they have been marked as being read and
-    that has been committed.
+    """Read the topic's unread notes for its timeline and look up the years that are missing. Call it after
+    the unread notes have been marked as being read and that has been committed. It can cost money, so call it
+    once for one tap.
     """
     app = request.app
     start, run = timeline_job.start_timeline, timeline_job.run_timeline
-    _run_job(app, start, run, partial(card_maker_for, app), topic_id)
+    can_search = app.state.settings.can_search_the_web()
+    _run_job(app, start, run, partial(card_maker_for, app), topic_id, can_search)
 
 
 def _run_job(app: FastAPI, start: Callable, run: Callable, *args: object) -> None:

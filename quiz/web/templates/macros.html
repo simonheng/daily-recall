@@ -28,6 +28,20 @@
 {%- endmacro %}
 
 
+{# A link to a page on the internet that a model found. The other site does not learn the address of the app. A
+   title can say anything, so the host name is always there. #}
+{% macro web_link(url, title) -%}
+  <a href="{{ url }}" target="_blank" rel="noopener noreferrer">{{ title or host_name(url) }}</a>
+  {%- if title %} ({{ host_name(url) }}){% endif %}
+{%- endmacro %}
+
+
+{# Under an answer with years from the internet. #}
+{% macro searched_years_hint() %}
+  <p class="hint">* AI-chosen. The years with a link are not from your notes. They can be wrong.</p>
+{% endmacro %}
+
+
 {# Something that was typed or said, under a small heading. Line breaks stay as they are. #}
 {% macro labelled_text(label, text) %}
   <div class="labelled-text">

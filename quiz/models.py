@@ -28,6 +28,8 @@ class Topic(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     # What the topic is about, as names of quiz/categories.py.
     categories: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
+    # Why the last search for the years that its timeline is missing failed.
+    years_error: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     sources: Mapped[list["NoteSource"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
     cards: Mapped[list["Card"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
@@ -126,14 +128,19 @@ class TimelineEntry(Base):
     # What a person has in common with others, such as "Kings of England". Empty for events and periods.
     group_name: Mapped[str] = mapped_column(String(200), default="")
     name: Mapped[str] = mapped_column(String(300))
-    # The time in the words of the notes. Empty when they give no year.
+    # The time in the words of the notes, or of the app for years from the internet. Empty without a year.
     when_text: Mapped[str] = mapped_column(Text, default="")
     # Years before Christ are negative. Both are None without a year, and the end also while it is unknown.
     start_year: Mapped[int | None] = mapped_column(Integer, default=None)
     end_year: Mapped[int | None] = mapped_column(Integer, default=None)
     precision: Mapped[str] = mapped_column(String(20), default=YearPrecision.YEAR)
-    # The passage of the notes that says it.
+    # The passage of the notes that says it. For years from the internet it only names the thing.
     quote: Mapped[str] = mapped_column(Text)
+    # Only for years that are not from the notes: the page that says them, with its title.
+    web_url: Mapped[str] = mapped_column(Text, default="", server_default="")
+    web_title: Mapped[str] = mapped_column(Text, default="", server_default="")
+    # Its years were asked of a search, with or without a result, so they are not asked again.
+    looked_up: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
 
 
 class Card(Base):
@@ -172,7 +179,8 @@ class Card(Base):
     # knowledge. Empty means a small detail, so there is no column for the reason, and cards set aside before
     # are details by themselves.
     other_answer: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # A fact from the internet, not from the notes, so `source_quote` is empty.
+    # Something on the card is from the internet, not from the notes. For a multiple-choice card that is the
+    # whole fact, so `source_quote` is empty. A timeline question has such years, with links in `content`.
     ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Only for an AI-chosen card: why the fact matters.
     explanation: Mapped[str] = mapped_column(Text, default="", server_default="")

@@ -4,9 +4,13 @@ import pytest
 
 from quiz.time_words import (
     first_and_last_year,
+    in_common_era_words,
     names_a_decade,
+    number_follows_era,
     numbers_meant,
     ordinals_in,
+    says_common_era,
+    words_for_years,
     written_era,
 )
 
@@ -72,3 +76,63 @@ def test_a_decade(words):
 )
 def test_what_is_no_decade(words):
     assert not names_a_decade(words)
+
+
+@pytest.mark.parametrize(
+    "start, end, era, precision, words",
+    [
+        (1114, 1076, "BC", "year", "1114 - 1076 BC"),
+        (1808, 1776, "BC", "about", "c 1808 - 1776 BC"),
+        (1509, 1547, "AD", "year", "1509 - 1547"),
+        (63, 14, "BC to AD", "year", "63 BC - 14 AD"),
+        (612, 612, "BC", "year", "612 BC"),
+        (1066, 1066, "AD", "about", "c 1066"),
+        (1, 1, "BC to AD", "year", "1 BC - 1 AD"),
+        (1952, None, "AD", "year", "from 1952"),
+        (1808, None, "BC", "about", "from c 1808 BC"),
+        # Years before 1000 could be read as something else without "AD".
+        (98, 117, "AD", "year", "98 - 117 AD"),
+        (999, 1002, "AD", "year", "999 - 1002 AD"),
+        (1000, 1002, "AD", "year", "1000 - 1002"),
+        (476, None, "AD", "about", "from c 476 AD"),
+    ],
+)
+def test_the_words_for_years_from_the_internet(start, end, era, precision, words):
+    assert words_for_years(start, end, era, precision) == words
+
+
+@pytest.mark.parametrize(
+    "words, expected",
+    [
+        ("1792 - 1750 BC", "1792 - 1750 BCE"),
+        ("27 BC - 14 AD", "27 BCE - 14 CE"),
+        ("from c 98 AD", "from c 98 CE"),
+        ("1509 - 1547", "1509 - 1547"),
+    ],
+)
+def test_the_words_of_a_topic_that_writes_bce_and_ce(words, expected):
+    assert in_common_era_words(words) == expected
+
+
+@pytest.mark.parametrize(
+    "words, expected",
+    [
+        ("883 - 859 BCE", True),
+        ("43 CE", True),
+        ("from 5 B.C.E.", True),
+        ("883 - 859 BC", False),
+        ("AD 43", False),
+        ("the peace of 1648", False),
+    ],
+)
+def test_whether_a_time_says_bce_or_ce(words, expected):
+    assert says_common_era(words) == expected
+
+
+@pytest.mark.parametrize(
+    "words, expected",
+    [("from 27 BC to 14", True), ("from the 1st century BC to the second", True), ("721 to 705 BC", False),
+     ("721 BC to 705 BC", False), ("from 27 to 14", False)],
+)  # fmt: skip
+def test_whether_a_number_follows_the_last_bc(words, expected):
+    assert number_follows_era(words) == expected

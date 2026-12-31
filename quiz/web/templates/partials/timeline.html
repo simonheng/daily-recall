@@ -1,23 +1,23 @@
-{# The part of the panel "Timeline" above its list: the button, that notes are being read, how many questions
-   that gave and where they are, or why there is no list. While notes are read, it asks for its own update
-   every 2 seconds. An update about notes puts it in its place with hx-swap-oob. #}
+{# The part of the panel "Timeline" above its list: the button, that the button's work goes on,
+   how many questions that gave and where they are, or why there is no list. Meanwhile it asks for its own
+   update every 2 seconds. An update about notes puts it in its place with hx-swap-oob. #}
 <div id="timeline"
-     {%- if timeline.is_reading %} hx-get="/topics/{{ topic.id }}/timeline/progress?cards_before={{ timeline.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+     {%- if timeline.is_busy %} hx-get="/topics/{{ topic.id }}/timeline/progress?cards_before={{ timeline.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
      {%- if panel_is_oob %} hx-swap-oob="true"{% endif %}>
-  {% if timeline.is_reading %}
+  {% if timeline.is_busy %}
     <p class="making-line">
       <span class="spinner" aria-hidden="true"></span>
-      Reading your notes. This can take a few minutes, and you can leave this page.
+      Working on your timeline. This can take a few minutes, and you can leave this page.
     </p>
   {% else %}
     {% if timeline.new_count %}
       <p>{{ timeline.new_count }} new question{{ "s" if timeline.new_count != 1 }}, first in "Timeline questions" below.</p>
-    {% elif timeline.lacks_years_for_a_question %}
-      <p>No questions yet. One takes at least three things with a year.</p>
+    {% elif timeline.gave_no_questions %}
+      <p>No questions yet. One takes at least three people, or three events, whose years give a clear order.</p>
     {% else %}
       {# Without any entries, that nothing was found says it all. #}
-      {% if timeline.new_count == 0 and timeline.entries and not timeline.error %}
-        <p>Your new notes gave no new questions.</p>
+      {% if timeline.new_count == 0 and timeline.entries and not (timeline.error or timeline.years_error) %}
+        <p>No new questions.</p>
       {% endif %}
       {% if timeline.has_questions %}
         <p>Your questions are in "Timeline questions" below, the newest first.</p>
@@ -25,15 +25,26 @@
     {% endif %}
     {% if not timeline.notes_count %}
       <p>Add notes first.</p>
-    {% elif timeline.unread_count or timeline.has_unmade_questions %}
+    {% elif timeline.has_work %}
       {% if timeline.error %}<p class="error">Not all your notes were read. {{ timeline.error }}</p>{% endif %}
+      {% if timeline.years_error and timeline.missing_years_count %}
+        <p class="error">No years were added. {{ timeline.years_error }}</p>
+      {% endif %}
       {% if timeline.unread_count %}
         <p>
-          {% if timeline.notes_count == 1 %}
+          {% if timeline.unread_count == timeline.notes_count %}
             Your notes have not been read yet.
           {% else %}
             {{ timeline.unread_count }} of your {{ timeline.notes_count }} notes
             {{ "has" if timeline.unread_count == 1 else "have" }} not been read yet.
+          {% endif %}
+        </p>
+      {% elif timeline.missing_years_count %}
+        <p>
+          {% if timeline.missing_years_count == 1 %}
+            1 person or period on your timeline has no year yet.
+          {% else %}
+            {{ timeline.missing_years_count }} people or periods on your timeline have no year yet.
           {% endif %}
         </p>
       {% else %}
@@ -44,8 +55,13 @@
               {%- if timeline.why_grey %} disabled aria-describedby="timeline-why"{% endif %}>Make timeline questions</button>
       {% if timeline.why_grey %}
         <p class="hint" id="timeline-why">{{ timeline.why_grey }}</p>
-      {% elif timeline.unread_count %}
-        <p class="hint">The model that makes your cards reads each of your notes once.</p>
+      {% else %}
+        {% if timeline.unread_count %}
+          <p class="hint">The model that makes your cards reads each of your notes once.</p>
+        {% endif %}
+        {% if timeline.tap_may_cost_a_search %}
+          <p class="hint">Years that are not in your notes are looked up on the internet, which costs extra.</p>
+        {% endif %}
       {% endif %}
     {% elif not timeline.entries %}
       <p>No people or events were found in your notes.</p>

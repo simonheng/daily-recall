@@ -110,9 +110,10 @@ def test_ai_chosen_questions_are_on_at_first_and_say_what_they_are(client):
 
     assert ticked(page, "ai_chosen") == ["on"]
     assert (
-        "AI-chosen questions Facts from the internet that are not in your notes. You ask for them with a "
-        "button on the page of a topic. They can be wrong. When this is off, the button does not work, and "
-        "the ones you have are not asked until you switch it on again. Colours"
+        "AI-chosen questions Facts from the internet that your questions don't cover yet. You ask for "
+        "them with a button on the page of a topic. They can be wrong. When this is off, the button does "
+        "not work, and the ones you have are not asked until you switch it on again. Off also stops "
+        "looking up years for a timeline, and asking timeline questions that have such years. Colours"
     ) in visible_text(page)
 
 

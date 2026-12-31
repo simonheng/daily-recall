@@ -32,6 +32,8 @@ class GeneratedCard:
     source_quote: str
     # What goes into Card.content. None for kinds that store nothing of their own.
     content: dict | None = None
+    # Something in the content is from the internet, not from the notes. See Card.ai_chosen.
+    ai_chosen: bool = False
 
 
 @dataclass
@@ -119,12 +121,8 @@ def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> Ai
     explanation = _required_text(raw_card, "explanation")
 
     web_url = _required_text(raw_card, "page_url")
-    # Exactly: a model can make up an address that looks right. The title is not taken from it either.
-    if web_url not in page_titles:
-        raise InvalidCardError(f"this page is not one that the search found: {web_url}")
-    # The address becomes a link on a page of the app.
-    if not web_url.startswith(("http://", "https://")):
-        raise InvalidCardError(f"the address of the page does not start with http or https: {web_url}")
+    if problem := problem_with_page(web_url, page_titles):
+        raise InvalidCardError(problem)
 
     return AiChosenCard(
         question=question,
@@ -134,6 +132,19 @@ def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> Ai
         web_url=web_url,
         web_title=_clean_text(page_titles[web_url]),
     )
+
+
+def problem_with_page(web_url: str, page_titles: dict[str, str]) -> str:
+    """Why can't this address, from a model that searched, be a link of the app? "" when it can.
+    `page_titles` has the title of every page that the search found, by its address.
+    """
+    # Exactly: a model can make up an address that looks right. The title is not taken from it either.
+    if web_url not in page_titles:
+        return f"this page is not one that the search found: {web_url}"
+    # The address becomes a link on a page of the app.
+    if not web_url.startswith(("http://", "https://")):
+        return f"the address of the page does not start with http or https: {web_url}"
+    return ""
 
 
 def _passages_in(notes: str, quotes: list[str], name_of_notes: str) -> list[str]:

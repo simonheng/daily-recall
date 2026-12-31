@@ -224,7 +224,7 @@ answers are then still checked by the model in `ANSWER_LLM_MODEL`.
 ### Questions from the internet
 
 With Claude as card maker, the page of a topic has a button, **Generate 5 questions**. Claude searches the internet and
-adds up to 5 questions with facts that are not in your notes: basics that your questions miss, and facts that show
+adds up to 5 questions with facts that your questions don't cover yet: basics that they miss, and facts that show
 something bigger. Each is marked "AI-chosen" and has a link to its source. They can be wrong.
 
 - **Each tap costs extra.** Claude charges for searching the internet, on top of its usual price. In one trial with Sonnet
@@ -233,6 +233,12 @@ something bigger. Each is marked "AI-chosen" and has a link to its source. They 
 - Nothing is searched by itself, and a search that failed is not repeated.
 - Web search can be switched off for your account in the Claude Console, under Capabilities. The button then says so
   after a tap.
+
+**Missing years of a timeline** are looked up the same way. A topic marked as History or Philosophy has the button **Make
+timeline questions**. When your notes name a person or an empire and never say when, Claude searches for the years after
+reading the notes. They are marked "AI-chosen", with a link to their source. A tap makes at most one such search request,
+with at most 3 searches, for at most 12 names. It only costs extra when years are missing. Turning off **AI-chosen
+questions** in Settings turns this off too, and the timeline questions with such years are then not asked.
 
 ## 3. The OpenAI API
 
@@ -267,7 +273,8 @@ also asks OpenAI not to save what the model writes. The details are on
 
 The app asks a model for two jobs:
 
-- The **card maker** makes the cards from your notes. It works once for every piece of notes you add.
+- The **card maker** makes the cards from your notes. It works once for every piece of notes you add, and reads them
+  once more when you tap **Make timeline questions**.
 - The **answer checker** judges what you type in a quiz. It works every day. While cards are made it also grades a
   possible other answer to some new cards: the card maker suspects that it is right too, and the answer checker says
   whether you would be marked right for typing it.
@@ -287,12 +294,17 @@ What leaves your home, where "a company" is Anthropic (Claude) or OpenAI:
 - With Claude as card maker, a tap on **Generate 5 questions** sends the title and the questions of that topic to
   Anthropic, which searches the internet with them. Nothing of this is sent without a tap, and your notes are not part
   of it.
+- A tap on **Make timeline questions** sends the notes that were not read for the timeline yet to the card maker. With
+  a company's model, that is the second time that they are sent. With Claude, it can then search the internet for years
+  that your notes don't have. That search gets the title of the topic and the names, with their kind
+  and group, and not the notes.
 
 Good to know:
 
 - An API key alone sends nothing. Only a provider that is `anthropic` or `openai` does.
 - **Generate 5 questions** works only with `anthropic` as card maker, not with Ollama or OpenAI. With one of those the
-  button is grey and says why.
+  button is grey and says why. **Make timeline questions** works with all of them, but only with `anthropic` does it look
+  up missing years.
 - When you change a provider, change its model too. The app does not check at the start that they fit. With `anthropic`
   or `openai` and a model of Ollama it starts, and your notes or answers are sent to the company before it says that it
   does not know the model.

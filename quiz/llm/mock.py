@@ -5,6 +5,8 @@ types is judged by the key words it shares with the expected answer. The results
 of the internet finds made-up pages.
 """
 
+import json
+
 from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError, SearchedAnswer
@@ -20,9 +22,10 @@ from quiz.llm.mock_cards import (
     make_mock_special_cards,
     make_mock_suggestions,
     make_mock_timeline,
+    make_mock_years,
     substantial_sentences,
 )
-from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
+from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT, YEARS_SYSTEM_PROMPT
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import DEBATE_VERDICT_SYSTEM_PROMPT, OBJECTION_SYSTEM_PROMPT
 from quiz.question_types.free_text import ANSWER_CHECK_SYSTEM_PROMPT
@@ -77,10 +80,13 @@ class MockProvider:
         raise LLMError("The mock provider does not know this kind of request.")
 
     def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-        if system != SUGGEST_SYSTEM_PROMPT:
-            raise LLMError("The mock provider does not know this kind of request.")
-        known_questions = _text_in_tag(user, "questions").splitlines()
-        return SearchedAnswer({"cards": make_mock_suggestions(known_questions)}, MOCK_PAGE_TITLES)
+        if system == SUGGEST_SYSTEM_PROMPT:
+            known_questions = _text_in_tag(user, "questions").splitlines()
+            return SearchedAnswer({"cards": make_mock_suggestions(known_questions)}, MOCK_PAGE_TITLES)
+        if system == YEARS_SYSTEM_PROMPT:
+            things = [json.loads(line) for line in _text_in_tag(user, "things").splitlines()]
+            return SearchedAnswer({"things": make_mock_years(things)}, MOCK_PAGE_TITLES)
+        raise LLMError("The mock provider does not know this kind of request.")
 
 
 def _text_in_tag(prompt: str, tag: str) -> str:

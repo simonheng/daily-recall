@@ -89,6 +89,13 @@ def test_the_prompt_names_the_number_of_searches_that_the_request_allows():
     assert f"search the web at most {WEB_SEARCH_TOOL['max_uses']} times" in SUGGEST_SYSTEM_PROMPT
 
 
+def test_the_prompt_asks_for_a_search_also_when_nothing_new_is_expected():
+    # An answer without a search has no pages, so it is told as a failure, and each tap costs again.
+    assert "Always search at least once before you answer, also when you expect nothing new." in (
+        " ".join(SUGGEST_SYSTEM_PROMPT.split())
+    )
+
+
 def test_the_example_in_the_prompt_passes_the_check():
     example = SUGGEST_SYSTEM_PROMPT.split("Good:\n")[1]
     [raw_card] = json.loads(example)["cards"]

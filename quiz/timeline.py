@@ -1,9 +1,10 @@
 """The rules of the timeline, without database or model: which things that a model read in notes are kept, how
-they are listed, and which of them a question puts in order.
+they are listed, whose years are looked up on the internet, and which of them a question puts in order.
 
 A thing is a person, an event or a period. What it says about the time has to be in its quote, and its quote
 in the notes, so that no year comes from the model's own knowledge. Where the words of the time and the model
-differ, the words win.
+differ, the words win. People and periods that the notes give no year can get years from a page that a search
+of the internet found. Those keep the link to it, and never take the place of a year of the notes.
 """
 
 import logging
@@ -18,8 +19,12 @@ from quiz.time_words import (
     ERA_SIGNS,
     first_and_last_year,
     names_a_decade,
+    number_follows_era,
     numbers_meant,
+    numbers_of_a_stretch,
     ordinals_in,
+    says_common_era,
+    words_for_years,
     written_era,
 )
 
@@ -32,6 +37,19 @@ FEWEST_IN_A_QUESTION = 3
 MOST_IN_A_QUESTION = 5
 THINGS_IN_AN_OVERLAPPING_GROUP = 4
 
+LAST_CENTURY = 21
+# A search is asked for years only. A century is left to the notes, which say it in their own words.
+PRECISIONS_OF_A_SEARCH = (YearPrecision.YEAR, YearPrecision.ABOUT)
+# Before 1000 BC, books can date the same thing decades apart. From then on they agree within a year or two.
+DATINGS_DIFFER_BEFORE = -1000
+# Sources count the first or the last year of a reign differently by one or two. So a year of the notes and
+# one of the internet that are closer than this don't say which came first.
+YEARS_COUNTED_DIFFERENTLY = 3
+# For a time to be clearly over: the years until the next one starts, and how much wider an uncertain time is
+# taken on both sides.
+YEARS_BETWEEN = 10
+YEARS_OF_ABOUT = 50
+
 
 class UnusableThingError(Exception):
     """A thing from the model that the app does not keep. The message says why."""
@@ -43,6 +61,11 @@ class Years:
     start_year: int | None = None
     end_year: int | None = None
     precision: str = YearPrecision.YEAR
+
+
+def thing_key(name: str, kind: str) -> tuple[str, str]:
+    """What tells things apart: the same name and kind is the same thing."""
+    return simplified_text(name), kind
 
 
 def checked_entry(thing: object, notes: str) -> TimelineEntry:
@@ -100,7 +123,11 @@ def _checked_years(thing: dict, kind: str, quote: str) -> Years:
 
 def _without_leading_in(when_text: str) -> str:
     """ "879" for "In 879", so that the times of a question look alike."""
-    return when_text[3:] if when_text.lower().startswith("in ") else when_text
+    lowered = when_text.lower()
+    # Of "in or around 879", the "in" is part of what is said.
+    if lowered.startswith("in ") and not lowered.startswith("in or "):
+        return when_text[3:]
+    return when_text
 
 
 def _refuse_missing_start(kind: str, end: int | None) -> None:
@@ -118,6 +145,8 @@ def _check_words_of_time(when_text: str, quote: str, numbers: set[int], precisio
         raise UnusableThingError("its quote does not have its time")
     if "millenni" in when_text.lower():
         raise UnusableThingError("a millennium, which the timeline has no place for")
+    if numbers & numbers_of_a_stretch(when_text):
+        raise UnusableThingError("a stretch of time, not a year")
     if not numbers <= numbers_meant(when_text):
         raise UnusableThingError("a year is not in its time")
     if precision not in list(YearPrecision):
@@ -131,6 +160,9 @@ def _era_signs(when_text: str, model_era: object) -> tuple[int, int]:
     none, as in notes in another language.
     """
     written = written_era(when_text)
+    # In "from 27 BC to 14", the one era word is for the first year alone.
+    if written == "BC" and model_era == "BC to AD" and number_follows_era(when_text):
+        return ERA_SIGNS[model_era]
     if written:
         return ERA_SIGNS[written]
     if model_era not in list(ERA_SIGNS):
@@ -142,6 +174,8 @@ def _signed_years(
     start: int, end: int | None, signs: tuple[int, int], kind: str, precision: str
 ) -> tuple[int, int | None]:
     """The first and the last year, negative before Christ. The last one is None while it is unknown."""
+    if precision == YearPrecision.CENTURY:
+        _check_centuries(start, end, signs)
     start_sign, end_sign = signs
     # An event is over in the year it happened, and one century is named by its number alone.
     if end is None and (kind == TimelineKind.EVENT or precision == YearPrecision.CENTURY):
@@ -151,6 +185,42 @@ def _signed_years(
     if end_year is not None and end_year < start_year:
         raise UnusableThingError("it ends before it starts")
     return start_year, end_year
+
+
+def _check_centuries(start: int, end: int | None, signs: tuple[int, int]) -> None:
+    if max(start, end or start) > LAST_CENTURY:
+        # Such as "the 1800s", which is no century.
+        raise UnusableThingError("a century above 21")
+    if end is None and signs == ERA_SIGNS["BC to AD"]:
+        raise UnusableThingError("a century from BC to AD without its end")
+
+
+def looked_up_years(thing: dict, kind: str) -> Years:
+    """The years that a model found on the internet for a thing of this kind, checked as those of the notes
+    are, with the words of the app for them (see words_for_years). Raises UnusableThingError.
+    """
+    start, end = _number(thing.get("start")), _number(thing.get("end"))
+    if start is None:
+        raise UnusableThingError("no year")
+    precision, era = thing.get("precision"), thing.get("era")
+    if precision not in PRECISIONS_OF_A_SEARCH:
+        raise UnusableThingError("unknown precision")
+    if era not in list(ERA_SIGNS):
+        raise UnusableThingError("unknown era")
+    _check_words_of_page(_one_line(thing.get("page_quote")), {start, end} - {None})
+    start_year, end_year = _signed_years(start, end, ERA_SIGNS[era], kind, precision)
+    return Years(words_for_years(start, end, era, precision), start_year, end_year, precision)
+
+
+def _check_words_of_page(page_quote: str, numbers: set[int]) -> None:
+    """A model can know years itself and put just any page of its search next to them. So it has to give the
+    words of the page that say them. The app never sees the page, so it can't check that they are on it, and
+    neither saves nor shows them.
+    """
+    if not page_quote:
+        raise UnusableThingError("no words of the page")
+    if not numbers <= numbers_meant(page_quote):
+        raise UnusableThingError("a year is not in the words of the page")
 
 
 def _number(value: object) -> int | None:
@@ -171,11 +241,11 @@ def merged_entries(entries: list[TimelineEntry]) -> list[TimelineEntry]:
     """Each thing once, in order of time, those without a year last.
 
     The same name and kind is the same thing. One that gets different years is left out, as it is not clear
-    which of them are right.
+    which of them are right. A year of the notes counts before one of the internet.
     """
     by_thing: defaultdict[tuple[str, str], list[TimelineEntry]] = defaultdict(list)
     for entry in entries:
-        by_thing[simplified_text(entry.name), entry.kind].append(entry)
+        by_thing[thing_key(entry.name, entry.kind)].append(entry)
     merged = [one for same in by_thing.values() if (one := _one_of(same)) is not None]
     dated_people = {
         simplified_text(entry.name)
@@ -202,29 +272,88 @@ def _one_of(same: list[TimelineEntry]) -> TimelineEntry | None:
     dated = [entry for entry in same if entry.start_year is not None]
     if not dated:
         return same[0]
+    dated = [entry for entry in dated if not entry.web_url] or dated
     # A century and exact years do not differ: the exact ones only say more.
     exact = [entry for entry in dated if entry.precision != YearPrecision.CENTURY]
     dated = exact or dated
     starts = {entry.start_year for entry in dated}
     # An unknown end is not a different one.
-    ends = {entry.end_year for entry in dated if entry.end_year is not None}
+    ends = {_known_end(entry) for entry in dated} - {None}
     if len(starts) > 1 or len(ends) > 1:
         logger.info("Left %r out of the timeline, as the notes give it different years", same[0].name)
         return None
-    return next((entry for entry in dated if entry.end_year is not None), dated[0])
+    return next((entry for entry in dated if _known_end(entry) is not None), dated[0])
+
+
+def _known_end(entry: TimelineEntry) -> int | None:
+    # An event of one year may be named by the year it began in, also when other notes say when it was over.
+    if entry.kind == TimelineKind.EVENT and entry.end_year == entry.start_year:
+        return None
+    return entry.end_year
 
 
 def _place_in_time(entry: TimelineEntry) -> tuple[bool, int, int, str]:
     return entry.start_year is None, entry.start_year or 0, entry.end_year or 0, entry.name
 
 
+# --- Years from the internet ----------------------------------------------------------------------
+
+
+def things_to_look_up(entries: list[TimelineEntry]) -> list[TimelineEntry]:
+    """The people and periods of the list that have no year and were never looked up, in the order they were
+    read. `entries` are in that order too.
+    """
+    asked_before = {thing_key(entry.name, entry.kind) for entry in entries if entry.looked_up}
+    undated = [
+        entry
+        for entry in merged_entries(entries)
+        if entry.start_year is None and thing_key(entry.name, entry.kind) not in asked_before
+    ]
+    return sorted(undated, key=entries.index)
+
+
+def copy_lookups(entries: list[TimelineEntry], looked_up: list[TimelineEntry]) -> None:
+    """Give those of `entries` that have no year what was looked up for the same thing in `looked_up`: that it
+    was, and the years when some were found. `looked_up` are the rows of a search, or the entries that the
+    topic has, so that new notes don't have a thing looked up again.
+    """
+    by_thing = {thing_key(one.name, one.kind): one for one in looked_up if one.looked_up}
+    for entry in entries:
+        known = by_thing.get(thing_key(entry.name, entry.kind))
+        if known is None or entry.start_year is not None:
+            continue
+        entry.looked_up = True
+        if known.web_url:
+            entry.when_text = known.when_text
+            entry.start_year, entry.end_year = known.start_year, known.end_year
+            entry.precision = known.precision
+            entry.web_url, entry.web_title = known.web_url, known.web_title
+
+
+def uses_common_era(entries: list[TimelineEntry]) -> bool:
+    """Whether a time of the notes says "BCE" or "CE", so that the words of the app do too."""
+    return any(says_common_era(entry.when_text) for entry in entries if not entry.web_url)
+
+
 # --- What a question puts in order ----------------------------------------------------------------
 
 
 def comes_before(first: TimelineEntry, second: TimelineEntry) -> bool:
-    """Does `first` clearly come before `second`? It starts earlier and ends earlier, so neither is inside the
-    other. Both have a start year. "About" is ignored, as the dates of one book fit each other.
+    """Does `first` clearly come before `second`? Both have a start year. One of the notes and one of the
+    internet may be counted or dated differently, so between those two more is asked for.
     """
+    if bool(first.web_url) == bool(second.web_url):
+        return _starts_and_ends_earlier(first, second)
+    if min(first.start_year, second.start_year) < DATINGS_DIFFER_BEFORE:
+        return is_clearly_over_before(first, second, both_are_about=True)
+    if first.end_year is None or second.end_year is None:
+        return False
+    years_apart = min(second.start_year - first.start_year, second.end_year - first.end_year)
+    return years_apart >= YEARS_COUNTED_DIFFERENTLY and _starts_and_ends_earlier(first, second)
+
+
+def _starts_and_ends_earlier(first: TimelineEntry, second: TimelineEntry) -> bool:
+    """So neither is inside the other. "About" is ignored, as the dates of one book fit each other."""
     if YearPrecision.CENTURY in (first.precision, second.precision):
         # A century says too little about the years in it, so the first must be over when the second starts.
         return first.end_year is not None and first.end_year < second.start_year
@@ -232,6 +361,23 @@ def comes_before(first: TimelineEntry, second: TimelineEntry) -> bool:
         return False
     # With an end still unknown, only the starts can be compared.
     return first.end_year is None or second.end_year is None or first.end_year < second.end_year
+
+
+def is_clearly_over_before(first: TimelineEntry, second: TimelineEntry, both_are_about: bool = False) -> bool:
+    """Is `first` over well before `second` starts, also when the two are dated in different ways? Both have a
+    start year. A time that is "about" or starts before 1000 BC is taken wide, and with `both_are_about` both
+    are. A century counts whole. Without a known end it can't be told.
+    """
+    if first.end_year is None:
+        return False
+    latest_end = first.end_year + _years_of_doubt(first, both_are_about)
+    earliest_start = second.start_year - _years_of_doubt(second, both_are_about)
+    return earliest_start - latest_end >= YEARS_BETWEEN
+
+
+def _years_of_doubt(entry: TimelineEntry, is_about: bool) -> int:
+    is_uncertain = entry.precision == YearPrecision.ABOUT or entry.start_year < DATINGS_DIFFER_BEFORE
+    return YEARS_OF_ABOUT if is_about or is_uncertain else 0
 
 
 def groups_of(entries: list[TimelineEntry]) -> list[list[TimelineEntry]]:
@@ -262,7 +408,24 @@ def in_clear_order(entries: list[TimelineEntry]) -> list[TimelineEntry]:
     """Those of `entries` of which every two have a clear order, in order of time. `entries` are in the order
     they were read.
 
-    As long as two don't, the one that clashes with the most others leaves, so that an empire which spans all
+    A year of the internet never pushes out one of the notes: those of the notes are chosen first, and then
+    those of the internet that fit them.
+    """
+    from_notes = _without_clashes([entry for entry in entries if not entry.web_url])
+    fitting = [
+        entry for entry in entries if entry.web_url and not any(_clash(entry, one) for one in from_notes)
+    ]
+    staying = {*from_notes, *_without_clashes(fitting)}
+    for entry in entries:
+        if entry not in staying:
+            logger.info("Left %r out of the questions, as its time has no clear order", entry.name)
+    return sorted((entry for entry in entries if entry in staying), key=_place_in_time)
+
+
+def _without_clashes(entries: list[TimelineEntry]) -> set[TimelineEntry]:
+    """Those of `entries` that are left when no two of them clash.
+
+    As long as two do, the one that clashes with the most others leaves, so that an empire which spans all
     the others goes and not the others. Of several with as many, the one read last goes. Then each one that
     left but clashes with nothing that stayed comes back, in the order of reading.
     """
@@ -278,9 +441,7 @@ def in_clear_order(entries: list[TimelineEntry]) -> list[TimelineEntry]:
     for entry in entries:
         if not clashing[entry] & staying:
             staying.add(entry)
-        elif entry not in staying:
-            logger.info("Left %r out of the questions, as its time has no clear order", entry.name)
-    return sorted((entry for entry in entries if entry in staying), key=_place_in_time)
+    return staying
 
 
 def _clashes_of(entries: list[TimelineEntry]) -> dict[TimelineEntry, set[TimelineEntry]]:

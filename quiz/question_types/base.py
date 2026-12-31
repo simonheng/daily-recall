@@ -19,6 +19,7 @@ Store the content with `card.content = content.model_dump() or None`, and read i
 `load_content(card)` from quiz/question_types/registry.py.
 """
 
+from dataclasses import dataclass
 from typing import Annotated, ClassVar, Self
 
 from pydantic import AfterValidator, BaseModel, ValidationError
@@ -28,6 +29,14 @@ from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.models import Card
 from quiz.notes.texts import simplified_text
 from quiz.question_types.kinds import Kind
+
+
+@dataclass(frozen=True)
+class WebPage:
+    """A page on the internet that says something that is not in the notes."""
+
+    url: str
+    title: str
 
 
 class QuestionType(BaseModel):
@@ -88,6 +97,11 @@ class QuestionType(BaseModel):
         """How does the LLM read the card when it judges it with `puzzle_check`? Without the question.
         Match pairs: each item with its match. Defend a view: the answer."""
         return ""
+
+    def web_sources(self) -> dict[str, WebPage]:
+        """Which parts of the answer are not from the notes but from a page on the internet, by their text?
+        Timeline: a time that the notes don't have."""
+        return {}
 
     # --- Editing a card ---
 

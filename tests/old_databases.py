@@ -8,6 +8,7 @@ from datetime import date, timedelta
 # What version 5 added. Without it a database of now is one of version 4.
 WITHOUT_TIMELINE = [
     "DROP TABLE timeline_entries",
+    "ALTER TABLE topics DROP COLUMN years_error",
     "ALTER TABLE note_sources DROP COLUMN timeline_status",
     "ALTER TABLE note_sources DROP COLUMN timeline_error",
 ]

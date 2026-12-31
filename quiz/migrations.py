@@ -28,6 +28,7 @@ DATABASE_VERSION = 5
 # Columns added to `topics` after the first version, with the statement that adds each one.
 ADD_TOPIC_COLUMN_STATEMENTS = {
     "categories": "ALTER TABLE topics ADD COLUMN categories JSON NOT NULL DEFAULT '[]'",
+    "years_error": "ALTER TABLE topics ADD COLUMN years_error TEXT NOT NULL DEFAULT ''",
 }
 # The same for `cards`.
 ADD_CARD_COLUMN_STATEMENTS = {

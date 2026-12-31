@@ -12,7 +12,7 @@ from quiz.llm.grading import grade_answer
 from quiz.llm.importance import find_minor_cards
 from quiz.llm.mock import MockProvider
 from quiz.llm.mock_cards import make_mock_cards
-from quiz.llm.timeline import read_timeline
+from quiz.llm.timeline import look_up_years, read_timeline
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.defend_view import judge_debate, raise_objection
 from quiz.question_types.kinds import Kind
@@ -212,6 +212,26 @@ The court moved (twice) in 1600 - 1601."""
         ("Hammurabi", -1810, -1750),
     ]
     assert {(entry.kind, entry.group_name) for entry in entries} == {("ruled", "Rulers")}
+
+
+def test_a_name_with_a_question_mark_is_a_ruler_without_a_year_that_the_search_then_finds():
+    notes = """## Henry VII (1485 - 1509)
+
+## Stephen (?)
+
+- John (?)"""
+    entries = read_timeline(MockProvider(), "Kings", notes, [])
+
+    assert [(entry.name, entry.start_year) for entry in entries] == [
+        ("Henry VII", 1485),
+        ("Stephen", None),
+        ("John", None),
+    ]
+
+    found = look_up_years(MockProvider(), "Kings", entries[1:])
+
+    assert [each.when_text for each in found] == ["1400 - 1415", "1420 - 1435"]
+    assert all("no real source" in each.web_title for each in found)
 
 
 def test_unknown_request_is_an_llm_error():

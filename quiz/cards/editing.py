@@ -71,6 +71,9 @@ def update_card(db: Session, card: Card, edit: CardEdit) -> None:
         card.choices = choices
     # A new dict, because the database layer does not notice changes inside the old one.
     card.content = content.model_dump() or None
+    if content.from_timeline:
+        # Marked for its years from the internet alone, and an edit can take the last of them away.
+        card.ai_chosen = bool(content.web_sources())
     db.flush()
 
 

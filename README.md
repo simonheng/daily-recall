@@ -14,6 +14,8 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
 - **A timeline** for such a topic: questions that ask when people lived or ruled and when things happened, such as which
   king of England ruled from 1485 to 1509. You tap a button for it, the model that makes the cards reads each of your
   notes once, and the app makes the questions from the years that are in them. These are the "Place in time" questions.
+  With Claude, the same tap looks up years that your notes don't have. Those are marked "AI-chosen", link to their source
+  and cost extra.
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with
   Claude or OpenAI if you prefer that. One model can also make the cards and another check your answers.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.

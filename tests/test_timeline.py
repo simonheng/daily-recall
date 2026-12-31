@@ -9,12 +9,20 @@ import pytest
 from quiz.models import TimelineEntry
 from quiz.timeline import (
     UnusableThingError,
+    Years,
     checked_entry,
     comes_before,
+    copy_lookups,
     groups_of,
     in_clear_order,
+    is_clearly_over_before,
+    looked_up_years,
     merged_entries,
+    things_to_look_up,
+    uses_common_era,
 )
+
+PAGE = "https://example.com/kings"
 
 
 def thing(
@@ -153,6 +161,7 @@ def test_a_person_without_an_end_has_none():
         ("Around 879", "Around 879"),
         ("From 879 to 899", "From 879 to 899"),
         ("Inca year 879", "Inca year 879"),
+        ("in or around 879", "in or around 879"),
     ],
 )
 def test_a_time_is_saved_without_a_leading_in(words, saved):
@@ -246,6 +255,96 @@ def test_what_is_no_year_is_dropped(when, start, precision, reason):
     raw = thing(notes, "Someone", when=when, start=start, precision=precision)
 
     assert reason in refusal(raw, notes)
+
+
+@pytest.mark.parametrize(
+    "when, start, end, expected",
+    [
+        ("from 27 BC to 14", "27", "14", (-27, 14)),
+        ("from 27 BC to 476", "27", "476", (-27, 476)),
+        ("from 27 B.C. to 14", "27", "14", (-27, 14)),
+        ("from the 1st century BC to the second", "1", "2", (-100, 200)),
+        ("721 to 705 BC", "721", "705", (-721, -705)),
+        ("from 721 BC to 705 BC", "721", "705", (-721, -705)),
+    ],
+    ids=["to 14", "to 476", "with dots", "centuries", "BC at the end", "BC twice"],
+)
+def test_a_number_after_bc_can_be_after_christ(when, start, end, expected):
+    precision = "century" if "century" in when else "year"
+
+    entry = checked(
+        f"Augustus ruled {when}.",
+        "Augustus",
+        when=when,
+        start=start,
+        end=end,
+        precision=precision,
+        era="BC to AD",
+    )
+
+    assert years(entry) == expected
+
+
+@pytest.mark.parametrize(
+    "when, start",
+    [
+        ("Around 4,000 years ago", "4000"),
+        ("some 200 years later", "200"),
+        ("200 Years Earlier", "200"),
+        ("Only 1 year later", "1"),
+        ("some 200 years after that", "200"),
+        ("4 thousand years ago", "4"),
+        # Where it is counted from is no year of the thing either.
+        ("200 years after 1066", "200"),
+        ("200 years after 1066", "1066"),
+        ("200 years before 1066", "200"),
+        ("200 years before 1066", "1066"),
+        ("200 years after the conquest of 1066", "1066"),
+        ("200 years after the fall of Nineveh in 612 BC", "612"),
+        ("200 years afterwards", "200"),
+    ],
+)
+def test_a_stretch_of_time_is_no_year(when, start):
+    raw = thing(f"{when}, Sargon ruled.", "Sargon", when=when, start=start, era="BC")
+
+    assert refusal(raw, f"{when}, Sargon ruled.") == "a stretch of time, not a year"
+
+
+@pytest.mark.parametrize(
+    "when, start, era, year",
+    [
+        ("2300 years before Christ", "2300", "BC", -2300),
+        ("2000 years after Christ", "2000", "AD", 2000),
+        ("In 1536, three years later", "1536", "AD", 1536),
+        ("In 1536, 3 years later", "1536", "AD", 1536),
+        ("In 1547, 38 years after his coronation", "1547", "AD", 1547),
+        ("In 1100, 34 years after 1066", "1100", "AD", 1100),
+        ("200 years before our era", "200", "BC", -200),
+        ("38 years after his coronation, in 1547", "1547", "AD", 1547),
+        ("44 years before Christ", "44", "BC", -44),
+        ("2300 years before the birth of Christ", "2300", "BC", -2300),
+        ("2300 years before the Christian era", "2300", "BC", -2300),
+    ],
+)
+def test_a_year_next_to_the_word_years_stays(when, start, era, year):
+    entry = checked(f"{when}, Sargon ruled.", "Sargon", when=when, start=start, era=era)
+
+    assert entry.start_year == year
+
+
+@pytest.mark.parametrize(
+    "when, start, end, era, reason",
+    [
+        ("the 1800s", "1800", "", "AD", "a century above 21"),
+        ("the 21st to the 22nd century", "21", "22", "AD", "a century above 21"),
+        ("the 1st century", "1", "", "BC to AD", "a century from BC to AD without its end"),
+    ],
+)
+def test_a_century_that_cannot_be_is_dropped(when, start, end, era, reason):
+    quote = f"Ur grew in {when}."
+    raw = thing(quote, "Ur", when=when, start=start, end=end, kind="period", precision="century", era=era)
+
+    assert refusal(raw, quote) == reason
 
 
 # --- What is kept ----------------------------------------------------------------------------------
@@ -421,6 +520,18 @@ def test_with_different_years_both_go_out(caplog, other):
     assert "Sargon II" in caplog.text
 
 
+@pytest.mark.parametrize("longer_first", [True, False])
+def test_an_event_of_one_year_and_the_same_over_several_is_kept_with_the_longer_time(longer_first):
+    both = [entry("The war", 1914, 1918, "event"), entry("The war", 1914, 1914, "event")]
+
+    assert listed(*both if longer_first else both[::-1]) == [("The war", 1914, 1918)]
+
+
+@pytest.mark.parametrize("kind", ["ruled", "period"])
+def test_an_end_in_the_year_of_the_start_is_one_of_what_is_no_event(kind):
+    assert listed(entry("Sargon II", -721, -721, kind), entry("Sargon II", -721, -705, kind)) == []
+
+
 @pytest.mark.parametrize("kind", ["ruled", "lived", "worked"])
 @pytest.mark.parametrize("other_kind", ["ruled", "lived", "worked"])
 def test_a_person_with_years_is_not_also_listed_without_them(kind, other_kind):
@@ -547,6 +658,119 @@ def test_neither_comes_before_the_other(one, other):
     assert not comes_before(other, one)
 
 
+def searched_span(start: int, end: int | None = None, precision: str = "year") -> TimelineEntry:
+    """A time with years that are not from the notes."""
+    one = span(start, end, precision)
+    one.web_url = PAGE
+    return one
+
+
+@pytest.mark.parametrize(
+    "first, second, is_clear",
+    [
+        (span(1, 100), span(110, 120), True),
+        (span(1, 101), span(110, 120), False),
+        (span(1, 100, "about"), span(160, 170), True),
+        (span(1, 100, "about"), span(159, 170), False),
+        (span(1, 100), span(160, 170, "about"), True),
+        (span(1, 100), span(159, 170, "about"), False),
+        (span(1, 100, "about"), span(210, 220, "about"), True),
+        (span(1, 100, "about"), span(209, 220, "about"), False),
+        (span(-800, -701, "century"), span(-691, -650), True),
+        (span(-800, -701, "century"), span(-692, -650), False),
+        (span(-800, -750), span(-700, -601, "century"), True),
+        # What starts before 1000 BC is taken as wide as "about".
+        (span(-1800, -1750), span(-1640, -1600), True),
+        (span(-1800, -1750), span(-1641, -1600), False),
+        (span(-1050, -1020), span(-960, -940), True),
+        (span(-1050, -1020), span(-961, -940), False),
+        (span(1, None), span(500, 600), False),
+        (span(1, 100), span(500, None), True),
+    ],
+)
+def test_clearly_over_is_10_years_before_with_what_is_uncertain_taken_wide(first, second, is_clear):
+    assert is_clearly_over_before(first, second) == is_clear
+
+
+def test_both_can_be_taken_as_about():
+    # The second starts after 1000 BC, so by itself it is not taken wide.
+    first, second = span(-1050, -1020), span(-960, -940)
+
+    assert not is_clearly_over_before(first, second, both_are_about=True)
+    assert is_clearly_over_before(first, span(-910, -900), both_are_about=True)
+
+
+def assert_order_between_notes_and_internet(first: tuple, second: tuple, is_clear: bool) -> None:
+    """For each of the two as the one from the internet. `first` and `second` are a start, an end and maybe a
+    precision.
+    """
+    for pair in [(span(*first), searched_span(*second)), (searched_span(*first), span(*second))]:
+        assert comes_before(*pair) == is_clear, pair
+        assert not comes_before(pair[1], pair[0])
+
+
+@pytest.mark.parametrize(
+    "first, second, is_clear",
+    [
+        ((1485, 1509), (1509, 1547), True),
+        # Overlapping is fine, as long as it starts and ends at least 3 years earlier.
+        ((1500, 1520), (1503, 1523), True),
+        ((1500, 1520), (1501, 1530), False),
+        ((1500, 1520), (1502, 1530), False),
+        ((1500, 1520), (1510, 1521), False),
+        ((1500, 1520), (1510, 1522), False),
+        ((1500, 1520), (1501, 1521), False),
+        ((1500, None), (1600, 1650), False),
+        ((1500, 1520), (1600, None), False),
+        ((1401, 1500, "century"), (1501, 1520), True),
+        ((1401, 1500, "century"), (1450, 1520), False),
+        ((-999, -980), (-975, -960), True),
+        ((-1000, -990), (-985, -960), True),
+    ],
+)
+def test_between_notes_and_internet_starts_and_ends_are_3_years_apart(first, second, is_clear):
+    assert_order_between_notes_and_internet(first, second, is_clear)
+
+
+@pytest.mark.parametrize(
+    "first, second, is_clear",
+    [
+        # Two datings of the same age: the son would come before the father.
+        ((-1749, -1712), (-1728, -1686), False),
+        ((-1800, -1750), (-1640, -1600), True),
+        ((-1800, -1750), (-1641, -1600), False),
+        # One of the two starting before 1000 BC is enough, and then both are taken wide.
+        ((-1002, -990), (-975, -960), False),
+        ((-1100, -1050), (-940, -900), True),
+        ((-1100, -1050), (-941, -900), False),
+    ],
+)
+def test_between_notes_and_internet_before_1000_bc_the_first_must_be_clearly_over(first, second, is_clear):
+    assert_order_between_notes_and_internet(first, second, is_clear)
+
+
+@pytest.mark.parametrize("make", [span, searched_span])
+def test_two_of_the_same_origin_need_no_gap(make):
+    assert comes_before(make(1, 100), make(100, 120))
+    assert comes_before(make(1500, 1520), make(1501, 1521))
+
+
+def test_a_king_of_the_internet_between_two_of_the_notes_is_asked_with_them():
+    things = [
+        entry("Henry VIII", 1509, 1547),
+        entry("Mary I", 1553, 1558),
+        searched_entry("Edward VI", 1547, 1553),
+    ]
+
+    assert [names_of(group) for group in groups_of(things)] == [["Henry VIII", "Edward VI", "Mary I"]]
+
+
+def test_a_searched_year_of_another_dating_of_early_times_is_not_asked():
+    things = [entry("Hammurabi", -1728, -1686), searched_entry("Samsu-iluna", -1749, -1712)]
+
+    assert names_of(in_clear_order(things)) == ["Hammurabi"]
+
+
 def names_of(entries: list[TimelineEntry]) -> list[str]:
     return [one.name for one in entries]
 
@@ -577,6 +801,40 @@ def test_two_with_the_same_words_for_their_time_can_not_be_told_apart():
     things = [entry("A", 10, 20, when="Then"), entry("B", 30, 40, when="then."), entry("C", 50, 60)]
 
     assert names_of(in_clear_order(things)) == ["A", "C"]
+
+
+def searched_entry(name: str, start: int, end: int) -> TimelineEntry:
+    one = entry(name, start, end)
+    one.web_url = PAGE
+    return one
+
+
+def test_a_searched_year_never_pushes_out_one_of_the_notes():
+    # Of the notes alone it would be the one with the most clashes.
+    spanning = entry("Spanning", 10, 1000)
+    searched_ones = [searched_entry(f"S{number}", 100 * number, 100 * number + 50) for number in (1, 2, 3)]
+
+    assert names_of(in_clear_order([spanning, *searched_ones])) == ["Spanning"]
+
+
+def test_of_one_of_each_the_one_of_the_notes_stays_also_when_it_was_read_last():
+    things = [searched_entry("Searched", 19, 39), entry("Noted", 20, 40)]
+
+    assert names_of(in_clear_order(things)) == ["Noted"]
+
+
+def test_searched_years_that_fit_those_of_the_notes_are_put_in_order_among_them():
+    things = [
+        searched_entry("Late", 500, 550),
+        entry("A", 10, 30),
+        searched_entry("Spanning", 100, 400),
+        searched_entry("S1", 110, 130),
+        searched_entry("S2", 200, 230),
+        searched_entry("Near A", 12, 60),
+        entry("B", 700, 730),
+    ]
+
+    assert names_of(in_clear_order(things)) == ["A", "S1", "S2", "Late", "B"]
 
 
 # --- The things of each question -------------------------------------------------------------------
@@ -691,3 +949,172 @@ def test_a_decade_is_in_no_question_but_stays_on_the_list(when):
 
     assert ["".join(names_of(group)) for group in groups] == ["012"]
     assert "Unrest" in names_of(merged_entries([decade]))
+
+
+# --- Years from the internet -----------------------------------------------------------------------
+
+
+def found(start: str, end: str, era: str = "BC", precision: str = "year") -> dict:
+    """The years of one thing as the model writes them after a search."""
+    page_quote = f"from {start} to {end}"
+    return {"start": start, "end": end, "era": era, "precision": precision, "page_quote": page_quote}
+
+
+@pytest.mark.parametrize(
+    "raw, kind, expected",
+    [
+        (found("1114", "1076"), "ruled", Years("1114 - 1076 BC", -1114, -1076, "year")),
+        (found("63", "14", "BC to AD"), "lived", Years("63 BC - 14 AD", -63, 14, "year")),
+        (found("1952", "", "AD"), "lived", Years("from 1952", 1952, None, "year")),
+        (found("612", "612", precision="about") | {"start": 612, "end": 612}, "ruled",
+         Years("c 612 BC", -612, -612, "about")),
+    ],
+)  # fmt: skip
+def test_years_from_the_internet_get_words_of_the_app(raw, kind, expected):
+    assert looked_up_years(raw, kind) == expected
+
+
+@pytest.mark.parametrize(
+    "raw, problem",
+    [
+        (found("", ""), "no year"),
+        (found("", "1076"), "no year"),
+        (found("circa 1114", "1076"), "not a year"),
+        (found("0", "14", "AD"), "not a year"),
+        (found("-1114", "1076"), "not a year"),
+        (found("1114", "1076", "BCE"), "unknown era"),
+        (found("1114", "1076", ""), "unknown era"),
+        (found("1114", "1076", precision="decade"), "unknown precision"),
+        # Only the notes can say a century.
+        (found("14", "", precision="century"), "unknown precision"),
+        (found("1076", "1114"), "it ends before it starts"),
+        ({}, "not a year"),
+    ],
+)
+def test_years_from_the_internet_that_are_not_used(raw, problem):
+    with pytest.raises(UnusableThingError, match=problem):
+        looked_up_years(raw, "ruled")
+
+
+def kept(
+    name: str,
+    start: int | None = None,
+    end: int | None = None,
+    kind: str = "ruled",
+    web_url: str = "",
+    looked_up: bool = False,
+) -> TimelineEntry:
+    """An entry of the list, with a year of the notes unless it has a `web_url`."""
+    return TimelineEntry(
+        kind=kind,
+        group_name="Kings" if kind in ("ruled", "lived", "worked") else "",
+        name=name,
+        when_text="" if start is None else f"{start} - {end}",
+        start_year=start,
+        end_year=end,
+        precision="year",
+        quote=f"{name} was there.",
+        web_url=web_url,
+        web_title="Kings" if web_url else "",
+        looked_up=looked_up or bool(web_url),
+    )
+
+
+def test_a_year_of_the_notes_counts_before_one_of_the_internet():
+    from_the_internet = kept("Ashur", -900, -880, web_url=PAGE)
+    from_the_notes = kept("Ashur", -911, -891)
+
+    assert merged_entries([from_the_internet, from_the_notes]) == [from_the_notes]
+
+
+def test_the_year_of_the_internet_counts_before_no_year():
+    undated = kept("Ashur")
+    from_the_internet = kept("Ashur", -900, -880, web_url=PAGE)
+
+    assert merged_entries([undated, from_the_internet]) == [from_the_internet]
+
+
+def test_what_is_looked_up_are_people_and_periods_without_a_year_in_the_order_read():
+    entries = [
+        kept("Zimri"),
+        kept("The Old Kingdom", kind="period"),
+        kept("Ashur", -911, -891),
+        kept("Bela"),
+    ]
+
+    assert [entry.name for entry in things_to_look_up(entries)] == ["Zimri", "The Old Kingdom", "Bela"]
+
+
+def test_what_is_not_looked_up():
+    entries = [
+        # Looked up before without a result, which holds for the same name in later notes too.
+        kept("Zimri", looked_up=True),
+        kept("zimri."),
+        # A year of the notes for this kind, or for a person under another kind.
+        kept("Ashur"),
+        kept("Ashur", -911, -891),
+        kept("Bela"),
+        kept("Bela", -700, -650, kind="lived"),
+        # Looked up with a result.
+        kept("Elah", -886, -885, web_url=PAGE),
+        kept("Elah"),
+    ]
+
+    assert things_to_look_up(entries) == []
+
+
+def looked_up_row(name: str, start: int | None = None, web_url: str = "") -> TimelineEntry:
+    """What a search says about one thing that it was asked for, as it comes back: not saved."""
+    return TimelineEntry(
+        kind="ruled",
+        name=name,
+        when_text=None if start is None else "885 BC",
+        start_year=start,
+        end_year=start,
+        precision=None if start is None else "year",
+        web_url=web_url,
+        web_title="Kings" if web_url else "",
+        looked_up=True,
+    )
+
+
+def test_looked_up_years_go_to_every_entry_of_a_thing_and_no_result_is_remembered():
+    zimri, zimri_again, bela, elah = kept("Zimri"), kept("Zimri"), kept("Bela"), kept("Elah")
+    dated_meanwhile = kept("Bela", -700, -650)
+    entries = [zimri, zimri_again, bela, elah, dated_meanwhile]
+
+    copy_lookups(entries, [looked_up_row("zimri.", -885, PAGE), looked_up_row("Bela")])
+
+    for entry in (zimri, zimri_again):
+        assert (entry.when_text, entry.start_year, entry.end_year) == ("885 BC", -885, -885)
+        assert (entry.precision, entry.web_url, entry.web_title) == ("year", PAGE, "Kings")
+        assert entry.looked_up
+        # The words of the notes stay.
+        assert entry.quote == "Zimri was there."
+    assert (bela.start_year, bela.web_url, bela.looked_up) == (None, "", True)
+    # Not asked about.
+    assert not elah.looked_up
+    # What the notes say is never changed.
+    assert (dated_meanwhile.start_year, dated_meanwhile.web_url) == (-700, "")
+
+
+def test_only_what_was_looked_up_is_copied():
+    # Such as the entries of the topic, of which new notes get what was looked up before.
+    known = [kept("Zimri", -900, -890), kept("Bela")]
+    zimri, bela = kept("Zimri"), kept("Bela")
+
+    copy_lookups([zimri, bela], known)
+
+    assert (zimri.start_year, zimri.looked_up, bela.looked_up) == (None, False, False)
+
+
+def test_a_topic_writes_bce_when_a_time_of_its_notes_does():
+    notes = [kept("Sargon", -721, -705), kept("Zimri")]
+    assert not uses_common_era(notes)
+
+    notes[0].when_text = "721 - 705 BCE"
+    assert uses_common_era(notes)
+
+    # The words that the app wrote itself say nothing about the notes.
+    notes[0].web_url = PAGE
+    assert not uses_common_era(notes)
