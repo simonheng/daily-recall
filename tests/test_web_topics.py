@@ -146,6 +146,96 @@ def test_a_topic_cannot_be_renamed_to_nothing(client, web_db):
     assert topic.title == "Assyrians"
 
 
+def ticked_categories(page: str) -> list[str]:
+    return re.findall(r'name="categories" value="(\w+)" checked', page)
+
+
+def shown_categories(page: str) -> str:
+    """The line about the categories in the header of the topic page, or "" without one."""
+    line = re.search(r'<p class="topic-categories">(.*?)</p>', page)
+    return line.group(1) if line else ""
+
+
+# What is ticked, what the topic then has, and what its header says.
+CATEGORY_CHOICES = {
+    "none": ([], [], ""),
+    "one": (["history"], ["history"], "History"),
+    "two": (["history", "philosophy"], ["history", "philosophy"], "History · Philosophy"),
+    "an unknown one": (["astrology", "philosophy"], ["philosophy"], "Philosophy"),
+}
+
+
+@pytest.mark.parametrize("url", ["/topics", "/topics/{topic_id}/edit"], ids=["add", "edit"])
+def test_both_topic_forms_ask_what_the_topic_is_about(client, web_db, url):
+    topic = make_topic(web_db)
+    web_db.commit()
+
+    page = client.get(url.format(topic_id=topic.id)).text
+
+    assert "What is it about? (optional)" in page
+    assert re.findall(r'name="categories" value="(\w+)"', page) == ["history", "philosophy"]
+    assert ticked_categories(page) == []
+
+
+@pytest.mark.parametrize("chosen, saved, shown", CATEGORY_CHOICES.values(), ids=CATEGORY_CHOICES.keys())
+def test_add_a_topic_with_categories(client, web_db, chosen, saved, shown):
+    response = client.post("/topics", data={"title": "Meditations", "categories": chosen})
+
+    assert web_db.scalars(select(Topic)).one().categories == saved
+    assert shown_categories(response.text) == shown
+
+
+@pytest.mark.parametrize("chosen, saved, shown", CATEGORY_CHOICES.values(), ids=CATEGORY_CHOICES.keys())
+def test_edit_the_categories_of_a_topic(client, web_db, chosen, saved, shown):
+    topic = make_topic(web_db)
+    topic.categories = ["history"]
+    web_db.commit()
+
+    client.post(f"/topics/{topic.id}", data={"title": "Meditations", "categories": chosen})
+
+    web_db.expire_all()
+    assert topic.categories == saved
+    assert shown_categories(client.get(f"/topics/{topic.id}").text) == shown
+
+
+def test_the_edit_form_ticks_the_categories_of_the_topic(client, web_db):
+    topic = make_topic(web_db)
+    topic.categories = ["philosophy"]
+    web_db.commit()
+
+    page = client.get(f"/topics/{topic.id}/edit").text
+
+    assert ticked_categories(page) == ["philosophy"]
+
+
+def test_a_missing_title_keeps_the_ticks_of_a_new_topic(client):
+    response = client.post("/topics", data={"title": "  ", "categories": ["philosophy"]})
+
+    assert response.status_code == 400
+    assert ticked_categories(response.text) == ["philosophy"]
+
+
+def test_a_missing_title_keeps_the_ticks_of_an_edited_topic(client, web_db):
+    topic = make_topic(web_db)
+    topic.categories = ["history"]
+    web_db.commit()
+
+    response = client.post(f"/topics/{topic.id}", data={"title": "  ", "categories": ["philosophy"]})
+
+    assert ticked_categories(response.text) == ["philosophy"]
+    web_db.expire_all()
+    assert topic.categories == ["history"]
+
+
+def test_a_category_the_app_does_not_know_is_not_shown(client, web_db):
+    """A database of a newer version, which the app starts with, can have more of them."""
+    topic = make_topic(web_db)
+    topic.categories = ["astrology", "history"]
+    web_db.commit()
+
+    assert shown_categories(client.get(f"/topics/{topic.id}").text) == "History"
+
+
 def test_delete_a_topic_with_its_notes_cards_and_reviews(client, web_db):
     topic = make_topic(web_db, title="Assyrians")
     card = make_card(web_db, make_source(web_db, topic))

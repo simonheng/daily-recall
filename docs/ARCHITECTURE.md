@@ -308,7 +308,7 @@ When the database is busy that count is lost, so that an answer never waits for 
 
 | Table | One row is |
 |---|---|
-| `Topic` | What notes are about, such as a book, an article or a course |
+| `Topic` | What notes are about, such as a book, an article or a course, and the categories you marked it with |
 | `NoteSource` | One paste or uploaded file, with its text and how far making cards is. Or the special source of a topic for its AI-chosen cards, with an empty text |
 | `Card` | One question, with its schedule |
 | `Review` | One answer, with its rating and, for a typed answer, the model's feedback |
@@ -319,6 +319,10 @@ When the database is busy that count is lost, so that an answer never waits for 
 
 The tables are in [models.py](../quiz/models.py). All question types share the `Card` table. What only one type needs, such as
 the events to put in order, is JSON in the column `content`, and the class of the type checks it.
+
+A topic can have categories, such as History, which you tick when you add or edit it. Nothing guesses them, and a topic
+needs none. [categories.py](../quiz/categories.py) has the list, and `Topic.categories` holds their names. A name that is
+not in the list is not saved and not shown.
 
 The core changes rows but does not save them by itself. The code that opened the database does, and it saves everything
 together or nothing at all ([db.py](../quiz/db.py)). So a rating is never saved without the step to the next card. At every
@@ -380,6 +384,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | File | What it does |
 |---|---|
 | [models.py](../quiz/models.py) | The database tables |
+| [categories.py](../quiz/categories.py) | The categories a topic can be marked with |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |

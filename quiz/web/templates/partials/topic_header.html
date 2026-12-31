@@ -1,6 +1,8 @@
 <div id="topic-header">
   <h1>{{ topic.title }}</h1>
   {% if topic.author %}<p class="topic-author">{{ topic.author }}</p>{% endif %}
+  {% set labels = category_labels(topic.categories) %}
+  {% if labels %}<p class="topic-categories">{{ labels|join(" · ") }}</p>{% endif %}
   <div class="row-actions">
     <button class="button button-small" hx-get="/topics/{{ topic.id }}/edit"
             hx-target="#topic-header" hx-swap="outerHTML">Edit topic</button>

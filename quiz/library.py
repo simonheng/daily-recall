@@ -10,6 +10,7 @@ from datetime import datetime
 from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
+from quiz.categories import known_categories
 from quiz.models import ACTIVE_CARDS, Card, NoteSource, SourceStatus, Topic
 
 PASTED_NOTES_NAME = "Pasted notes"
@@ -103,16 +104,17 @@ def topics_in_progress(db: Session) -> list[Topic]:
     return list(db.scalars(select(Topic).where(has_unfinished_notes).order_by(Topic.id)))
 
 
-def create_topic(db: Session, title: str, author: str) -> Topic:
-    topic = Topic(title=title.strip(), author=author.strip())
+def create_topic(db: Session, title: str, author: str, categories: list[str]) -> Topic:
+    topic = Topic(title=title.strip(), author=author.strip(), categories=known_categories(categories))
     db.add(topic)
     db.flush()
     return topic
 
 
-def update_topic(db: Session, topic: Topic, title: str, author: str) -> None:
+def update_topic(db: Session, topic: Topic, title: str, author: str, categories: list[str]) -> None:
     topic.title = title.strip()
     topic.author = author.strip()
+    topic.categories = known_categories(categories)
     db.flush()
 
 

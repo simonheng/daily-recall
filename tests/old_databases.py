@@ -1,9 +1,13 @@
 """The tables and rows of databases made before "book" became "topic", as SQL.
 
-They keep the old names on purpose: the tests convert them. Also the way back to a database of version 1.
+They keep the old names on purpose: the tests convert them. Also the way back to a database of version 1 or 3.
 """
 
 from datetime import date, timedelta
+
+# What version 4 added. Without it a database of now is one of version 3.
+WITHOUT_CATEGORIES = "ALTER TABLE topics DROP COLUMN categories"
+BACK_TO_VERSION_3 = [WITHOUT_CATEGORIES, "PRAGMA user_version = 3"]
 
 # What the search on the internet added to version 2, before that number was published.
 BEFORE_THE_WEB_SEARCH = [
@@ -13,6 +17,8 @@ BEFORE_THE_WEB_SEARCH = [
     "ALTER TABLE note_sources DROP COLUMN nothing_left",
     # Not of the web search: the tokens came with version 3, so no database from before has them.
     "DROP TABLE token_counts",
+    # Nor the categories, which came with version 4.
+    WITHOUT_CATEGORIES,
 ]
 
 # What version 2 added. Without it a database of now is one of version 1.

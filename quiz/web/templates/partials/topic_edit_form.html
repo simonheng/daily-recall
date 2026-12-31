@@ -8,6 +8,7 @@
 
     <label class="label" for="author">Author (optional)</label>
     <input id="author" name="author" value="{{ author }}">
+    {% include "partials/category_checkboxes.html" %}
 
     <div class="row-actions">
       <button class="button button-primary" type="submit">Save</button>

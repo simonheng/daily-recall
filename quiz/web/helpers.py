@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 from jinja2 import StrictUndefined
 from sqlalchemy.orm import Session
 
+from quiz.categories import CATEGORIES, category_labels
 from quiz.config import Settings
 from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
@@ -93,6 +94,8 @@ templates = Jinja2Templates(directory=TEMPLATES_DIR, context_processors=[color_s
 templates.env.undefined = StrictUndefined
 # Names the templates compare against, so the values are written only once.
 templates.env.globals.update(
+    CATEGORIES=CATEGORIES,
+    category_labels=category_labels,
     COLOR_SCHEMES=COLOR_SCHEMES,
     KIND_LABELS=KIND_LABELS,
     NOT_PLACED=NOT_PLACED,

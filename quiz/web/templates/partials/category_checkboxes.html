@@ -1,0 +1,10 @@
+{# For the two topic forms: what the topic is about. #}
+<div role="group" aria-labelledby="categories-label">
+  <div class="label" id="categories-label">What is it about? (optional)</div>
+  {% for name, category_label in CATEGORIES.items() %}
+    <label class="checkbox-row">
+      <input type="checkbox" name="categories" value="{{ name }}" {% if name in chosen_categories %}checked{% endif %}>
+      {{ category_label }}
+    </label>
+  {% endfor %}
+</div>

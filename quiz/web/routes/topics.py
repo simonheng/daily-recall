@@ -83,12 +83,19 @@ def topics_page(request: Request) -> Response:
 
 @router.post("/topics")
 def add_topic(
-    request: Request, title: Annotated[str, Form()] = "", author: Annotated[str, Form()] = ""
+    request: Request,
+    title: Annotated[str, Form()] = "",
+    author: Annotated[str, Form()] = "",
+    categories: Annotated[list[str] | None, Form()] = None,
 ) -> Response:
+    """`categories` are the ticked ones. A browser leaves out what is not ticked."""
+    chosen_categories = categories or []
     with open_db(request) as db:
         if not title.strip():
-            return render_topics_page(request, db, error=MISSING_TITLE_MESSAGE, status_code=400)
-        topic = create_topic(db, title, author)
+            return render_topics_page(
+                request, db, chosen_categories, error=MISSING_TITLE_MESSAGE, status_code=400
+            )
+        topic = create_topic(db, title, author, chosen_categories)
         topic_url = f"/topics/{topic.id}"
     return RedirectResponse(topic_url, status_code=303)
 
@@ -121,7 +128,7 @@ def card_list(request: Request, topic_id: int, section_name: str, search: str = 
 def edit_topic_form(request: Request, topic_id: int) -> Response:
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
-        return render_topic_edit_form(request, topic, topic.title, topic.author)
+        return render_topic_edit_form(request, topic, topic.title, topic.author, topic.categories)
 
 
 @router.post("/topics/{topic_id}")
@@ -130,12 +137,16 @@ def save_topic(
     topic_id: int,
     title: Annotated[str, Form()] = "",
     author: Annotated[str, Form()] = "",
+    categories: Annotated[list[str] | None, Form()] = None,
 ) -> Response:
+    chosen_categories = categories or []
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
         if not title.strip():
-            return render_topic_edit_form(request, topic, title, author, error=MISSING_TITLE_MESSAGE)
-        update_topic(db, topic, title, author)
+            return render_topic_edit_form(
+                request, topic, title, author, chosen_categories, error=MISSING_TITLE_MESSAGE
+            )
+        update_topic(db, topic, title, author, chosen_categories)
     return htmx_redirect(f"/topics/{topic_id}")
 
 
@@ -378,15 +389,27 @@ def note_lists_context(db: Session, topic: Topic) -> dict:
     }
 
 
-def render_topics_page(request: Request, db: Session, error: str = "", status_code: int = 200) -> Response:
-    context = {"topics": list_topics(db), "error": error}
+def render_topics_page(
+    request: Request,
+    db: Session,
+    chosen_categories: list[str] | None = None,
+    error: str = "",
+    status_code: int = 200,
+) -> Response:
+    context = {"topics": list_topics(db), "chosen_categories": chosen_categories or [], "error": error}
     return templates.TemplateResponse(request, "topics.html", context, status_code=status_code)
 
 
 def render_topic_edit_form(
-    request: Request, topic: Topic, title: str, author: str, error: str = ""
+    request: Request, topic: Topic, title: str, author: str, chosen_categories: list[str], error: str = ""
 ) -> Response:
-    context = {"topic": topic, "title": title, "author": author, "error": error}
+    context = {
+        "topic": topic,
+        "title": title,
+        "author": author,
+        "chosen_categories": chosen_categories,
+        "error": error,
+    }
     return templates.TemplateResponse(request, "partials/topic_edit_form.html", context)
 
 

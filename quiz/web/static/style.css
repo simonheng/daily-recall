@@ -429,6 +429,7 @@ input::file-selector-button {
 }
 
 .topic-author,
+.topic-categories,
 .topic-count {
   color: var(--muted);
   font-size: 0.95rem;

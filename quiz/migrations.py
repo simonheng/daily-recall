@@ -23,9 +23,13 @@ from quiz.models import Base
 
 # The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
 # SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
-DATABASE_VERSION = 3
+DATABASE_VERSION = 4
 
-# Columns added to `cards` after the first version, with the statement that adds each one.
+# Columns added to `topics` after the first version, with the statement that adds each one.
+ADD_TOPIC_COLUMN_STATEMENTS = {
+    "categories": "ALTER TABLE topics ADD COLUMN categories JSON NOT NULL DEFAULT '[]'",
+}
+# The same for `cards`.
 ADD_CARD_COLUMN_STATEMENTS = {
     "content": "ALTER TABLE cards ADD COLUMN content JSON",
     "other_source_id": "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
@@ -161,6 +165,7 @@ def update_database(engine: Engine, database_file: Path | None) -> None:
 
 
 def run_update_steps(connection: Connection) -> None:
+    add_missing_columns(connection, "topics", ADD_TOPIC_COLUMN_STATEMENTS)
     add_missing_columns(connection, "cards", ADD_CARD_COLUMN_STATEMENTS)
     add_missing_columns(connection, "note_sources", ADD_NOTE_SOURCE_COLUMN_STATEMENTS)
     add_missing_columns(connection, "preferences", ADD_PREFERENCES_COLUMN_STATEMENTS)

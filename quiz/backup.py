@@ -30,6 +30,7 @@ SQLITE_FIRST_BYTES = b"SQLite format 3\x00"
 TABLES_OF_EVERY_VERSION = {"note_sources", "cards", "reviews", "study_days"}
 # What the pages take each JSON column to hold.
 JSON_SHAPES = {
+    Topic.__table__.c.categories: TypeAdapter(list[str]),
     DailyQuiz.__table__.c.card_ids: TypeAdapter(list[int]),
     Preferences.__table__.c.switched_off_kinds: TypeAdapter(list[str]),
     Card.__table__.c.choices: TypeAdapter(list[str]),

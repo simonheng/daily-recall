@@ -23,6 +23,7 @@ from quiz.question_types.kinds import Kind
 from tests.factories import make_card, make_source, make_topic
 from tests.old_databases import (
     BACK_TO_VERSION_1,
+    BACK_TO_VERSION_3,
     BEFORE_THE_WEB_SEARCH,
     BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
@@ -298,10 +299,26 @@ def test_an_older_version_of_the_app_can_still_add_notes(empty_engine):
         assert (source.ai_chosen, source.nothing_left) == (False, False)
 
 
+def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
+    init_db(empty_engine)
+
+    with empty_engine.begin() as connection:
+        # Without the columns it does not know.
+        connection.execute(
+            text(
+                "INSERT INTO topics (title, author, created_at) "
+                "VALUES ('Persians', '', '2026-12-06 08:00:00.000000')"
+            )
+        )
+
+    with make_session_factory(empty_engine)() as db:
+        assert db.get(Topic, 1).categories == []
+
+
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (3, "102fb5f8fbfa")
+VERSION_AND_TABLES = (4, "7aeeef9442d8")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -348,7 +365,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     start(old_database)
 
     number, definitions, rows = contents(old_database)
-    assert number == DATABASE_VERSION == 3
+    assert number == DATABASE_VERSION == 4
     assert "daily_quizzes" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()
@@ -382,8 +399,10 @@ def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
     number, _, rows = contents(database_file)
     old_rows = before[2]
     assert number == DATABASE_VERSION
-    # The new columns are at the end: not AI-chosen, no explanation, address or title, and the switch on.
+    # The new columns are at the end: not AI-chosen, no explanation, address or title, the switch on, and no
+    # categories.
     assert rows == old_rows | {
+        "topics": [(*topic, "[]") for topic in old_rows["topics"]],
         "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
         "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
         "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
@@ -405,6 +424,7 @@ def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_pa
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
     assert rows == old_rows | {
+        "topics": [(*topic, "[]") for topic in old_rows["topics"]],
         "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
         "cards": [(*card, "", "") for card in old_rows["cards"]],
         "token_counts": [],
@@ -422,8 +442,23 @@ def test_a_version_2_database_is_copied_and_gets_the_token_counts(tmp_path):
     start(database_file)
 
     number, _, rows = contents(database_file)
-    assert number == 3
+    assert number == DATABASE_VERSION
     assert rows == before[2] | {"token_counts": []}
+    [copy_file] = update_copies(database_file)
+    assert contents(copy_file) == before
+
+
+def test_a_version_3_database_is_copied_and_its_topics_get_no_categories(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    make_database_with_cards(database_file)
+    run_sql(database_file, *BACK_TO_VERSION_3)
+    before = contents(database_file)
+
+    start(database_file)
+
+    number, _, rows = contents(database_file)
+    assert number == DATABASE_VERSION
+    assert rows == before[2] | {"topics": [(*topic, "[]") for topic in before[2]["topics"]]}
     [copy_file] = update_copies(database_file)
     assert contents(copy_file) == before
 

@@ -33,6 +33,7 @@ from quiz.token_counts import add_tokens
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.old_databases import (
     BACK_TO_VERSION_1,
+    BACK_TO_VERSION_3,
     BEFORE_THE_WEB_SEARCH,
     BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
@@ -71,6 +72,9 @@ WRONG_CHANGES = {
     "a text for the choices": (["""UPDATE cards SET choices = '"abc"'"""], DAMAGED),
     "a number among the choices": (["UPDATE cards SET choices = '[1]'"], DAMAGED),
     "a list for the content": (["UPDATE cards SET content = '[1]'"], DAMAGED),
+    "a text for the categories": (["""UPDATE topics SET categories = '"history"'"""], DAMAGED),
+    "a number among the categories": (["UPDATE topics SET categories = '[1]'"], DAMAGED),
+    "null for the categories": (["UPDATE topics SET categories = 'null'"], DAMAGED),
 }
 
 
@@ -230,6 +234,7 @@ def read_named_rows(database_file: Path) -> dict[str, list[dict]]:
         }
 
 
+NEW_TOPIC_VALUES = {"categories": "[]"}
 NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0}
 NEW_WEB_VALUES = {"web_url": "", "web_title": ""}
 
@@ -244,6 +249,7 @@ def test_a_backup_of_version_1_can_be_restored_with_every_row(database_file, bac
     assert checked.summary == DataSummary(topics=1, cards=1, answers=1, last_answer_at=ANSWERED_AT)
     new_card_values = {"ai_chosen": 0, "explanation": ""} | NEW_WEB_VALUES
     assert read_named_rows(database_file) == old_rows | {
+        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
         "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
         "cards": [card | new_card_values for card in old_rows["cards"]],
         "preferences": [preferences | {"ai_chosen_on": 1} for preferences in old_rows["preferences"]],
@@ -258,10 +264,33 @@ def test_a_backup_from_before_the_web_search_can_be_restored_with_every_row(data
     restore_backup(check(backup_file), database_file)
 
     assert read_named_rows(database_file) == old_rows | {
+        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
         "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
         "cards": [card | NEW_WEB_VALUES for card in old_rows["cards"]],
         "token_counts": [],
     }
+
+
+def test_a_backup_of_version_3_gives_its_topics_no_categories(database_file, backup_file):
+    run_sql(backup_file, *BACK_TO_VERSION_3)
+    old_rows = read_named_rows(backup_file)
+
+    restore_backup(check(backup_file), database_file)
+
+    assert read_named_rows(database_file) == old_rows | {
+        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]]
+    }
+
+
+def test_a_backup_keeps_the_categories_of_a_topic(database_file, backup_file):
+    run_sql(backup_file, """UPDATE topics SET categories = '["history", "philosophy"]'""")
+
+    restore_backup(check(backup_file), database_file)
+
+    engine = make_engine(f"sqlite:///{database_file}")
+    with make_session_factory(engine)() as db:
+        assert db.scalars(select(Topic.categories)).all() == [["history", "philosophy"]]
+    engine.dispose()
 
 
 def test_a_restore_brings_the_token_counts_of_the_backup(database_file, backup_file):

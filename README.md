@@ -10,6 +10,7 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
   notes is thrown away. With Claude you can also ask for extra questions from the internet. Those are marked "AI-chosen"
   and link to their source.
 - **Nine types of questions**, from multiple choice and putting events in order to defending a view against an objection.
+- **Say what a topic is about.** You can mark it as History, Philosophy, both or neither. The topic's page shows it.
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with
   Claude or OpenAI if you prefer that. One model can also make the cards and another check your answers.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.

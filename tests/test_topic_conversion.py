@@ -141,6 +141,12 @@ def add_ai_chosen(rows: Rows) -> None:
         preferences["ai_chosen_on"] = 1
 
 
+def add_categories(rows: Rows) -> None:
+    """Topics saved before there were categories have none."""
+    for topic in rows["topics"]:
+        topic["categories"] = "[]"
+
+
 def add_token_counts(rows: Rows) -> None:
     """A database from before tokens were counted gets the table, with nothing in it."""
     rows["token_counts"] = []
@@ -171,6 +177,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
     add_feedback(expected)
     add_set_aside(expected)
     add_ai_chosen(expected)
+    add_categories(expected)
     add_token_counts(expected)
     assert read_rows(old_database) == expected
 
@@ -194,6 +201,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
     add_set_aside(expected)
     add_ai_chosen(expected)
     expected["daily_quizzes"] = []
+    add_categories(expected)
     add_token_counts(expected)
     assert read_rows(database_file) == expected
 
@@ -342,6 +350,7 @@ def test_a_failure_between_the_statements_changes_nothing(
     add_feedback(expected)
     add_set_aside(expected)
     add_ai_chosen(expected)
+    add_categories(expected)
     add_token_counts(expected)
     assert read_rows(old_database) == expected
 

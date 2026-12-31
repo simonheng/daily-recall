@@ -26,6 +26,8 @@ class Topic(Base):
     title: Mapped[str] = mapped_column(String(300))
     author: Mapped[str] = mapped_column(String(200), default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    # What the topic is about, as names of quiz/categories.py.
+    categories: Mapped[list[str]] = mapped_column(JSON, default=list, server_default="[]")
 
     sources: Mapped[list["NoteSource"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
     cards: Mapped[list["Card"]] = relationship(back_populates="topic", cascade="all, delete-orphan")
