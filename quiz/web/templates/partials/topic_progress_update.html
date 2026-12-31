@@ -11,5 +11,8 @@
 {% endif %}
 {% if lists_changed %}
   {# The lists of notes and cards are asked for apart, see CARDS_CHANGED. #}
+  {% if timeline %}
+    {% include "partials/timeline_update.html" %}
+  {% endif %}
   {% include "partials/ai_questions.html" %}
 {% endif %}

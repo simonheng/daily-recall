@@ -1,0 +1,8 @@
+{# What an update of the panel "Timeline" brings. Only the number and the rows of the folded list are replaced,
+   so it stays open or folded. #}
+{% from "macros.html" import timeline_title %}
+{% include "partials/timeline.html" %}
+{{ timeline_title(timeline.entries, is_oob=True) }}
+<ul class="timeline-list" id="timeline-list" hx-swap-oob="innerHTML">
+  {% include "partials/timeline_rows.html" %}
+</ul>

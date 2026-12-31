@@ -409,7 +409,8 @@ input::file-selector-button {
 
 .topic-list,
 .source-list,
-.copy-list {
+.copy-list,
+.timeline-list {
   list-style: none;
   margin: 0;
   padding: 0;
@@ -490,6 +491,7 @@ input::file-selector-button {
 
 /* These are always on the page, so an update has a place to go. */
 #left-out:not(:has(.card-row)),
+#timeline-found:not(:has(li)),
 .card-section:has([data-is-hidden]) {
   display: none;
 }
@@ -590,7 +592,9 @@ progress::-moz-progress-bar {
   background: var(--accent);
 }
 
-/* The part of the AI-chosen questions that changes is the last thing in its panel. */
+/* The part of the timeline above its list, and the part of the AI-chosen questions that changes, are the last
+   thing in what they are in. */
+#timeline > :last-child,
 #ai-questions > :last-child {
   margin-bottom: 0;
 }
@@ -624,6 +628,40 @@ progress::-moz-progress-bar {
 
 .panel .folded .folded-content {
   padding: 0;
+}
+
+/* --- Timeline ---------------------------------------------------------------------------------------- */
+
+/* The list is a part of its panel: the padding of its title is there to tap it, not to make room. */
+#timeline-found {
+  margin-bottom: -0.5rem;
+}
+
+#timeline-found summary {
+  padding: 0.5rem 0;
+}
+
+/* The years in a column of their own, so they can be read down. Such as "1114 - 1076 BCE" fits on one line. */
+.timeline-list li {
+  display: grid;
+  grid-template-columns: 8rem 1fr;
+  gap: 0.75rem;
+  padding: 0.5rem 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.timeline-list li:last-child {
+  border-bottom: none;
+}
+
+.timeline-when {
+  font-size: 0.95rem;
+}
+
+.timeline-group {
+  display: block;
+  color: var(--muted);
+  font-size: 0.9rem;
 }
 
 /* --- Quiz -------------------------------------------------------------------------------------------- */

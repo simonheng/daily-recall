@@ -27,6 +27,8 @@ from quiz.models import (
     Review,
     SourceStatus,
     StudyDay,
+    TimelineEntry,
+    TimelineStatus,
     Topic,
 )
 from quiz.token_counts import add_tokens
@@ -34,6 +36,7 @@ from tests.factories import make_ai_chosen_card, make_card, make_source, make_to
 from tests.old_databases import (
     BACK_TO_VERSION_1,
     BACK_TO_VERSION_3,
+    BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
     BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
@@ -235,7 +238,8 @@ def read_named_rows(database_file: Path) -> dict[str, list[dict]]:
 
 
 NEW_TOPIC_VALUES = {"categories": "[]"}
-NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0}
+NEW_TIMELINE_VALUES = {"timeline_status": "", "timeline_error": ""}
+NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0} | NEW_TIMELINE_VALUES
 NEW_WEB_VALUES = {"web_url": "", "web_title": ""}
 
 
@@ -254,6 +258,7 @@ def test_a_backup_of_version_1_can_be_restored_with_every_row(database_file, bac
         "cards": [card | new_card_values for card in old_rows["cards"]],
         "preferences": [preferences | {"ai_chosen_on": 1} for preferences in old_rows["preferences"]],
         "token_counts": [],
+        "timeline_entries": [],
     }
 
 
@@ -268,6 +273,7 @@ def test_a_backup_from_before_the_web_search_can_be_restored_with_every_row(data
         "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
         "cards": [card | NEW_WEB_VALUES for card in old_rows["cards"]],
         "token_counts": [],
+        "timeline_entries": [],
     }
 
 
@@ -278,8 +284,45 @@ def test_a_backup_of_version_3_gives_its_topics_no_categories(database_file, bac
     restore_backup(check(backup_file), database_file)
 
     assert read_named_rows(database_file) == old_rows | {
-        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]]
+        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
+        "note_sources": [source | NEW_TIMELINE_VALUES for source in old_rows["note_sources"]],
+        "timeline_entries": [],
     }
+
+
+def test_a_backup_of_version_4_leaves_all_notes_unread_for_the_timeline(database_file, backup_file):
+    run_sql(backup_file, *BACK_TO_VERSION_4)
+    old_rows = read_named_rows(backup_file)
+
+    restore_backup(check(backup_file), database_file)
+
+    assert read_named_rows(database_file) == old_rows | {
+        "note_sources": [source | NEW_TIMELINE_VALUES for source in old_rows["note_sources"]],
+        "timeline_entries": [],
+    }
+
+
+def test_a_backup_keeps_the_timeline(database_file, backup_file):
+    engine = make_engine(f"sqlite:///{backup_file}")
+    with make_session_factory(engine)() as db:
+        source = db.scalars(select(NoteSource)).one()
+        source.timeline_status = TimelineStatus.READ
+        source.timeline_entries = [
+            TimelineEntry(kind="event", name="The fall", when_text="612 BC", start_year=-612,
+                          end_year=-612, quote="It fell in 612 BC."),
+            TimelineEntry(kind="lived", name="Someone", quote="Someone was there."),
+        ]  # fmt: skip
+        db.commit()
+    engine.dispose()
+
+    restore_backup(check(backup_file), database_file)
+
+    engine = make_engine(f"sqlite:///{database_file}")
+    with make_session_factory(engine)() as db:
+        entries = db.scalars(select(TimelineEntry).order_by(TimelineEntry.id))
+        assert [(one.name, one.start_year) for one in entries] == [("The fall", -612), ("Someone", None)]
+        assert db.scalars(select(NoteSource.timeline_status)).all() == [TimelineStatus.READ]
+    engine.dispose()
 
 
 def test_a_backup_keeps_the_categories_of_a_topic(database_file, backup_file):

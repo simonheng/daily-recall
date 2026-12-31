@@ -1,14 +1,15 @@
-"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; the button for
-AI-chosen questions; and the search in the sections of cards of a topic.
+"""Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; the buttons for
+the timeline and for AI-chosen questions; and the search in the sections of cards of a topic.
 
 While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
 notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
 fail, before the page has loaded, so adding and regenerating send the id of the notes along: `?added=12`.
 
 While the internet is searched for AI-chosen questions, their panel asks for its own updates too
-(ai_questions_progress). Its address has how many such cards there were, to tell how many are new.
+(ai_questions_progress). Its address has how many such cards there were, to tell how many are new. And while
+notes are read for the timeline, its panel does the same (timeline_progress).
 
-Neither update brings the lists of cards: it says that the cards changed (CARDS_CHANGED), and the search field
+No update brings the lists of cards: it says that the cards changed (CARDS_CHANGED), and the search field
 of each section of cards asks for its list (card_list).
 """
 
@@ -33,6 +34,7 @@ from quiz.library import (
     left_out_counts_by_source,
     list_topics,
     mark_ai_questions_started,
+    mark_timeline_reading_started,
     notes_in_progress,
     reset_source_for_regeneration,
     update_topic,
@@ -52,9 +54,11 @@ from quiz.web.helpers import (
     quiz_button_context,
     start_ai_questions,
     start_card_generation,
+    start_timeline,
     templates,
     unchanged,
 )
+from quiz.web.timeline_panel import timeline_panel
 
 router = APIRouter()
 
@@ -204,8 +208,8 @@ def making_progress(
     """Polled by the topic page every 2 seconds while cards are being made.
 
     The address says what the page shows now: the notes `making_ids` in progress, the notes `finished_ids`
-    that are done, and the fingerprint `shown`. When notes are done or gone, the panel about AI-chosen
-    questions is sent too, and the page asks for its lists again.
+    that are done, and the fingerprint `shown`. When notes are done or gone, the panels about the timeline and
+    AI-chosen questions are sent too, and the page asks for its lists again.
     """
     with open_db(request) as db:
         topic = db.get(Topic, topic_id)
@@ -222,6 +226,7 @@ def making_progress(
         context = {
             "topic": topic,
             "lists_changed": lists_changed,
+            "timeline": timeline_panel(topic),
             "ai_panel": ai_questions_panel(app_settings(request), db, topic),
             "panel_is_oob": True,
             **panel_context(db, topic, in_progress, ids_done),
@@ -232,6 +237,47 @@ def making_progress(
         )
 
 
+@router.post("/topics/{topic_id}/timeline")
+def read_notes_for_timeline(request: Request, topic_id: int) -> Response:
+    """A tap on "Find people and events". Reading can cost money, so of two taps at once only the first one
+    starts it. The answer is the panel.
+    """
+    starts = False
+    # The lock is let go after the database has saved that the notes are being read.
+    with request.app.state.start_lock, open_db(request) as db:
+        topic = get_or_404(db, Topic, topic_id)
+        panel = timeline_panel(topic)
+        if panel is None:
+            return htmx_redirect(f"/topics/{topic_id}")
+        # Again, because the page the button is on can be old.
+        if panel.can_start:
+            mark_timeline_reading_started(db, topic)
+            starts = True
+            # Read before the reading runs, so the page waits for it, also when it is over at once.
+            panel = timeline_panel(topic)
+
+    if starts:
+        start_timeline(request, topic_id)
+    context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
+    return templates.TemplateResponse(request, "partials/timeline_update.html", context)
+
+
+@router.get("/topics/{topic_id}/timeline/progress")
+def timeline_progress(request: Request, topic_id: int) -> Response:
+    """Polled by the panel every 2 seconds while notes are read."""
+    with open_db(request) as db:
+        topic = db.get(Topic, topic_id)
+        if topic is None:
+            return htmx_redirect("/topics")
+        panel = timeline_panel(topic)
+        if panel is None:
+            return htmx_redirect(f"/topics/{topic_id}")
+        if panel.is_reading:
+            return unchanged()
+        context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
+        return templates.TemplateResponse(request, "partials/timeline_update.html", context)
+
+
 @router.post("/topics/{topic_id}/ai-questions")
 def ask_for_ai_questions(request: Request, topic_id: int) -> Response:
     """A tap on "Generate 5 questions". Every search costs money, so it starts only when the button works, and
@@ -240,7 +286,7 @@ def ask_for_ai_questions(request: Request, topic_id: int) -> Response:
     settings = app_settings(request)
     source_id = None
     # The lock is let go after the database has saved that a search runs.
-    with request.app.state.ai_questions_lock, open_db(request) as db:
+    with request.app.state.start_lock, open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
         panel = ai_questions_panel(settings, db, topic)
         # Again, because the page the button is on can be old.
@@ -433,6 +479,7 @@ def render_topic_page(
         "notes_error": notes_error,
         "pasted_text": pasted_text,
         "is_update": False,
+        "timeline": timeline_panel(topic),
         "ai_panel": ai_questions_panel(app_settings(request), db, topic),
         "panel_is_oob": False,
         "card_sections": [show_section(db, topic.id, section) for section in CARD_SECTIONS.values()],

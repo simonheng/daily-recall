@@ -14,6 +14,7 @@ from quiz.llm.card_requests import generate_cards, generate_comparison, generate
 from quiz.llm.fake import FakeProvider
 from quiz.llm.grading import grade_answer
 from quiz.llm.puzzle_checks import PUZZLE_CHECK_USER_PROMPT, check_puzzle
+from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT, TIMELINE_USER_PROMPT
 from quiz.question_types.compare_topics import (
     COMPARISON_PROMPT,
     COMPARISON_USER_PROMPT,
@@ -60,6 +61,8 @@ INSTRUCTIONS_AND_TEMPLATES = [
     GUESS_SYSTEM_PROMPT,
     OBJECTION_SYSTEM_PROMPT,
     DEBATE_VERDICT_SYSTEM_PROMPT,
+    TIMELINE_SYSTEM_PROMPT.split("Example notes:")[0],
+    TIMELINE_USER_PROMPT,
     *[check.system for check in PUZZLE_CHECKS.values()],
     PUZZLE_CHECK_USER_PROMPT,
     SECTION_USER_PROMPT,

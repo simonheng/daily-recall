@@ -16,6 +16,12 @@
 {%- endmacro %}
 
 
+{# The title of the list of the panel "Timeline", on the page and in an update. #}
+{% macro timeline_title(entries, is_oob=False) -%}
+  <span id="timeline-title" {%- if is_oob %} hx-swap-oob="true"{% endif %}>On the timeline ({{ entries|length }})</span>
+{%- endmacro %}
+
+
 {# After the topic or the type of a card with a fact that is not from the notes. Nothing for other cards. #}
 {% macro ai_chosen_mark(card) -%}
   {% if card.ai_chosen %} &middot; <span class="ai-chosen">* AI-chosen</span>{% endif %}

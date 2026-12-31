@@ -32,6 +32,7 @@ from quiz.models import (
     Rating,
     Review,
     StudyDay,
+    TimelineEntry,
     TokenCount,
     Topic,
     utc_now,
@@ -65,6 +66,7 @@ def fill_every_table(web_db) -> None:
     web_db.add(
         TokenCount(role=ModelRole.CARD_MAKER, tokens_read=100, tokens_written=20, since=date(2026, 12, 29))
     )
+    card.source.timeline_entries = [TimelineEntry(kind="event", name="The fall", quote="It fell.")]
     web_db.commit()
 
 
@@ -157,7 +159,7 @@ def test_settings_ends_with_the_backup_panels(client):
 
 NOT_A_BACKUP = "This file is not a backup of Daily Recall."
 NOT_WAITING = "This backup is no longer waiting here. Choose it again."
-CARDS_BEING_MADE = "Cards are being made right now. Wait until they are ready, then try again."
+BUSY = "Your notes are being read or cards are being made. Wait until that is done, then try again."
 CHOOSE_A_FILE = "Choose a backup file first."
 RESTORED = "Your backup is restored. What was here before is under Earlier copies."
 ALREADY_RESTORED = "This backup was already restored. To restore it again, choose it again."
@@ -496,7 +498,7 @@ def test_while_cards_are_being_made_nothing_is_restored(
 
         response = confirm(client, token)
 
-        assert_refused(response, CARDS_BEING_MADE)
+        assert_refused(response, BUSY)
         assert app_state(web_db, database_file) == before
     finally:
         if not notes_are_deleted:

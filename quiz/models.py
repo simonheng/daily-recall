@@ -48,6 +48,14 @@ class SourceStatus(StrEnum):
     FAILED = "failed"
 
 
+class TimelineStatus(StrEnum):
+    """The values of NoteSource.timeline_status: how far reading notes for the timeline is."""
+
+    UNREAD = ""
+    READING = "reading"
+    READ = "read"
+
+
 class NoteSource(Base):
     """One batch of notes for a topic: a paste or an uploaded file, with its extracted text."""
 
@@ -69,6 +77,10 @@ class NoteSource(Base):
     ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Only for that source: the last search found nothing that the topic did not have yet.
     nothing_left: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
+    # A value of TimelineStatus. Only for notes of a topic with a timeline does it ever change.
+    timeline_status: Mapped[str] = mapped_column(String(20), default=TimelineStatus.UNREAD, server_default="")
+    # Why the last reading for the timeline did not get to these notes. Empty when all went well.
+    timeline_error: Mapped[str] = mapped_column(Text, default="", server_default="")
 
     topic: Mapped[Topic] = relationship(back_populates="sources")
     cards: Mapped[list["Card"]] = relationship(
@@ -79,6 +91,49 @@ class NoteSource(Base):
     comparison_cards: Mapped[list["Card"]] = relationship(
         back_populates="other_source", foreign_keys="Card.other_source_id", cascade="all"
     )
+    # What the last reading of these notes for the timeline found, in the order it was read.
+    timeline_entries: Mapped[list["TimelineEntry"]] = relationship(
+        cascade="all, delete-orphan", order_by="TimelineEntry.id"
+    )
+
+
+class TimelineKind(StrEnum):
+    """The values of TimelineEntry.kind: what its years mean."""
+
+    RULED = "ruled"  # When a person ruled.
+    LIVED = "lived"  # When a person was born and died.
+    WORKED = "worked"  # When a person was active.
+    EVENT = "event"
+    PERIOD = "period"  # An empire, a dynasty or an age.
+
+
+class YearPrecision(StrEnum):
+    """The values of TimelineEntry.precision."""
+
+    YEAR = "year"
+    ABOUT = "about"
+    CENTURY = "century"
+
+
+class TimelineEntry(Base):
+    """A person, event or period that notes are about, with its years; see quiz/timeline.py."""
+
+    __tablename__ = "timeline_entries"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_id: Mapped[int] = mapped_column(ForeignKey("note_sources.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    # What a person has in common with others, such as "Kings of England". Empty for events and periods.
+    group_name: Mapped[str] = mapped_column(String(200), default="")
+    name: Mapped[str] = mapped_column(String(300))
+    # The time in the words of the notes. Empty when they give no year.
+    when_text: Mapped[str] = mapped_column(Text, default="")
+    # Years before Christ are negative. Both are None without a year, and the end also while it is unknown.
+    start_year: Mapped[int | None] = mapped_column(Integer, default=None)
+    end_year: Mapped[int | None] = mapped_column(Integer, default=None)
+    precision: Mapped[str] = mapped_column(String(20), default=YearPrecision.YEAR)
+    # The passage of the notes that says it.
+    quote: Mapped[str] = mapped_column(Text)
 
 
 class Card(Base):

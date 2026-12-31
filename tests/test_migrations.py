@@ -24,6 +24,7 @@ from tests.factories import make_card, make_source, make_topic
 from tests.old_databases import (
     BACK_TO_VERSION_1,
     BACK_TO_VERSION_3,
+    BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
     BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
@@ -210,6 +211,7 @@ def test_new_database_starts_empty_and_can_be_started_again(empty_engine):
         "preferences",
         "daily_quizzes",
         "token_counts",
+        "timeline_entries",
     }
     assert not any(all_rows(empty_engine).values())
 
@@ -297,6 +299,7 @@ def test_an_older_version_of_the_app_can_still_add_notes(empty_engine):
     with make_session_factory(empty_engine)() as db:
         source = db.get(NoteSource, 1)
         assert (source.ai_chosen, source.nothing_left) == (False, False)
+        assert (source.timeline_status, source.timeline_error) == ("", "")
 
 
 def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
@@ -318,7 +321,7 @@ def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (4, "7aeeef9442d8")
+VERSION_AND_TABLES = (5, "d81c4776deb6")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -365,7 +368,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     start(old_database)
 
     number, definitions, rows = contents(old_database)
-    assert number == DATABASE_VERSION == 4
+    assert number == DATABASE_VERSION == 5
     assert "daily_quizzes" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()
@@ -403,10 +406,11 @@ def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
     # categories.
     assert rows == old_rows | {
         "topics": [(*topic, "[]") for topic in old_rows["topics"]],
-        "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
+        "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
         "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
         "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
         "token_counts": [],
+        "timeline_entries": [],
     }
     assert len(rows["cards"]) == 2
     [copy_file] = update_copies(database_file)
@@ -425,9 +429,10 @@ def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_pa
     assert number == DATABASE_VERSION
     assert rows == old_rows | {
         "topics": [(*topic, "[]") for topic in old_rows["topics"]],
-        "note_sources": [(*source, 0, 0) for source in old_rows["note_sources"]],
+        "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
         "cards": [(*card, "", "") for card in old_rows["cards"]],
         "token_counts": [],
+        "timeline_entries": [],
     }
     # The number did not change, so there is no copy.
     assert update_copies(database_file) == []
@@ -458,7 +463,29 @@ def test_a_version_3_database_is_copied_and_its_topics_get_no_categories(tmp_pat
 
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
-    assert rows == before[2] | {"topics": [(*topic, "[]") for topic in before[2]["topics"]]}
+    assert rows == before[2] | {
+        "topics": [(*topic, "[]") for topic in before[2]["topics"]],
+        "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
+        "timeline_entries": [],
+    }
+    [copy_file] = update_copies(database_file)
+    assert contents(copy_file) == before
+
+
+def test_a_version_4_database_is_copied_and_its_notes_are_unread(tmp_path):
+    database_file = tmp_path / "daily_recall.db"
+    make_database_with_cards(database_file)
+    run_sql(database_file, *BACK_TO_VERSION_4)
+    before = contents(database_file)
+
+    start(database_file)
+
+    number, _, rows = contents(database_file)
+    assert number == DATABASE_VERSION
+    assert rows == before[2] | {
+        "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
+        "timeline_entries": [],
+    }
     [copy_file] = update_copies(database_file)
     assert contents(copy_file) == before
 

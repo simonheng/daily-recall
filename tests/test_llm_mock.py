@@ -12,6 +12,7 @@ from quiz.llm.grading import grade_answer
 from quiz.llm.importance import find_minor_cards
 from quiz.llm.mock import MockProvider
 from quiz.llm.mock_cards import make_mock_cards
+from quiz.llm.timeline import read_timeline
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.defend_view import judge_debate, raise_objection
 from quiz.question_types.kinds import Kind
@@ -188,6 +189,29 @@ def test_debate_from_objection_to_verdict():
 
 def test_objection_without_usable_notes():
     assert "Mock objection" in raise_objection(MockProvider(), "A view", "Short.", "My case")
+
+
+def test_headings_with_two_years_become_rulers_of_one_group():
+    notes = """# Kings
+
+## Henry VII (1485 - 1509)
+
+He ended a long war (of sorts).
+
+- Henry VIII (1509–1547)
+
+### Hammurabi (1810 - 1750 BC)
+
+The court moved (twice) in 1600 - 1601."""
+
+    entries = read_timeline(MockProvider(), "Kings", notes, [])
+
+    assert [(entry.name, entry.start_year, entry.end_year) for entry in entries] == [
+        ("Henry VII", 1485, 1509),
+        ("Henry VIII", 1509, 1547),
+        ("Hammurabi", -1810, -1750),
+    ]
+    assert {(entry.kind, entry.group_name) for entry in entries} == {("ruled", "Rulers")}
 
 
 def test_unknown_request_is_an_llm_error():

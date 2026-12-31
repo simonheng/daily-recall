@@ -1,0 +1,10 @@
+{# The rows of the list of the panel "Timeline". #}
+{% for entry in timeline.entries %}
+  <li>
+    <span class="timeline-when">{{ entry.when_text or "no year" }}</span>
+    <span>
+      {{ entry.name }}
+      {% if entry.group_name %}<span class="timeline-group">{{ entry.group_name }}</span>{% endif %}
+    </span>
+  </li>
+{% endfor %}

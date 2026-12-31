@@ -1,6 +1,9 @@
 """The categories of a topic: which names the app knows, and what it calls them."""
 
-from quiz.categories import category_labels, known_categories
+import pytest
+
+from quiz.categories import category_labels, has_timeline, known_categories
+from quiz.models import Topic
 
 
 def test_unknown_names_are_dropped():
@@ -14,3 +17,11 @@ def test_the_known_ones_come_once_each_and_in_the_order_of_the_app():
 def test_the_labels_are_those_of_the_known_names():
     assert category_labels(["philosophy", "astrology"]) == ["Philosophy"]
     assert category_labels([]) == []
+
+
+@pytest.mark.parametrize(
+    "categories, expected",
+    [(["history"], True), (["philosophy"], True), (["astrology"], False), ([], False)],
+)
+def test_which_topics_have_a_timeline(categories, expected):
+    assert has_timeline(Topic(categories=categories)) is expected

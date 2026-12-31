@@ -11,7 +11,15 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session
 
 from quiz.categories import known_categories
-from quiz.models import ACTIVE_CARDS, Card, NoteSource, SourceStatus, Topic
+from quiz.models import (
+    ACTIVE_CARDS,
+    Card,
+    NoteSource,
+    SourceStatus,
+    TimelineEntry,
+    TimelineStatus,
+    Topic,
+)
 
 PASTED_NOTES_NAME = "Pasted notes"
 # The name of the special source of a topic, which holds its AI-chosen cards. No page shows it.
@@ -145,6 +153,22 @@ def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSour
     db.add(source)
     db.flush()
     return source
+
+
+def timeline_entries_of_topic(topic: Topic) -> list[TimelineEntry]:
+    """What all its notes hold for the timeline, in the order it was read, not merged yet."""
+    return [entry for notes in topic.notes for entry in notes.timeline_entries]
+
+
+def mark_timeline_reading_started(db: Session, topic: Topic) -> None:
+    """Note that the topic's unread notes are being read for its timeline. The reading itself is started
+    separately (see quiz.generation.timeline_job).
+    """
+    for notes in topic.notes:
+        if notes.timeline_status != TimelineStatus.READ:
+            notes.timeline_status = TimelineStatus.READING
+            notes.timeline_error = ""
+    db.flush()
 
 
 def ai_chosen_source(topic: Topic) -> NoteSource | None:

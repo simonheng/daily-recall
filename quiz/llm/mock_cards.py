@@ -36,6 +36,12 @@ SENTENCE_END = re.compile(r"(?<=[.!?])\s+")
 # Letters only, in any language; digits, underscores and punctuation separate words.
 WORD = re.compile(r"[^\W\d_]+")
 LIST_MARKERS = "-*• "
+# A heading or line such as "Henry VIII (1509 - 1547)", also in a list, and with "BC" after the years.
+RULER_LINE = re.compile(
+    r"^[#*•-]*[ \t]*(?P<name>[^#()\n]+?)[ \t]*"
+    r"\((?P<when>(?P<start>\d+)[ \t]*[-–][ \t]*(?P<end>\d+)(?P<bc>[ \t]*BCE?)?)\)[ \t]*$",
+    re.MULTILINE,
+)
 
 
 # --- Multiple choice and free text ----------------------------------------------------------------
@@ -76,6 +82,27 @@ def _free_text(sentence: str) -> dict:
         "choices": [],
         "source_quote": sentence,
     }
+
+
+# --- The timeline ---------------------------------------------------------------------------------
+
+
+def make_mock_timeline(notes: str) -> list[dict]:
+    """A ruler of one group for every line with a name and two years."""
+    return [
+        {
+            "kind": "ruled",
+            "group": "Rulers",
+            "name": line["name"],
+            "when": line["when"],
+            "start": line["start"],
+            "end": line["end"],
+            "precision": "year",
+            "era": "BC" if line["bc"] else "AD",
+            "quote": line[0].lstrip(f"#{LIST_MARKERS}"),
+        }
+        for line in RULER_LINE.finditer(notes)
+    ]
 
 
 # --- Special kinds --------------------------------------------------------------------------------

@@ -16,12 +16,12 @@ from collections.abc import Callable
 from quiz.cards.checks import AiChosenCard
 from quiz.db import session_scope
 from quiz.generation.job import (
-    THREAD_NAME_PREFIX,
     NotesDeletedError,
     SessionFactory,
     find_source_key,
     get_source,
     mark_failed,
+    start_thread,
 )
 from quiz.library import SourceKey, known_questions
 from quiz.llm.ai_chosen import Suggestions, suggest_cards
@@ -40,14 +40,7 @@ def start_ai_questions(
     session_factory: SessionFactory, make_searcher: Callable[[], WebSearcher], source_id: int
 ) -> threading.Thread:
     """Run one search in a background thread and return that thread."""
-    thread = threading.Thread(
-        target=run_ai_questions,
-        args=(session_factory, make_searcher, source_id),
-        name=f"{THREAD_NAME_PREFIX}{source_id}",
-        daemon=True,
-    )
-    thread.start()
-    return thread
+    return start_thread(run_ai_questions, (session_factory, make_searcher, source_id), key=source_id)
 
 
 def run_ai_questions(

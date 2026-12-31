@@ -19,8 +19,10 @@ from quiz.llm.mock_cards import (
     make_mock_comparison,
     make_mock_special_cards,
     make_mock_suggestions,
+    make_mock_timeline,
     substantial_sentences,
 )
+from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import DEBATE_VERDICT_SYSTEM_PROMPT, OBJECTION_SYSTEM_PROMPT
 from quiz.question_types.free_text import ANSWER_CHECK_SYSTEM_PROMPT
@@ -58,6 +60,8 @@ class MockProvider:
         if system == COMPARISON_PROMPT.system:
             section, other_section = _text_in_tag(user, "section"), _text_in_tag(user, "other_section")
             return {"cards": make_mock_comparison(section, other_section)}
+        if system == TIMELINE_SYSTEM_PROMPT:
+            return {"things": make_mock_timeline(_text_in_tag(user, "notes"))}
 
         if system == GRADING_SYSTEM_PROMPT:
             expected_answer = _text_in_tag(user, "expected_answer")

@@ -3,9 +3,10 @@ HTMX requests.
 """
 
 import hashlib
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import UTC, date, datetime
+from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -18,9 +19,9 @@ from quiz.categories import CATEGORIES, category_labels
 from quiz.config import Settings
 from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
-from quiz.generation import ai_chosen_job, job
+from quiz.generation import ai_chosen_job, job, timeline_job
 from quiz.library import UNFINISHED_STATUSES
-from quiz.llm.base import LLMProvider, WebSearcher, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMProvider, get_answer_checker, get_card_maker
 from quiz.models import ModelRole, SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
@@ -137,17 +138,14 @@ def answer_checker_for(app: FastAPI) -> LLMProvider:
 def start_card_generation(request: Request, source_id: int) -> None:
     """Generate cards for a note source. Call it after the source has been committed."""
     app = request.app
-
-    def make_card_maker() -> LLMProvider:
-        return card_maker_for(app)
-
-    def make_answer_checker() -> LLMProvider:
-        return answer_checker_for(app)
-
-    if app.state.run_jobs_in_background:
-        job.start_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
-    else:
-        job.run_generation(app.state.session_factory, make_card_maker, make_answer_checker, source_id)
+    _run_job(
+        app,
+        job.start_generation,
+        job.run_generation,
+        partial(card_maker_for, app),
+        partial(answer_checker_for, app),
+        source_id,
+    )
 
 
 def start_ai_questions(request: Request, source_id: int) -> None:
@@ -155,15 +153,25 @@ def start_ai_questions(request: Request, source_id: int) -> None:
     been committed. It costs money, so call it once for one tap.
     """
     app = request.app
+    # The card maker can search: the button only works when Settings.can_search_the_web() says so.
+    make_searcher = partial(card_maker_for, app)
+    start, run = ai_chosen_job.start_ai_questions, ai_chosen_job.run_ai_questions
+    _run_job(app, start, run, make_searcher, source_id)
 
-    def make_searcher() -> WebSearcher:
-        # Only reached when Settings.can_search_the_web() says that the card maker is one.
-        return card_maker_for(app)
 
-    if app.state.run_jobs_in_background:
-        ai_chosen_job.start_ai_questions(app.state.session_factory, make_searcher, source_id)
-    else:
-        ai_chosen_job.run_ai_questions(app.state.session_factory, make_searcher, source_id)
+def start_timeline(request: Request, topic_id: int) -> None:
+    """Read the topic's unread notes for its timeline. Call it after they have been marked as being read and
+    that has been committed.
+    """
+    app = request.app
+    start, run = timeline_job.start_timeline, timeline_job.run_timeline
+    _run_job(app, start, run, partial(card_maker_for, app), topic_id)
+
+
+def _run_job(app: FastAPI, start: Callable, run: Callable, *args: object) -> None:
+    """Start a job in a thread of its own, or for tests run it right away."""
+    job_function = start if app.state.run_jobs_in_background else run
+    job_function(app.state.session_factory, *args)
 
 
 def utc_now() -> datetime:

@@ -164,3 +164,26 @@ def ai_chosen_card(**changes: object) -> dict:
         "page_url": PAGE,
     }
     return card | changes
+
+
+# --- The timeline ----------------------------------------------------------------------------------------
+
+
+def ruler(name: str, start: str, end: str, group: str = "Kings of England") -> dict:
+    """A thing of the timeline, for notes that say "<name> ruled from <start> to <end>."."""
+    return {
+        "kind": "ruled",
+        "group": group,
+        "name": name,
+        "when": f"from {start} to {end}",
+        "start": start,
+        "end": end,
+        "precision": "year",
+        "era": "AD",
+        "quote": f"{name} ruled from {start} to {end}",
+    }
+
+
+def things(*raw_things: dict) -> dict:
+    """The model's answer to a request for the timeline."""
+    return {"things": list(raw_things)}

@@ -41,7 +41,7 @@ NOT_A_BACKUP_MESSAGE = "This file is not a backup of Daily Recall."
 TOO_BIG_MESSAGE = "This file is too big to be a backup of Daily Recall."
 TOO_NEW_MESSAGE = "This backup is from a newer version of Daily Recall. Update the app first."
 DAMAGED_MESSAGE = "This backup is damaged and can't be used."
-CARDS_BEING_MADE_MESSAGE = "Cards are being made right now. Wait until they are ready, then try again."
+BUSY_MESSAGE = "Your notes are being read or cards are being made. Wait until that is done, then try again."
 
 
 class BackupError(Exception):
@@ -226,7 +226,7 @@ def copy_and_replace(database_file: Path, backup_database_file: Path) -> Path:
         # Not the status in the database: the job of notes that were just deleted is still running, and would
         # add cards to them when the backup brings them back.
         if cards_are_being_made():
-            raise BackupError(CARDS_BEING_MADE_MESSAGE)
+            raise BackupError(BUSY_MESSAGE)
 
         copy_file = make_copy(database_file, CopyReason.RESTORE, datetime.now())
         try:

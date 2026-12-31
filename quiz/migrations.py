@@ -23,7 +23,7 @@ from quiz.models import Base
 
 # The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
 # SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
-DATABASE_VERSION = 4
+DATABASE_VERSION = 5
 
 # Columns added to `topics` after the first version, with the statement that adds each one.
 ADD_TOPIC_COLUMN_STATEMENTS = {
@@ -44,6 +44,8 @@ ADD_CARD_COLUMN_STATEMENTS = {
 ADD_NOTE_SOURCE_COLUMN_STATEMENTS = {
     "ai_chosen": "ALTER TABLE note_sources ADD COLUMN ai_chosen BOOLEAN NOT NULL DEFAULT 0",
     "nothing_left": "ALTER TABLE note_sources ADD COLUMN nothing_left BOOLEAN NOT NULL DEFAULT 0",
+    "timeline_status": "ALTER TABLE note_sources ADD COLUMN timeline_status VARCHAR(20) NOT NULL DEFAULT ''",
+    "timeline_error": "ALTER TABLE note_sources ADD COLUMN timeline_error TEXT NOT NULL DEFAULT ''",
 }
 # The same for `preferences`. The default is what settings saved before the column existed get.
 ADD_PREFERENCES_COLUMN_STATEMENTS = {

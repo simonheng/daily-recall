@@ -152,6 +152,14 @@ def add_token_counts(rows: Rows) -> None:
     rows["token_counts"] = []
 
 
+def add_timeline(rows: Rows) -> None:
+    """Notes from before there was a timeline are unread for it, and its table is empty."""
+    for source in rows["note_sources"]:
+        source["timeline_status"] = ""
+        source["timeline_error"] = ""
+    rows["timeline_entries"] = []
+
+
 def start(database_file: Path) -> Engine:
     """What the app and import_cards.py do with the database when they start."""
     engine = make_engine(f"sqlite:///{database_file}")
@@ -179,6 +187,7 @@ def test_every_row_is_kept_apart_from_the_new_names(old_database):
     add_ai_chosen(expected)
     add_categories(expected)
     add_token_counts(expected)
+    add_timeline(expected)
     assert read_rows(old_database) == expected
 
 
@@ -203,6 +212,7 @@ def test_an_older_version_is_converted_and_updated(database_file, additions):
     expected["daily_quizzes"] = []
     add_categories(expected)
     add_token_counts(expected)
+    add_timeline(expected)
     assert read_rows(database_file) == expected
 
 
@@ -352,6 +362,7 @@ def test_a_failure_between_the_statements_changes_nothing(
     add_ai_chosen(expected)
     add_categories(expected)
     add_token_counts(expected)
+    add_timeline(expected)
     assert read_rows(old_database) == expected
 
 

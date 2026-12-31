@@ -175,6 +175,7 @@ def test_both_topic_forms_ask_what_the_topic_is_about(client, web_db, url):
     assert "What is it about? (optional)" in page
     assert re.findall(r'name="categories" value="(\w+)"', page) == ["history", "philosophy"]
     assert ticked_categories(page) == []
+    assert "You also get a timeline of the people and events in your notes." in visible_text(page)
 
 
 @pytest.mark.parametrize("chosen, saved, shown", CATEGORY_CHOICES.values(), ids=CATEGORY_CHOICES.keys())

@@ -45,7 +45,7 @@ from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.importance import find_minor_cards
-from quiz.models import Card, NoteSource, SourceStatus, utc_now
+from quiz.models import Card, NoteSource, SourceStatus, TimelineStatus, utc_now
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
@@ -62,6 +62,8 @@ INTERRUPTED_MESSAGE = "Making cards was interrupted. Press Regenerate cards."
 # For a search for AI-chosen questions (quiz/generation/ai_chosen_job.py). The page says before it that no
 # questions were added.
 AI_QUESTIONS_INTERRUPTED_MESSAGE = "The app was stopped before they were ready."
+# For reading notes for a timeline (quiz/generation/timeline_job.py).
+TIMELINE_INTERRUPTED_MESSAGE = "The app was stopped while reading them."
 NO_CARDS_MESSAGE = "No cards could be made from these notes."
 
 # How the threads that make cards are told apart from others.
@@ -77,18 +79,23 @@ def start_generation(
     source_id: int,
 ) -> threading.Thread:
     """Run card generation for one note source in a background thread and return that thread."""
-    thread = threading.Thread(
-        target=run_generation,
-        args=(session_factory, make_card_maker, make_answer_checker, source_id),
-        name=f"{THREAD_NAME_PREFIX}{source_id}",
-        daemon=True,
-    )
+    args = (session_factory, make_card_maker, make_answer_checker, source_id)
+    return start_thread(run_generation, args, key=source_id)
+
+
+def start_thread(run: Callable[..., None], args: tuple, key: object) -> threading.Thread:
+    """Run `run(*args)` in a background thread and return that thread. `key` tells these threads apart. Their
+    names tell that they work on notes, see cards_are_being_made().
+    """
+    thread = threading.Thread(target=run, args=args, name=f"{THREAD_NAME_PREFIX}{key}", daemon=True)
     thread.start()
     return thread
 
 
 def cards_are_being_made() -> bool:
-    """Whether a thread is making cards now, also for notes that were deleted meanwhile."""
+    """Whether a thread is making cards now, also for notes that were deleted meanwhile, or searching for
+    AI-chosen questions, or reading notes for a timeline.
+    """
     return any(thread.name.startswith(THREAD_NAME_PREFIX) for thread in threading.enumerate())
 
 
@@ -415,10 +422,15 @@ def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message:
 
 def mark_interrupted_sources_failed(session_factory: SessionFactory) -> None:
     """Called at startup and for a backup: notes still 'generating' in it have no thread any more, and
-    neither has a search for AI-chosen questions.
+    neither has a search for AI-chosen questions or notes still being read for a timeline.
     """
     with session_scope(session_factory) as db:
         query = select(NoteSource).where(NoteSource.status.in_(UNFINISHED_STATUSES))
         for source in db.scalars(query):
             source.status = SourceStatus.FAILED
             source.error = AI_QUESTIONS_INTERRUPTED_MESSAGE if source.ai_chosen else INTERRUPTED_MESSAGE
+
+        being_read = select(NoteSource).where(NoteSource.timeline_status == TimelineStatus.READING)
+        for source in db.scalars(being_read):
+            source.timeline_status = TimelineStatus.UNREAD
+            source.timeline_error = TIMELINE_INTERRUPTED_MESSAGE
