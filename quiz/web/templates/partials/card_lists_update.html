@@ -1,21 +1,25 @@
-{# What the search field of the card list gets, also after the cards changed: the list or the results. The other
-   parts go to their own places. Only the insides of "Left out" and of the number are replaced, so the panel stays
-   open or folded and a screen reader reads the number. #}
+{# What the search field of a section of cards gets, also after the cards changed: its list or the results. The
+   other parts go to their own places. Only the insides of the number and of "Left out" are replaced, so the
+   panels stay open or folded and a screen reader reads the number. Only the main section brings the notes and
+   "Left out": after a change every section asks, and no two answers may write to the same place. #}
+{% from "macros.html" import card_section_title %}
 {% include "partials/card_list.html" %}
-{% include "partials/notes_list.html" %}
-<span id="cards-title" hx-swap-oob="true">Cards ({{ active_count }})</span>
-<span id="left-out-title" hx-swap-oob="true">Left out ({{ left_out_cards | length }})</span>
-<div class="card-list" id="left-out-list" hx-swap-oob="innerHTML">
-  {% for card in left_out_cards %}
-    {% include "partials/card_row.html" %}
-  {% endfor %}
-</div>
-<p id="found-count" hx-swap-oob="innerHTML">
-  {%- if found_count == 0 %}
+{{ card_section_title(shown, is_oob=True) }}
+{% if shown.section.is_main %}
+  {% include "partials/notes_list.html" %}
+  <span id="left-out-title" hx-swap-oob="true">Left out ({{ left_out_cards | length }})</span>
+  <div class="card-list" id="left-out-list" hx-swap-oob="innerHTML">
+    {% for card in left_out_cards %}
+      {% include "partials/card_row.html" %}
+    {% endfor %}
+  </div>
+{% endif %}
+<p id="found-count-{{ shown.section.name }}" hx-swap-oob="innerHTML">
+  {%- if shown.found_count == 0 %}
     No cards found
-  {% elif found_count == 1 %}
+  {% elif shown.found_count == 1 %}
     1 card found
-  {% elif found_count is not none %}
-    {{ found_count }} cards found
+  {% elif shown.found_count is not none %}
+    {{ shown.found_count }} cards found
   {% endif -%}
 </p>

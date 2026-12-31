@@ -82,7 +82,7 @@ Rules for all types:
 - When the LLM can't be reached, a typed question shows the answer and the user rates themselves, with a short notice. In
   "defend a view" this can happen in either round, and what was typed is never lost.
 - **Edit** and **Remove** work for every type. For types with several items, the edit form has one field per text.
-  Both are in the list of cards on the topic page. A removed card is found there with the search, and can be put back,
+  Both are in the lists of cards on the topic page. A removed card is found there with the search, and can be put back,
   with its answers and schedule.
 - During the quiz the edit form opens below the question or answer. Opening it and **Cancel** keep what was typed there.
   Saving below a question starts it again with the new texts, so what was typed is gone. Saving below an answer leaves
@@ -294,7 +294,7 @@ What such a card is:
   `http` or `https` address that is exactly one of the pages the search of this same answer found. The title comes from
   the search, not from the model.
 - It is marked "* AI-chosen" after the topic above the question and the answer and in the history, and after the type in
-  the topic's list of cards.
+  the lists of cards on the topic page. There the AI-chosen cards have a section of their own, the newest first.
 - Where another answer shows the quote, it shows the explanation, "Source:" with the title of the page as a link and the
   host name (without a title the host name is the link), and "* AI-chosen. This is not from your notes: the model found it
   on the internet. It can be wrong." The question itself has no link. In the history the folded part is then called
@@ -355,7 +355,7 @@ switched off types). Then missing tables and columns are added, such as `Review.
 
    The answer text it saves must be readable on its own: the history shows it as it is. When the question and that
    answer don't say what was asked, such as the clues of "Who am I?", show it in `templates/asked/<name>.html`.
-   The list of cards on the topic page shows that file too, between the question and the answer. Its search looks for
+   The lists of cards on the topic page show that file too, between the question and the answer. Their search looks for
    words in the question, the answer, `editable_texts()` and `fixed_texts()`.
 8. Update the tests with a fixed list of types: `tests/test_kinds.py`, `tests/test_question_types.py` and, for a type that
    the demo can make from one sentence, `tests/test_llm_mock.py`.
@@ -839,10 +839,11 @@ true while it runs. `mark_interrupted_sources_failed` gives a search a message o
   `GET /topics/{id}/ai-questions/progress?cards_before=` every 2 seconds while the search runs: 204 until it is over,
   then the panel. `ai_questions_panel(settings, db, topic, cards_before=None)` in
   `quiz/web/ai_questions.py` works out what the panel shows.
-- `GET /topics/{id}/cards?search=` is what the search field of the list of cards asks for: the active cards, or what
-  the search found, and for their own places the list of notes, the numbers and the left-out cards.
+- `GET /topics/{id}/cards/{section}?search=` is what the search field of a section of cards asks for, with `notes` or
+  `ai-chosen` as the section: its active cards, or what the search found in it, and for their own places its numbers.
+  For `notes` also the list of notes and the left-out cards. The sections are in `quiz/web/card_sections.py`.
 - `POST /cards/{id}/put-back` puts a left-out or removed card back, and `POST /cards/{id}/remove` removes a card. Both
-  answer with nothing but the header `HX-Trigger`, after which the field asks for the lists. So do the two progress
+  answer with nothing but the header `HX-Trigger`, after which every section's field asks for its list. So do the two progress
   requests of the topic page, once notes are done or the search is over (`CARDS_CHANGED` in `quiz/web/helpers.py`).
 - The edit form (`/cards/{id}/edit`) takes the place of the card's row or, in the quiz, of the card tools. Its `origin`
   field ("topic", "question" or "answer") decides what Save and Cancel put back (see `routes/cards.py`). Cancel asks for

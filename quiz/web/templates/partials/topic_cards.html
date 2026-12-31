@@ -1,18 +1,21 @@
-{# All cards of the topic, folded away, with the field that searches them. The list is outside the form, or its
-   buttons would take over the form's HTMX attributes. Whatever changes the cards sends "cards-changed", so the
-   form asks for the lists with what is in its field. #}
-<details class="panel folded" id="cards">
-  <summary><span id="cards-title">Cards ({{ active_count }})</span></summary>
+{# One section of the cards of a topic, folded away, with the field that searches them. The list is outside the
+   form, or its buttons would take over the form's HTMX attributes. Whatever changes the cards sends
+   "cards-changed", so the form asks for its list with what is in its field. #}
+{% from "macros.html" import card_section_title %}
+{% set name = shown.section.name %}
+<details class="panel folded card-section" id="cards-{{ name }}">
+  <summary>{{ card_section_title(shown) }}</summary>
   <div class="folded-content">
-    <form id="card-search" class="stacked-form" role="search" hx-get="/topics/{{ topic.id }}/cards"
-          hx-trigger="submit, input delay:300ms, cards-changed" hx-sync="this:replace" hx-target="#card-list"
-          hx-swap="innerHTML">
-      <label class="label" for="search">Search cards</label>
-      <input id="search" type="search" name="search" autocomplete="off">
+    <form id="card-search-{{ name }}" class="stacked-form" role="search" aria-labelledby="cards-{{ name }}-title"
+          hx-get="/topics/{{ topic.id }}/cards/{{ name }}"
+          hx-trigger="submit, input delay:300ms, cards-changed from:body" hx-sync="this:replace"
+          hx-target="#card-list-{{ name }}" hx-swap="innerHTML">
+      <label class="label" for="search-{{ name }}">Search cards</label>
+      <input id="search-{{ name }}" type="search" name="search" autocomplete="off">
       {# Only its text is replaced, so a screen reader reads just that. #}
-      <p class="hint" id="found-count" role="status"></p>
+      <p class="hint found-count" id="found-count-{{ name }}" role="status"></p>
     </form>
-    <div class="card-list" id="card-list">
+    <div class="card-list" id="card-list-{{ name }}">
       {% include "partials/card_list.html" %}
     </div>
   </div>

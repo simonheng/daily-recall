@@ -399,7 +399,7 @@ input::file-selector-button {
 
 /* The panel's padding is the space around its content, so a margin at its edge would add to it. */
 .panel > :last-child,
-#card-list > p:last-child {
+.card-section .card-list > p:last-child {
   margin-bottom: 0;
 }
 
@@ -477,18 +477,19 @@ input::file-selector-button {
 /* --- Searching cards --------------------------------------------------------------------------------- */
 
 /* The number of cards found. It is empty without a search, so it takes no more room than it needs. */
-#found-count {
+.found-count {
   margin: 0;
 }
 
 /* Results can be much shorter than the list. Without room below them the browser would scroll, and the field
    would move while someone types. :empty needs a number without even white space when there is no search. */
-.page:has(#found-count:not(:empty)) {
+.page:has(.found-count:not(:empty)) {
   padding-bottom: 100vh;
 }
 
-/* It is always on the page, so an update has a place to go. */
-#left-out:not(:has(.card-row)) {
+/* These are always on the page, so an update has a place to go. */
+#left-out:not(:has(.card-row)),
+.card-section:has([data-is-hidden]) {
   display: none;
 }
 

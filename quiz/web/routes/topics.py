@@ -1,5 +1,5 @@
 """Topics and their notes: add, edit and delete topics; add, delete and regenerate notes; the button for
-AI-chosen questions; and the search in the card list of a topic.
+AI-chosen questions; and the search in the sections of cards of a topic.
 
 While cards are being made, a panel on the topic page asks for its own updates (making_progress). The add
 notes form is never part of an update, so what the user is typing there stays. Cards can also be made, or
@@ -9,7 +9,7 @@ While the internet is searched for AI-chosen questions, their panel asks for its
 (ai_questions_progress). Its address has how many such cards there were, to tell how many are new.
 
 Neither update brings the lists of cards: it says that the cards changed (CARDS_CHANGED), and the search field
-of the card list asks for them (card_lists).
+of each section of cards asks for its list (card_list).
 """
 
 from dataclasses import dataclass
@@ -20,13 +20,11 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
-from quiz.cards.search import search_cards
 from quiz.library import (
     PASTED_NOTES_NAME,
     UNFINISHED_STATUSES,
     NotesInProgress,
     active_card_counts_by_source,
-    active_cards_of_topic,
     add_note_source,
     create_topic,
     delete_note_source,
@@ -42,6 +40,7 @@ from quiz.library import (
 from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
 from quiz.web.ai_questions import ai_questions_panel
+from quiz.web.card_sections import CARD_SECTIONS, show_section
 from quiz.web.helpers import (
     CARDS_CHANGED,
     app_settings,
@@ -104,12 +103,17 @@ def topic_page(request: Request, topic_id: int, added: str = "") -> Response:
         return render_topic_page(request, db, topic, added=added)
 
 
-@router.get("/topics/{topic_id}/cards")
-def card_lists(request: Request, topic_id: int, search: str = "") -> Response:
-    """What the search field of the card list asks for, while typing and after the cards changed."""
+@router.get("/topics/{topic_id}/cards/{section_name}")
+def card_list(request: Request, topic_id: int, section_name: str, search: str = "") -> Response:
+    """What the search field of a section of cards asks for, while typing and after the cards changed."""
+    section = CARD_SECTIONS.get(section_name)
+    if section is None:
+        raise HTTPException(status_code=404, detail="Not found")
+
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
-        context = {"is_update": True, **note_lists_context(db, topic, search)}
+        shown = show_section(db, topic.id, section, search)
+        context = {"is_update": True, "shown": shown, **note_lists_context(db, topic)}
         return templates.TemplateResponse(request, "partials/card_lists_update.html", context)
 
 
@@ -364,16 +368,11 @@ def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[Fi
     ]
 
 
-def note_lists_context(db: Session, topic: Topic, search: str = "") -> dict:
-    """What the lists of notes and cards need. With a search, `cards` are what it found."""
-    active_cards = active_cards_of_topic(db, topic.id)
-    found = search_cards(db, topic.id, search)
+def note_lists_context(db: Session, topic: Topic) -> dict:
+    """What the list of notes and "Left out" need."""
     return {
         "sources": topic.notes,
         "card_counts": active_card_counts_by_source(db, topic.id),
-        "cards": active_cards if found is None else found,
-        "active_count": len(active_cards),
-        "found_count": None if found is None else len(found),
         "left_out_counts": left_out_counts_by_source(db, topic.id),
         "left_out_cards": left_out_cards_of_topic(db, topic.id),
     }
@@ -413,6 +412,7 @@ def render_topic_page(
         "is_update": False,
         "ai_panel": ai_questions_panel(app_settings(request), db, topic),
         "panel_is_oob": False,
+        "card_sections": [show_section(db, topic.id, section) for section in CARD_SECTIONS.values()],
         **panel_context(db, topic, in_progress, added_and_done),
         **note_lists_context(db, topic),
     }

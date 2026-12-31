@@ -1,4 +1,6 @@
-"""The card list on the page of a topic: folded, with the field "Search cards" on top, and what it gets."""
+"""A list of cards on the page of a topic: folded, with the field "Search cards" on top, and what it gets.
+Shown with "Cards from your notes"; what differs between the sections is in test_web_card_sections.py.
+"""
 
 import html
 import re
@@ -29,22 +31,22 @@ def topic_page(client, topic_id: int) -> str:
 
 
 def list_on_page(page: str) -> str:
-    """What is in the panel "Cards" below the search form."""
-    return page.split('<div class="card-list" id="card-list">')[1].split("</details>")[0]
+    """What is in the panel "Cards from your notes" below the search form."""
+    return page.split('<div class="card-list" id="card-list-notes">')[1].split("</details>")[0]
 
 
 def list_in_update(update: str) -> str:
     """What takes the place of the list: everything before the parts that go elsewhere."""
-    return update.split('<div id="notes"')[0]
+    return update.split('<span id="cards-notes-title"')[0]
 
 
 def left_out_rows_in_update(update: str) -> str:
     start = update.index('id="left-out-list" hx-swap-oob="innerHTML">')
-    return update[start : update.index('id="found-count"')]
+    return update[start : update.index('id="found-count-notes"')]
 
 
 def number_line(update: str) -> str:
-    (text,) = re.findall(r'<p id="found-count" hx-swap-oob="innerHTML">(.*?)</p>', update, re.DOTALL)
+    (text,) = re.findall(r'<p id="found-count-notes" hx-swap-oob="innerHTML">(.*?)</p>', update, re.DOTALL)
     return " ".join(text.split())
 
 
@@ -64,8 +66,8 @@ def test_the_panel_is_folded_and_has_its_number(client, web_db):
 
     page = topic_page(client, topic.id)
 
-    assert '<details class="panel folded" id="cards">' in page
-    assert '<summary><span id="cards-title">Cards (2)</span></summary>' in page
+    assert '<details class="panel folded card-section" id="cards-notes">' in page
+    assert '<summary><span id="cards-notes-title">Cards from your notes (2)</span></summary>' in page
     assert re.search(r"<details[^>]* open", page) is None
 
 
@@ -74,21 +76,21 @@ def test_the_labelled_field_stands_before_the_list_and_outside_its_rows(client, 
 
     page = topic_page(client, topic.id)
 
-    (form,) = re.findall(r'<form[^>]*role="search".*?</form>', page, re.DOTALL)
+    (form,) = re.findall(r'<form[^>]*id="card-search-notes".*?</form>', page, re.DOTALL)
     for attribute in [
-        'id="card-search"',
-        f'hx-get="/topics/{topic.id}/cards"',
-        'hx-trigger="submit, input delay:300ms, cards-changed"',
+        'role="search"',
+        f'hx-get="/topics/{topic.id}/cards/notes"',
+        'hx-trigger="submit, input delay:300ms, cards-changed from:body"',
         'hx-sync="this:replace"',
-        'hx-target="#card-list"',
+        'hx-target="#card-list-notes"',
         'hx-swap="innerHTML"',
     ]:
         assert attribute in form
-    assert '<label class="label" for="search">Search cards</label>' in form
-    assert '<input id="search" type="search" name="search" autocomplete="off">' in form
-    assert '<p class="hint" id="found-count" role="status"></p>' in form
+    assert '<label class="label" for="search-notes">Search cards</label>' in form
+    assert '<input id="search-notes" type="search" name="search" autocomplete="off">' in form
+    assert '<p class="hint found-count" id="found-count-notes" role="status"></p>' in form
     assert "card-row" not in form
-    assert page.index('id="cards"') < page.index(form) < page.index('id="card-list"')
+    assert page.index('id="cards-notes"') < page.index(form) < page.index('id="card-list-notes"')
 
 
 @pytest.mark.parametrize("search", ["", "a", "?!", "   "])
@@ -100,7 +102,7 @@ def test_without_a_search_all_active_cards_are_listed_and_there_is_no_number(cli
     update = ask_for_card_lists(client, topic.id, search)
 
     # Without even white space: the style sheet makes room below the results while the number is not :empty.
-    assert '<p id="found-count" hx-swap-oob="innerHTML"></p>' in update
+    assert '<p id="found-count-notes" hx-swap-oob="innerHTML"></p>' in update
     for part in (list_in_update(update), list_on_page(topic_page(client, topic.id))):
         assert len(rows(part)) == 2
         assert "First palace?" in part
@@ -211,7 +213,7 @@ def test_the_answer_has_the_titles_the_notes_and_the_left_out_cards(client, web_
 
     update = ask_for_card_lists(client, topic.id, "palace")
 
-    assert '<span id="cards-title" hx-swap-oob="true">Cards (1)</span>' in update
+    assert '<span id="cards-notes-title" hx-swap-oob="true">Cards from your notes (1)</span>' in update
     assert '<span id="left-out-title" hx-swap-oob="true">Left out (1)</span>' in update
     assert '<div id="notes" hx-swap-oob="true">' in update
     assert "1 card · 1 left out" in visible_text(update)
@@ -219,7 +221,7 @@ def test_the_answer_has_the_titles_the_notes_and_the_left_out_cards(client, web_
     (row,) = rows(left_out_rows_in_update(update))
     assert "A detail?" in row
     # The panels stay open or folded, and the field keeps its text and the focus.
-    for untouched in ["<details", "<form", "<input", "<textarea", 'id="cards"', 'id="left-out"']:
+    for untouched in ["<details", "<form", "<input", "<textarea", 'id="cards-notes"', 'id="left-out"']:
         assert untouched not in update
 
 
@@ -233,7 +235,7 @@ def test_what_is_typed_is_not_in_the_answer(client, web_db):
 
 
 def test_the_cards_of_an_unknown_topic_are_404(client):
-    assert client.get("/topics/999/cards").status_code == 404
+    assert client.get("/topics/999/cards/notes").status_code == 404
 
 
 @pytest.mark.parametrize("state", ["suspended", "set_aside"])
@@ -244,7 +246,7 @@ def test_without_active_cards_the_field_still_finds_the_others(client, web_db, s
 
     page = topic_page(client, topic.id)
 
-    assert '<span id="cards-title">Cards (0)</span>' in page
+    assert '<span id="cards-notes-title">Cards from your notes (0)</span>' in page
     assert "No cards for the quiz." in list_on_page(page)
     assert "No cards for the quiz." in list_in_update(ask_for_card_lists(client, topic.id))
     found = list_in_update(ask_for_card_lists(client, topic.id, "palace"))

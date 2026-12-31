@@ -7,6 +7,15 @@
 {% endmacro %}
 
 
+{# The title of a section of cards, on the page and in an update. The style sheet hides a section whose title
+   says that it is hidden. #}
+{% macro card_section_title(shown, is_oob=False) -%}
+  <span id="cards-{{ shown.section.name }}-title"
+        {%- if shown.is_hidden %} data-is-hidden{% endif %}
+        {%- if is_oob %} hx-swap-oob="true"{% endif %}>{{ shown.section.title }} ({{ shown.active_count }})</span>
+{%- endmacro %}
+
+
 {# After the topic or the type of a card with a fact that is not from the notes. Nothing for other cards. #}
 {% macro ai_chosen_mark(card) -%}
   {% if card.ai_chosen %} &middot; <span class="ai-chosen">* AI-chosen</span>{% endif %}

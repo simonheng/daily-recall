@@ -47,7 +47,9 @@
   </div>
 </section>
 
-{% include "partials/topic_cards.html" %}
+{% for shown in card_sections %}
+  {% include "partials/topic_cards.html" %}
+{% endfor %}
 {% include "partials/left_out.html" %}
 
 {# After sending the add notes form, HTMX leaves its button on "Adding…" and disabled while the browser goes to

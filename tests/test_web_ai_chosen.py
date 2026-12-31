@@ -109,9 +109,10 @@ def test_html_in_a_title_is_shown_as_text(client, web_db, ai_chosen_card):
 
 
 def test_a_card_from_the_notes_shows_nothing_of_it(client, card_from_notes):
-    # Only the list of cards: the topic page also has the panel with the button for AI-chosen questions.
+    # Only its section: the topic page also has the button for AI-chosen questions and their own section.
     page_of_topic = topic_page(client, card_from_notes)
-    topics = page_of_topic[page_of_topic.index('id="cards"') :]
+    start = page_of_topic.index('id="cards-notes"')
+    topics = page_of_topic[start : page_of_topic.index("</details>", start)]
     question = start_quiz(client)
     answer = question.tap("Our judgements")
     history = todays_history(client)

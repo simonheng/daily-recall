@@ -122,11 +122,6 @@ def delete_topic(db: Session, topic: Topic) -> None:
     db.flush()
 
 
-def active_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
-    """The topic's cards in the order they were made, without the ones removed or set aside."""
-    return _cards_of_topic(db, topic_id, ACTIVE_CARDS)
-
-
 def left_out_cards_of_topic(db: Session, topic_id: int) -> list[Card]:
     """The topic's cards that were set aside and not removed, oldest first."""
     return _cards_of_topic(db, topic_id, LEFT_OUT_CARDS)

@@ -139,7 +139,8 @@ def is_grey(page: str) -> bool:
 
 
 def cards_list(page: str) -> str:
-    start = page.index('id="cards"')
+    """The text of the section "AI-chosen cards"."""
+    start = page.index('id="cards-ai-chosen"')
     return visible_text(page[start : page.index("</details>", start)])
 
 
@@ -149,7 +150,7 @@ def cards_list(page: str) -> str:
 def test_the_panel_is_between_the_notes_and_the_cards(client, topic):
     page = topic_page(client, topic)
 
-    assert page.index('id="notes"') < page.index('id="ai-questions"') < page.index('id="cards"')
+    assert page.index('id="notes"') < page.index('id="ai-questions"') < page.index('id="cards-notes"')
     assert f"AI-chosen questions {INTRODUCTION} {BUTTON} {COST}" in visible_text(page)
     assert '<div aria-live="polite">' in page[page.index('id="notes"') : page.index('id="ai-questions"')]
     assert not is_grey(page)
@@ -213,14 +214,14 @@ def test_the_update_after_a_search_tells_how_many_are_new_and_lists_them(client,
     response = ask_for_update(client, page, tapped)
 
     update = response.text
-    assert panel_text(update) == f'3 new questions, last in "Cards" below. {BUTTON} {COST}'
+    assert panel_text(update) == f'3 new questions, first in "AI-chosen cards" below. {BUTTON} {COST}'
     assert says_cards_changed(response)
-    lists = ask_for_card_lists(client, topic.id)
-    assert "Cards (4)" in lists
+    lists = ask_for_card_lists(client, topic.id, section="ai-chosen")
+    assert "AI-chosen cards (3)" in lists
     assert "Which bread was free?" in lists
     assert update_urls(update) == []
     # Neither the lists nor the form for notes are part of it, so what is typed there stays.
-    assert 'id="cards"' not in update
+    assert 'id="cards-' not in update
     assert "<textarea" not in update
 
 
@@ -229,7 +230,7 @@ def test_one_new_question(client, topic, fake_provider):
 
     update = search(client, topic)
 
-    assert panel_text(update).startswith('1 new question, last in "Cards" below.')
+    assert panel_text(update).startswith('1 new question, first in "AI-chosen cards" below.')
 
 
 def test_the_message_is_gone_at_the_next_visit(client, topic, fake_provider):
@@ -306,7 +307,7 @@ def test_a_search_that_ends_while_the_panel_is_read_is_counted_right(
     assert "No new questions" not in panel_text(shown)
     if is_update:
         assert panel_text(shown).startswith("1 new question, ")
-        assert "Which of these did cooks" in ask_for_card_lists(client, topic.id)
+        assert "Which of these did cooks" in ask_for_card_lists(client, topic.id, section="ai-chosen")
     else:
         assert "Which of these did cooks" in cards_list(shown)
 
@@ -715,7 +716,7 @@ def test_deleting_all_notes_keeps_the_ai_chosen_cards_and_the_button_works(clien
     web_db.commit()
 
     page = topic_page(client, topic)
-    assert "Cards (1)" in cards_list(page)
+    assert "AI-chosen cards (1)" in cards_list(page)
     assert not is_grey(page)
 
 

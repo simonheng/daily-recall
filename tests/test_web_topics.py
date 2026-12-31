@@ -300,7 +300,7 @@ def test_topic_page_names_every_type(client, web_db):
     for label in KIND_LABELS.values():
         assert label in page
     assert "with The Republic" in page
-    assert f"Cards ({len(KIND_LABELS)})" in page
+    assert f"Cards from your notes ({len(KIND_LABELS)})" in page
 
 
 # --- While cards are being made --------------------------------------------------------------------
@@ -459,7 +459,7 @@ def test_an_update_shows_how_far_it_is_and_leaves_the_rest_alone(client, web_db)
     assert 'hx-trigger="every 2s"' in update.text
     assert "HX-Trigger" not in update.headers
     # The spinner, the form and the lists stay as they are on the page.
-    for untouched in ["spinner", 'name="pasted_text"', 'name="notes_file"', 'id="notes"', 'id="cards"']:
+    for untouched in ["spinner", 'name="pasted_text"', 'name="notes_file"', 'id="notes"', 'id="cards-']:
         assert untouched not in update.text
     assert "HX-Refresh" not in update.headers
     # And the next update is asked for from here.
@@ -485,10 +485,10 @@ def test_when_done_the_panel_says_how_many_cards_are_ready(client, web_db):
     assert '<div id="making-title" hx-swap-oob="delete">' in update.text
     assert '<p id="making-hint" hx-swap-oob="delete">' in update.text
     assert says_cards_changed(update)
-    for untouched in ['id="notes"', 'id="cards"', 'id="left-out"', 'name="pasted_text"', 'name="notes_file"']:
+    for untouched in ['id="notes"', 'id="cards-', 'id="left-out"', 'name="pasted_text"', 'name="notes_file"']:
         assert untouched not in update.text
     lists = ask_for_card_lists(client, topic.id)
-    assert "Cards (16)" in lists
+    assert "Cards from your notes (16)" in lists
     assert "Regenerate cards" in lists
 
 
@@ -821,7 +821,7 @@ def left_out_panel(page: str) -> str:
 
 
 def cards_list(page: str) -> str:
-    start = page.index('id="cards"')
+    start = page.index('id="cards-notes"')
     return visible_text(page[start : page.index("</details>", start)])
 
 
@@ -833,7 +833,7 @@ def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web
 
     page = topic_page(client, topic)
 
-    assert "Cards (1)" in cards_list(page)
+    assert "Cards from your notes (1)" in cards_list(page)
     assert "A big idea?" in cards_list(page)
     assert "A small detail?" not in cards_list(page)
     assert "Pasted notes 1 card · 2 left out" in visible_text(page)
@@ -849,7 +849,7 @@ def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web
     assert page.count(">Put back</button>") == 2
     # No Edit or Remove: put it back first. Those two buttons belong to the one card in the other list.
     assert (page.count(">Edit</button>"), page.count(">Remove</button>")) == (1, 1)
-    assert page.index('id="cards"') < page.index('id="left-out"')
+    assert page.index('id="cards-notes"') < page.index('id="left-out"')
     assert re.search(r"Meditations.*?1 card\b", visible_text(client.get("/topics").text))
 
 

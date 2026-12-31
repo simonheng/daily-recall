@@ -135,7 +135,7 @@ def test_after_remove_the_lists_show_the_new_state(client, web_db, search):
     client.post(f"/cards/{card.id}/remove")
 
     lists = visible_text(ask_for_card_lists(client, card.topic_id, search))
-    assert "Cards (0)" in lists
+    assert "Cards from your notes (0)" in lists
     assert "Pasted notes 0 cards" in lists
     # A removed card leaves the whole list. A search still finds it.
     assert ("Removed. It does not come up in a quiz. Put back" in lists) == bool(search)
@@ -156,7 +156,7 @@ def test_putting_a_removed_card_back_keeps_its_schedule(client, web_db, search):
     assert put_back_card.is_active
     assert (put_back_card.due, put_back_card.review_count, put_back_card.fsrs_state) == schedule
     lists = visible_text(ask_for_card_lists(client, card.topic_id, search))
-    assert "Cards (1)" in lists
+    assert "Cards from your notes (1)" in lists
     assert "From our own judgements. Edit Remove" in lists
     assert "Removed." not in lists
 
@@ -202,7 +202,7 @@ def test_putting_a_card_back_brings_the_lists_and_the_new_numbers(client, web_db
     assert reload(web_db, second.id).set_aside is True
     lists = visible_text(ask_for_card_lists(client, first.topic_id))
     assert "1 card · 1 left out" in lists
-    assert "Cards (1)" in lists
+    assert "Cards from your notes (1)" in lists
     assert "Left out (1)" in lists
     assert "Detail 1? From our own judgements. Edit Remove" in lists
     assert "Detail 2? From our own judgements. Left out as a small detail. Put back" in lists

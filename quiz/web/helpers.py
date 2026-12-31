@@ -30,9 +30,9 @@ from quiz.token_counts import token_counter
 TEMPLATES_DIR = Path(__file__).parent / "templates"
 STATIC_DIR = Path(__file__).parent / "static"
 
-# The header of an answer that changed the cards of a topic. The topic page's search field then asks for the
-# lists again, with what is typed in it.
-CARDS_CHANGED = {"HX-Trigger": '{"cards-changed": {"target": "#card-search"}}'}
+# The header of an answer that changed the cards of a topic. The search fields on the topic page then ask for
+# their lists again, with what is typed in them. They listen on the body, as there is more than one.
+CARDS_CHANGED = {"HX-Trigger": '{"cards-changed": {"target": "body"}}'}
 
 
 def file_version(path: Path) -> str:

@@ -30,15 +30,15 @@ def ask_for_update(client: TestClient, page: str, last_update: str = "") -> Resp
 
 
 def says_cards_changed(response: Response) -> bool:
-    """Whether the answer tells the search field of the topic page to ask for the card lists again."""
+    """Whether the answer tells the search fields of the topic page to ask for their lists again."""
     header = response.headers.get("HX-Trigger", "null")
-    return json.loads(header) == {"cards-changed": {"target": "#card-search"}}
+    return json.loads(header) == {"cards-changed": {"target": "body"}}
 
 
-def ask_for_card_lists(client: TestClient, topic_id: int, search: str = "") -> str:
-    """What the search field of the topic page asks for, with `search` in it."""
+def ask_for_card_lists(client: TestClient, topic_id: int, search: str = "", section: str = "notes") -> str:
+    """What the search field of a section of cards on the topic page asks for, with `search` in it."""
     page = client.get(f"/topics/{topic_id}").text
-    response = client.get(f"/topics/{topic_id}/cards", params={"search": search})
+    response = client.get(f"/topics/{topic_id}/cards/{section}", params={"search": search})
     assert response.status_code == 200
     assert_has_places(page, response.text)
     return response.text
