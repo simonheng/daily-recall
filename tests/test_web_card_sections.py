@@ -1,4 +1,5 @@
-"""The sections of cards on the page of a topic: "Cards from your notes", "AI-chosen cards" and "Left out".
+"""The sections of cards on the page of a topic: "Cards from your notes", "AI-chosen cards", "Timeline
+questions" and "Left out".
 The list and the search of one section are in test_web_card_search.py.
 """
 
@@ -8,8 +9,15 @@ from collections import Counter
 import pytest
 
 from quiz.models import Card, Topic
+from quiz.question_types.kinds import Kind
 from quiz.web.helpers import STATIC_DIR
-from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
+from tests.factories import (
+    CONTENT_EXAMPLES,
+    make_ai_chosen_card,
+    make_card,
+    make_source,
+    make_topic,
+)
 from tests.progress_page import ask_for_card_lists, visible_text
 
 SECTIONS = ["notes", "ai-chosen"]
@@ -200,6 +208,83 @@ def test_a_list_with_cards_or_a_search_without_results_has_no_hint(client, web_d
 
     assert SEARCH_HINT not in topic_page(client, topic)
     assert SEARCH_HINT not in ask_for_card_lists(client, topic.id, "garum")
+
+
+# --- Timeline questions ----------------------------------------------------------------------------
+
+
+def add_timeline_cards(web_db, topic: Topic, *questions: str, **fields) -> list[Card]:
+    source = make_source(web_db, topic)
+    content = CONTENT_EXAMPLES[Kind.TIMELINE_ORDER]
+    cards = [
+        make_card(web_db, source, Kind.TIMELINE_ORDER, question=question, content=content, **fields)
+        for question in questions
+    ]
+    web_db.commit()
+    return cards
+
+
+def give_a_timeline(web_db, topic: Topic) -> None:
+    topic.categories = ["history"]
+    web_db.commit()
+
+
+def test_their_section_is_between_ai_chosen_and_left_out(client, web_db, topic):
+    give_a_timeline(web_db, topic)
+
+    page = topic_page(client, topic)
+
+    panels = re.findall(r'<details class="[^"]*" id="(cards-[^"]*|left-out)"', page)
+    assert panels == ["cards-notes", "cards-ai-chosen", "cards-timeline", "left-out"]
+
+
+def test_timeline_questions_have_a_section_of_their_own_newest_first(client, web_db, topic):
+    add_note_cards(web_db, topic, "Bread?")
+    add_timeline_cards(web_db, topic, "Old times?", "New times?")
+
+    page = topic_page(client, topic)
+    update = ask_for_card_lists(client, topic.id, section="timeline")
+
+    assert is_shown(page, "timeline")
+    assert title_of(page, "timeline") == "Timeline questions (2)"
+    assert questions_in(section_of(page, "timeline")) == ["New times?", "Old times?"]
+    assert listed_questions(update) == ["New times?", "Old times?"]
+    assert questions_in(section_of(page, "notes")) == ["Bread?"]
+    assert places_of(update) == {"cards-timeline-title", "found-count-timeline"}
+
+
+def test_the_kind_decides_before_the_ai_chosen_mark(client, web_db, topic):
+    add_timeline_cards(web_db, topic, "Looked up times?", ai_chosen=True)
+
+    page = topic_page(client, topic)
+
+    assert title_of(page, "timeline") == "Timeline questions (1)"
+    assert not is_shown(page, "ai-chosen")
+
+
+def test_without_timeline_questions_their_section_is_not_shown(client, web_db, topic):
+    give_a_timeline(web_db, topic)
+
+    # It is on the page, hidden, so that the first questions can appear without a reload.
+    assert not is_shown(topic_page(client, topic), "timeline")
+
+
+def test_a_topic_without_a_timeline_or_such_questions_has_no_section_for_them(client, topic):
+    assert 'id="cards-timeline"' not in topic_page(client, topic)
+
+
+def test_removed_timeline_questions_are_found_in_their_section(client, web_db, topic):
+    (card,) = add_timeline_cards(web_db, topic, "Old times?")
+    client.post(f"/cards/{card.id}/remove")
+
+    page = topic_page(client, topic)
+    found = ask_for_card_lists(client, topic.id, "henry", "timeline")
+
+    assert is_shown(page, "timeline")
+    assert title_of(page, "timeline") == "Timeline questions (0)"
+    assert listed_questions(found) == ["Old times?"]
+    assert ">Put back</button>" in found
+    assert questions_in(section_of(page, "notes")) == []
 
 
 # --- The search ------------------------------------------------------------------------------------

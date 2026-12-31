@@ -1,4 +1,8 @@
-"""Order events, match pairs, sort into groups and spot the mistake, from the question to the saved review."""
+"""Order events, match pairs, timeline, sort into groups and spot the mistake, from the question to the saved
+review.
+"""
+
+import re
 
 import pytest
 
@@ -6,6 +10,7 @@ from quiz.models import Card, Rating
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import shuffled_order
 from tests.factories import CONTENT_EXAMPLES, make_card, make_example_card, make_source, make_topic
+from tests.progress_page import visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
 EVENTS = [event["text"] for event in CONTENT_EXAMPLES[Kind.ORDER_EVENTS]["events"]]
@@ -409,3 +414,77 @@ def test_spot_a_double_tap_saves_one_review(start_with, saved_reviews):
 
     assert "Card 2 of 2" in second_page.text
     assert len(saved_reviews()) == 1
+
+
+# --- Timeline -------------------------------------------------------------------------------------
+
+THINGS = CONTENT_EXAMPLES[Kind.TIMELINE_ORDER]["things"]
+NAMES = [thing["name"] for thing in THINGS]
+WHENS = [thing["when"] for thing in THINGS]
+
+
+def timeline_answer(*names: str) -> str:
+    return "\n".join(f"{when} → {name}" for when, name in zip(WHENS, names, strict=True))
+
+
+def test_timeline_right_the_first_time(start_with, saved_reviews):
+    page = start_with(Kind.TIMELINE_ORDER)
+    assert "Tap a time, then who or what belongs to it." in page.text
+    assert "Choose who or what below" in page.text
+    assert "Nothing yet" in page.text
+    assert f"Who or what: {WHENS[0]}" in page.text
+
+    page = place_events(page, *NAMES)
+    page = page.tap("Check")
+
+    assert "✓ Right the first time!" in page.text
+    for thing in THINGS:
+        assert thing["quote"] in page.text
+    (review,) = saved_reviews()
+    assert review.rating == Rating.GOOD
+    assert review.answer_text == timeline_answer(*NAMES)
+
+
+def test_timeline_names_are_not_shown_in_the_order_of_the_times(start_with, web_db):
+    page = start_with(Kind.TIMELINE_ORDER)
+
+    shown_names = [label for label in page.labels if label in NAMES]
+
+    order = shuffled_order(3, f"{first_card(web_db).id}-0")
+    assert shown_names == [NAMES[index] for index in order]
+    assert shown_names != NAMES
+
+
+@pytest.mark.parametrize(
+    "second_try, rating",
+    [((NAMES[1], NAMES[2]), Rating.HARD), ((NAMES[2], NAMES[1]), Rating.AGAIN)],
+    ids=["right on the retry", "wrong again"],
+)
+def test_timeline_has_one_retry(start_with, saved_reviews, second_try, rating):
+    page = place_events(start_with(Kind.TIMELINE_ORDER), NAMES[0], NAMES[2], NAMES[1])
+
+    page = page.tap("Check")
+    assert "✓ Right" in page.text
+    assert saved_reviews() == []
+    page = place_events(page, *second_try).tap("Check")
+
+    (review,) = saved_reviews()
+    assert review.rating == rating
+    assert review.answer_text == timeline_answer(NAMES[0], *second_try)
+
+
+def test_timeline_an_emptied_time_is_the_next_to_fill(start_with):
+    page = place_events(start_with(Kind.TIMELINE_ORDER), NAMES[0], NAMES[1])
+
+    page = page.tap(f"{WHENS[0]} → {NAMES[0]} ×")
+
+    assert f"Who or what: {WHENS[0]}" in page.text
+
+
+def test_the_history_shows_the_given_answer_to_a_timeline_question(start_with, client):
+    place_events(start_with(Kind.TIMELINE_ORDER), *NAMES).tap("Check")
+
+    (day,) = set(re.findall(r'href="(/history/[0-9-]+)"', client.get("/history").text))
+    history = visible_text(client.get(day).text)
+
+    assert " ".join(timeline_answer(*NAMES).splitlines()) in history

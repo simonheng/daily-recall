@@ -7,7 +7,7 @@ fail, before the page has loaded, so adding and regenerating send the id of the 
 
 While the internet is searched for AI-chosen questions, their panel asks for its own updates too
 (ai_questions_progress). Its address has how many such cards there were, to tell how many are new. And while
-notes are read for the timeline, its panel does the same (timeline_progress).
+notes are read for the timeline and its questions are made, its panel does the same (timeline_progress).
 
 No update brings the lists of cards: it says that the cards changed (CARDS_CHANGED), and the search field
 of each section of cards asks for its list (card_list).
@@ -21,6 +21,7 @@ from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Upload
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from quiz.generation.job import add_timeline_cards
 from quiz.library import (
     PASTED_NOTES_NAME,
     UNFINISHED_STATUSES,
@@ -30,6 +31,7 @@ from quiz.library import (
     create_topic,
     delete_note_source,
     delete_topic,
+    has_active_timeline_cards,
     left_out_cards_of_topic,
     left_out_counts_by_source,
     list_topics,
@@ -42,7 +44,7 @@ from quiz.library import (
 from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
 from quiz.web.ai_questions import ai_questions_panel
-from quiz.web.card_sections import CARD_SECTIONS, show_section
+from quiz.web.card_sections import CARD_SECTIONS, show_page_sections, show_section
 from quiz.web.helpers import (
     CARDS_CHANGED,
     app_settings,
@@ -226,7 +228,7 @@ def making_progress(
         context = {
             "topic": topic,
             "lists_changed": lists_changed,
-            "timeline": timeline_panel(topic),
+            "timeline": timeline_panel(db, topic),
             "ai_panel": ai_questions_panel(app_settings(request), db, topic),
             "panel_is_oob": True,
             **panel_context(db, topic, in_progress, ids_done),
@@ -239,43 +241,53 @@ def making_progress(
 
 @router.post("/topics/{topic_id}/timeline")
 def read_notes_for_timeline(request: Request, topic_id: int) -> Response:
-    """A tap on "Find people and events". Reading can cost money, so of two taps at once only the first one
-    starts it. The answer is the panel.
+    """A tap on "Make timeline questions". Reading can cost money, so of two taps at once only the first one
+    starts it. Without notes to read, the missing questions are made at once, as that asks no model. The
+    answer is the panel.
     """
-    starts = False
+    starts = makes_missing = False
     # The lock is let go after the database has saved that the notes are being read.
     with request.app.state.start_lock, open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
-        panel = timeline_panel(topic)
+        panel = timeline_panel(db, topic)
         if panel is None:
             return htmx_redirect(f"/topics/{topic_id}")
         # Again, because the page the button is on can be old.
-        if panel.can_start:
+        if panel.can_start and not panel.unread_count:
+            makes_missing = True
+        elif panel.can_start:
             mark_timeline_reading_started(db, topic)
             starts = True
             # Read before the reading runs, so the page waits for it, also when it is over at once.
-            panel = timeline_panel(topic)
+            panel = timeline_panel(db, topic)
 
     if starts:
         start_timeline(request, topic_id)
+    if makes_missing:
+        add_timeline_cards(request.app.state.session_factory, topic_id)
+        return timeline_progress(request, topic_id, cards_before=panel.card_count)
     context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
     return templates.TemplateResponse(request, "partials/timeline_update.html", context)
 
 
 @router.get("/topics/{topic_id}/timeline/progress")
-def timeline_progress(request: Request, topic_id: int) -> Response:
-    """Polled by the panel every 2 seconds while notes are read."""
+def timeline_progress(request: Request, topic_id: int, cards_before: int = 0) -> Response:
+    """Polled by the panel every 2 seconds while notes are read and questions are made. When that is over, it
+    gets the new panel, and the page asks for its lists again.
+    """
     with open_db(request) as db:
         topic = db.get(Topic, topic_id)
         if topic is None:
             return htmx_redirect("/topics")
-        panel = timeline_panel(topic)
+        panel = timeline_panel(db, topic, cards_before)
         if panel is None:
             return htmx_redirect(f"/topics/{topic_id}")
         if panel.is_reading:
             return unchanged()
         context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
-        return templates.TemplateResponse(request, "partials/timeline_update.html", context)
+        return templates.TemplateResponse(
+            request, "partials/timeline_update.html", context, headers=CARDS_CHANGED
+        )
 
 
 @router.post("/topics/{topic_id}/ai-questions")
@@ -432,6 +444,7 @@ def note_lists_context(db: Session, topic: Topic) -> dict:
         "card_counts": active_card_counts_by_source(db, topic.id),
         "left_out_counts": left_out_counts_by_source(db, topic.id),
         "left_out_cards": left_out_cards_of_topic(db, topic.id),
+        "has_timeline_questions": has_active_timeline_cards(db, topic.id),
     }
 
 
@@ -479,10 +492,10 @@ def render_topic_page(
         "notes_error": notes_error,
         "pasted_text": pasted_text,
         "is_update": False,
-        "timeline": timeline_panel(topic),
+        "timeline": timeline_panel(db, topic),
         "ai_panel": ai_questions_panel(app_settings(request), db, topic),
         "panel_is_oob": False,
-        "card_sections": [show_section(db, topic.id, section) for section in CARD_SECTIONS.values()],
+        "card_sections": show_page_sections(db, topic),
         **panel_context(db, topic, in_progress, added_and_done),
         **note_lists_context(db, topic),
     }

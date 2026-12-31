@@ -20,6 +20,7 @@ from quiz.models import (
     TimelineStatus,
     Topic,
 )
+from quiz.question_types.registry import TIMELINE_KINDS
 
 PASTED_NOTES_NAME = "Pasted notes"
 # The name of the special source of a topic, which holds its AI-chosen cards. No page shows it.
@@ -63,7 +64,9 @@ def count_active_cards(db: Session, topic_id: int) -> int:
 
 
 def active_card_counts_by_source(db: Session, topic_id: int) -> dict[int, int]:
-    """For each note source of the topic: how many active cards it has. Sources without cards are absent."""
+    """For each note source of the topic: how many active cards were made from it. Sources without cards are
+    absent. Without the timeline questions, which are not made with the notes' cards.
+    """
     return _card_counts_by_source(db, topic_id, ACTIVE_CARDS)
 
 
@@ -77,7 +80,7 @@ def _card_counts_by_source(
 ) -> dict[int, int]:
     query = (
         select(Card.source_id, func.count(Card.id))
-        .where(Card.topic_id == topic_id, *conditions)
+        .where(Card.topic_id == topic_id, Card.kind.not_in(TIMELINE_KINDS), *conditions)
         .group_by(Card.source_id)
     )
     return {source_id: card_count for source_id, card_count in db.execute(query)}
@@ -207,6 +210,18 @@ def known_questions(db: Session, topic_id: int) -> list[str]:
     return [" ".join(card.question.split()) for card in all_cards_of_topic(db, topic_id)]
 
 
+def count_timeline_cards(db: Session, topic_id: int) -> int:
+    """Also removed ones, as for count_ai_chosen_cards."""
+    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.kind.in_(TIMELINE_KINDS))
+    return db.scalar(query) or 0
+
+
+def has_active_timeline_cards(db: Session, topic_id: int) -> bool:
+    """Whether the section "Timeline questions" of the topic lists any."""
+    query = select(Card.id).where(Card.topic_id == topic_id, Card.kind.in_(TIMELINE_KINDS), *ACTIVE_CARDS)
+    return db.scalar(query.limit(1)) is not None
+
+
 def count_ai_chosen_cards(db: Session, topic_id: int) -> int:
     """Also removed ones, so the difference between two moments is exactly what is new."""
     query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.ai_chosen)
@@ -238,11 +253,15 @@ def delete_note_source(db: Session, source: NoteSource) -> None:
 def reset_source_for_regeneration(db: Session, source: NoteSource) -> None:
     """Delete the source's cards and reset its progress, so card generation can run again from scratch.
 
+    Timeline questions stay, with their schedule and answers: they come from what was read for the timeline,
+    which stays too.
+
     Comparisons that other topics made with these notes go too. The new generation compares these notes with
     the other topics again, so keeping them would pile up near-identical questions.
     """
     for card in source.cards + source.comparison_cards:
-        db.delete(card)
+        if card.kind not in TIMELINE_KINDS:
+            db.delete(card)
     source.status = SourceStatus.PENDING
     source.sections_total = 0
     source.sections_done = 0

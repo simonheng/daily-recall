@@ -1,9 +1,10 @@
-"""Read the unread notes of one topic for its timeline, in a background thread.
+"""Read the unread notes of one topic for its timeline, and make its timeline questions, in a background
+thread.
 
 Only a tap on the topic page starts this, never the making of cards. The tap has marked the notes as being
 read (quiz.library.mark_timeline_reading_started). They are read one after another and each is saved at once,
-so a later failure loses nothing. The thread is started like those that make cards from notes, so that a
-restore is refused while it runs.
+so a later failure loses nothing. Then the questions are made from what is on the timeline, without a model.
+The thread is started like those that make cards from notes, so that a restore is refused while it runs.
 """
 
 import logging
@@ -15,9 +16,11 @@ from quiz.generation.job import (
     NotesDeletedError,
     ProviderFactory,
     SessionFactory,
+    add_timeline_cards,
     card_maker_problem,
     get_source,
     start_thread,
+    thread_is_running,
 )
 from quiz.library import SourceKey, timeline_entries_of_topic
 from quiz.llm.base import LLMError, LLMProvider
@@ -32,10 +35,29 @@ def start_timeline(
 ) -> threading.Thread:
     """Run run_timeline() in a background thread and return that thread."""
     args = (session_factory, make_card_maker, topic_id)
-    return start_thread(run_timeline, args, key=f"timeline-{topic_id}")
+    return start_thread(run_timeline, args, key=_thread_key(topic_id))
+
+
+def is_running(topic_id: int) -> bool:
+    """Whether the thread of start_timeline() still works on this topic. All its notes can be read by then,
+    with the questions still to be saved.
+    """
+    return thread_is_running(_thread_key(topic_id))
+
+
+def _thread_key(topic_id: int) -> str:
+    return f"timeline-{topic_id}"
 
 
 def run_timeline(session_factory: SessionFactory, make_card_maker: ProviderFactory, topic_id: int) -> None:
+    """Read the marked notes of the topic, and make the questions that are new, also from a part of them."""
+    read_marked_notes(session_factory, make_card_maker, topic_id)
+    add_timeline_cards(session_factory, topic_id)
+
+
+def read_marked_notes(
+    session_factory: SessionFactory, make_card_maker: ProviderFactory, topic_id: int
+) -> None:
     """Read the notes of the topic that are marked as being read, until a request fails.
 
     What goes wrong is shown on the topic page, because in a background thread it would vanish.

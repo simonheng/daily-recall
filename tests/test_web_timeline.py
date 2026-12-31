@@ -1,5 +1,5 @@
-"""The panel "Timeline" on the topic page: who has it, its button and its list. Nothing reads notes but that
-button.
+"""The panel "Timeline" on the topic page: who has it, its button, the questions it makes and its list.
+Nothing reads notes but that button.
 """
 
 import re
@@ -16,16 +16,30 @@ from quiz.generation.timeline_job import run_timeline
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
-from quiz.models import NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
+from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
+from quiz.question_types.kinds import Kind
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_source, make_topic
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
-from tests.progress_page import ask_for_update, update_urls, visible_text
+from tests.progress_page import (
+    ask_for_card_lists,
+    ask_for_update,
+    says_cards_changed,
+    update_urls,
+    visible_text,
+)
+from tests.quiz_page import start_quiz
 from tests.raw_cards import ruler, things
 
-BUTTON = "Find people and events"
-INTRODUCTION = "The people, events and empires in your notes, with their years."
-ONCE = "The model that makes your cards reads these notes once."
+BUTTON = "Make timeline questions"
+INTRODUCTION = "Questions that ask when people lived or ruled and when things happened, from your notes."
+ONCE = "The model that makes your cards reads each of your notes once."
+NO_QUESTIONS_YET = "No questions yet. One takes at least three things with a year."
+NONE_FROM_NEW_NOTES = "Your new notes gave no new questions."
+QUESTIONS_BELOW = 'Your questions are in "Timeline questions" below, the newest first.'
+NOT_MADE_YET = "Your timeline has questions that were not made yet."
+NOTHING_FOUND = "No people or events were found in your notes."
+TIMELINE_QUESTIONS_STAY = "The timeline questions stay."
 READING = "Reading your notes. This can take a few minutes, and you can leave this page."
 CARDS_BEING_MADE = "Cards are being made from your notes. You can use this when they are done."
 
@@ -178,7 +192,7 @@ def test_a_tap_shows_that_the_notes_are_being_read(client, topic, waiting_readin
     assert panel_text(response.text) == READING
     assert "spinner" in response.text
     assert "<button" not in response.text
-    assert update_urls(response.text) == [f"/topics/{topic.id}/timeline/progress"]
+    assert update_urls(response.text) == [f"/topics/{topic.id}/timeline/progress?cards_before=0"]
     assert 'hx-trigger="every 2s"' in response.text
     # HTMX would throw the panel away if it were marked to go to a place of its own.
     assert "hx-swap-oob" not in panel_of(response.text)
@@ -204,7 +218,7 @@ def test_the_update_after_the_reading_brings_the_list(client, topic, fake_provid
 
     update = read_notes(client, topic)
 
-    assert panel_text(update) == ""
+    assert panel_text(update) == NO_QUESTIONS_YET
     assert "<button" not in update
     # Only what is inside the folded list is replaced, so it stays open or folded.
     assert "<details" not in update
@@ -234,9 +248,9 @@ def test_a_reading_that_finds_nothing_says_so(client, topic, fake_provider):
 
     update = read_notes(client, topic)
 
-    assert panel_text(update) == "No people or events were found in your notes."
+    assert panel_text(update) == NOTHING_FOUND
     assert "<li>" not in rows_of(update)
-    assert panel_text(topic_page(client, topic)) == panel_text(update)
+    assert panel_text(topic_page(client, topic)) == NOTHING_FOUND
 
 
 def test_nothing_is_changed_while_it_reads(client, topic, waiting_readings):
@@ -491,3 +505,292 @@ def test_a_reading_that_finishes_elsewhere_is_shown(client, web_app, topic, wait
     update = ask_for_update(client, page, tapped).text
 
     assert list_text(update).startswith("On the timeline (2)")
+
+
+# --- The questions ---------------------------------------------------------------------------------
+
+THREE_NOTES = (
+    "Henry VII ruled from 1485 to 1509. Henry VIII ruled from 1509 to 1547. "
+    "Edward VI ruled from 1547 to 1553."
+)
+THREE = things(
+    ruler("Henry VII", "1485", "1509"),
+    ruler("Henry VIII", "1509", "1547"),
+    ruler("Edward VI", "1547", "1553"),
+)
+
+
+@pytest.fixture
+def three_kings(web_db) -> Topic:
+    return make_history_topic(web_db, THREE_NOTES)
+
+
+def title_of_questions(page: str) -> str:
+    return re.search(r'<span id="cards-timeline-title"[^>]*>(.*?)</span>', page).group(1)
+
+
+def questions_of(web_db) -> list[Card]:
+    web_db.expire_all()
+    return list(web_db.scalars(select(Card).where(Card.kind == Kind.TIMELINE_ORDER).order_by(Card.id)))
+
+
+def test_one_tap_reads_the_notes_and_makes_the_questions(client, web_db, three_kings, fake_provider):
+    fake_provider.queue(THREE)
+    page = topic_page(client, three_kings)
+
+    update = ask_for_update(client, page, tap(client, three_kings).text)
+
+    assert panel_text(update.text) == '1 new question, first in "Timeline questions" below.'
+    # The page then asks for its lists again, which have the new question.
+    assert says_cards_changed(update)
+    assert [card.question for card in questions_of(web_db)] == ["Kings of England: who ruled when?"]
+    assert title_of_questions(topic_page(client, three_kings)) == "Timeline questions (1)"
+    assert len(fake_provider.calls) == 1
+
+
+def test_several_new_questions_are_counted(client, web_db, fake_provider):
+    popes = [
+        ruler("Pope A", "1001", "1002", group="Popes"),
+        ruler("Pope B", "1003", "1004", group="Popes"),
+        ruler("Pope C", "1005", "1006", group="Popes"),
+    ]
+    text = THREE_NOTES + " " + " ".join(f"{pope['quote']}." for pope in popes)
+    topic = make_history_topic(web_db, text)
+    fake_provider.queue(things(*THREE["things"], *popes))
+
+    update = read_notes(client, topic)
+
+    assert panel_text(update) == '2 new questions, first in "Timeline questions" below.'
+
+
+def test_with_too_little_it_says_why_there_are_no_questions(client, web_db, topic, fake_provider):
+    fake_provider.queue(FIRST)
+    fake_provider.queue(SECOND)
+
+    assert panel_text(read_notes(client, topic)) == NO_QUESTIONS_YET
+    # Also after a reload.
+    assert panel_text(topic_page(client, topic)) == NO_QUESTIONS_YET
+
+    make_source(web_db, web_db.get(Topic, topic.id), text="More notes.")
+    web_db.commit()
+
+    # The unread notes may bring what is missing.
+    assert "No questions yet" not in panel_text(topic_page(client, topic))
+
+
+def test_questions_are_made_from_what_was_read_before_a_failure(client, web_db, three_kings, fake_provider):
+    make_source(web_db, web_db.get(Topic, three_kings.id), text=SECOND_NOTES)
+    web_db.commit()
+    fake_provider.queue(THREE)
+    fake_provider.queue(LLMError("No answer."))
+
+    update = read_notes(client, three_kings)
+
+    assert panel_text(update).startswith(
+        '1 new question, first in "Timeline questions" below. Not all your notes were read.'
+    )
+    assert len(questions_of(web_db)) == 1
+
+
+def test_a_failure_without_new_questions_does_not_speak_of_them(client, topic, fake_provider):
+    fake_provider.queue(LLMError("No answer."))
+
+    update = read_notes(client, topic)
+
+    assert panel_text(update).startswith("Not all your notes were read.")
+    assert NO_QUESTIONS_YET not in panel_text(update)
+    assert "new question" not in panel_text(update)
+
+
+def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
+    from quiz.generation import timeline_job
+    from quiz.web.app import create_app
+
+    saving, release = threading.Event(), threading.Event()
+    add_cards = timeline_job.add_timeline_cards
+
+    def add_slowly(session_factory, topic_id):
+        saving.set()
+        release.wait(timeout=5)
+        return add_cards(session_factory, topic_id)
+
+    monkeypatch.setattr(timeline_job, "add_timeline_cards", add_slowly)
+    settings = llm_settings(database_url=f"sqlite:///{tmp_path / 'thread.db'}")
+    app = create_app(settings=settings, provider=FakeProvider([THREE]))
+    with app.state.session_factory() as db:
+        topic = make_history_topic(db, THREE_NOTES)
+    client = TestClient(app)
+    page = topic_page(client, topic)
+
+    tapped = tap(client, topic).text
+    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
+    try:
+        assert saving.wait(timeout=5)
+        # All notes are read by now.
+        assert ask_for_update(client, page, tapped).status_code == 204
+        assert panel_text(topic_page(client, topic)) == READING
+    finally:
+        release.set()
+        for thread in threads:
+            thread.join(timeout=5)
+
+    assert panel_text(ask_for_update(client, page, tapped).text).startswith("1 new question")
+
+
+def test_the_questions_stay_when_the_topic_is_unmarked_and_no_more_are_made(
+    client, web_db, three_kings, fake_provider
+):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+
+    client.post(f"/topics/{three_kings.id}", data={"title": "England"})
+
+    assert title_of_questions(topic_page(client, three_kings)) == "Timeline questions (1)"
+
+
+def test_regenerate_leaves_the_questions_and_does_not_count_them_as_new(
+    client, web_db, three_kings, fake_provider
+):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+    (question,) = questions_of(web_db)
+    notes = web_db.scalars(select(NoteSource)).one()
+
+    response = client.post(f"/sources/{notes.id}/regenerate")
+    page = client.get(response.headers["HX-Redirect"]).text
+
+    assert [card.id for card in questions_of(web_db)] == [question.id]
+    # The fake provider has no more answers, so no cards could be made from the notes.
+    assert "card ready" not in visible_text(page)
+    assert "Making cards stopped early" not in page
+    assert "No cards made:" in visible_text(page)
+
+
+def test_deleted_notes_take_their_questions(client, web_db, three_kings, fake_provider):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+    notes = web_db.scalars(select(NoteSource)).one()
+
+    client.post(f"/sources/{notes.id}/delete")
+
+    assert questions_of(web_db) == []
+
+
+def test_the_card_list_shows_a_timeline_question_with_its_answer(client, three_kings, fake_provider):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+
+    text = visible_text(topic_page(client, three_kings))
+
+    assert "Place in time Kings of England: who ruled when?" in text
+    assert "from 1485 to 1509 → Henry VII" in text
+
+
+def test_the_type_can_be_switched_off(client, web_db, three_kings, fake_provider):
+    make_card(web_db, web_db.get(NoteSource, 1), question="Who built Nonsuch Palace?")
+    web_db.commit()
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+    settings_page = client.get("/settings").text
+    assert 'value="timeline_order" checked' in settings_page
+    assert "Place in time" in visible_text(settings_page)
+
+    kinds = [kind for kind in Kind if kind != Kind.TIMELINE_ORDER]
+    client.post("/settings", data={"questions_per_day": "10", "kinds": kinds, "color_scheme": "violet"})
+    quiz = start_quiz(client).text
+
+    assert "Card 1 of 1" in quiz
+    assert "Who built Nonsuch Palace?" in quiz
+
+
+def test_new_notes_without_new_questions_say_so_when_the_list_has_enough(
+    client, web_db, three_kings, fake_provider
+):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+    make_source(web_db, web_db.get(Topic, three_kings.id), text=SECOND_NOTES)
+    web_db.commit()
+    fake_provider.queue(SECOND)
+
+    update = read_notes(client, three_kings)
+
+    assert panel_text(update) == f"{NONE_FROM_NEW_NOTES} {QUESTIONS_BELOW}"
+
+
+def test_the_panel_says_where_the_questions_are_also_after_a_reload(
+    client, web_db, three_kings, fake_provider
+):
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+
+    assert panel_text(topic_page(client, three_kings)) == QUESTIONS_BELOW
+
+    (question,) = questions_of(web_db)
+    client.post(f"/cards/{question.id}/remove")
+
+    # A removed question is not made again, and is not in the list.
+    assert panel_text(topic_page(client, three_kings)) == ""
+    assert "<button" not in panel_of(topic_page(client, three_kings))
+
+
+def delete_the_notes_of_the_only_question(client, web_db, topic: Topic, fake_provider) -> None:
+    """Two notes with the same kings. The question belongs to the first, which is then deleted."""
+    make_source(web_db, web_db.get(Topic, topic.id), text=THREE_NOTES)
+    web_db.commit()
+    fake_provider.queue(THREE)
+    fake_provider.queue(THREE)
+    read_notes(client, topic)
+    first_notes = web_db.scalars(select(NoteSource).order_by(NoteSource.id)).first()
+    client.post(f"/sources/{first_notes.id}/delete")
+
+
+def test_the_button_makes_the_questions_that_are_missing_without_reading(
+    client, web_db, three_kings, fake_provider
+):
+    delete_the_notes_of_the_only_question(client, web_db, three_kings, fake_provider)
+    assert questions_of(web_db) == []
+
+    page = topic_page(client, three_kings)
+
+    assert panel_text(page) == f"{NOT_MADE_YET} {BUTTON}"
+    assert not is_grey(page)
+
+    response = tap(client, three_kings)
+
+    assert panel_text(response.text) == '1 new question, first in "Timeline questions" below.'
+    assert says_cards_changed(response)
+    assert update_urls(response.text) == []
+    assert len(fake_provider.calls) == 2
+    assert len(questions_of(web_db)) == 1
+    assert "<button" not in panel_of(topic_page(client, three_kings))
+
+
+def test_the_missing_questions_are_not_made_while_cards_are_made(client, web_db, three_kings, fake_provider):
+    delete_the_notes_of_the_only_question(client, web_db, three_kings, fake_provider)
+    notes = make_source(web_db, web_db.get(Topic, three_kings.id), status=SourceStatus.GENERATING)
+    notes.timeline_status = TimelineStatus.READ
+    web_db.commit()
+
+    page = topic_page(client, three_kings)
+    tap(client, three_kings)
+
+    assert is_grey(page)
+    assert panel_text(page) == f"{NOT_MADE_YET} {BUTTON} {CARDS_BEING_MADE}"
+    assert questions_of(web_db) == []
+
+
+def regenerate_questions(page: str) -> list[str]:
+    """What "Regenerate cards" asks before it does anything, once per notes."""
+    return re.findall(r'hx-post="/sources/\d+/regenerate"\s+hx-confirm="([^"]*)"', page)
+
+
+def test_regenerate_says_that_the_timeline_questions_stay(client, three_kings, fake_provider):
+    (before,) = regenerate_questions(topic_page(client, three_kings))
+    assert TIMELINE_QUESTIONS_STAY not in before
+
+    fake_provider.queue(THREE)
+    read_notes(client, three_kings)
+
+    for shown in (topic_page(client, three_kings), ask_for_card_lists(client, three_kings.id)):
+        (question,) = regenerate_questions(shown)
+        assert question.endswith(TIMELINE_QUESTIONS_STAY)

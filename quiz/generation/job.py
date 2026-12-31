@@ -30,9 +30,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from quiz.cards.checks import GeneratedCard
+from quiz.categories import has_timeline
 from quiz.daily_quiz import is_being_asked
 from quiz.db import session_scope
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
+from quiz.generation.timeline import new_timeline_cards
 from quiz.library import (
     UNFINISHED_STATUSES,
     SourceKey,
@@ -45,7 +47,7 @@ from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.importance import find_minor_cards
-from quiz.models import Card, NoteSource, SourceStatus, TimelineStatus, utc_now
+from quiz.models import Card, NoteSource, SourceStatus, TimelineStatus, Topic, utc_now
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
@@ -70,6 +72,9 @@ NO_CARDS_MESSAGE = "No cards could be made from these notes."
 THREAD_NAME_PREFIX = "generate-cards-"
 # Comparisons are long questions of which one a day is asked, so a few per upload are plenty.
 MAX_COMPARISONS = 2
+
+# Held from looking at what a topic's cards ask until the new timeline questions are saved.
+_timeline_cards_lock = threading.Lock()
 
 
 def start_generation(
@@ -97,6 +102,12 @@ def cards_are_being_made() -> bool:
     AI-chosen questions, or reading notes for a timeline.
     """
     return any(thread.name.startswith(THREAD_NAME_PREFIX) for thread in threading.enumerate())
+
+
+def thread_is_running(key: object) -> bool:
+    """Whether the thread that start_thread() started with this key is still at work."""
+    name = f"{THREAD_NAME_PREFIX}{key}"
+    return any(thread.name == name for thread in threading.enumerate())
 
 
 def run_generation(
@@ -384,6 +395,25 @@ def make_comparison(job: GenerationJob, section: str, other: OtherSection) -> No
         db.flush()
         allow_ai_questions_again(source.topic)
     job.cards_saved += 1
+
+
+# --- Questions from the timeline ------------------------------------------------------------------
+
+
+def add_timeline_cards(session_factory: SessionFactory, topic_id: int) -> int:
+    """Save the questions that the topic's timeline has and its cards don't ask yet, and return how many. No
+    model is asked. 0 for a topic that is gone or has no timeline any more.
+    """
+    # The lock is let go after the database has saved the cards, or two calls could make the same question.
+    with _timeline_cards_lock, session_scope(session_factory) as db:
+        topic = db.get(Topic, topic_id)
+        if topic is None or not has_timeline(topic):
+            return 0
+        new_cards = new_timeline_cards(db, topic)
+        db.add_all(make_card(notes, generated_card) for notes, generated_card in new_cards)
+        if new_cards:
+            allow_ai_questions_again(topic)
+    return len(new_cards)
 
 
 # --- Progress and problems ------------------------------------------------------------------------

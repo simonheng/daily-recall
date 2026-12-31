@@ -4,6 +4,7 @@ from quiz.question_types.match_pairs import MatchPairs
 from quiz.question_types.order_events import OrderEvents
 from quiz.question_types.sort_groups import SortGroups
 from quiz.question_types.spot_mistake import SpotMistake
+from quiz.question_types.timeline_order import TimelineOrder
 from quiz.question_types.who_am_i import Clue, WhoAmI
 
 
@@ -15,6 +16,14 @@ def order_events(*texts: str) -> OrderEvents:
 def match_pairs(*sides: tuple[str, str]) -> MatchPairs:
     sides = sides or (("Sennacherib", "Nineveh"), ("Sargon II", "Khorasan"), ("Ashurnasirpal II", "Nimrud"))
     return MatchPairs(pairs=[{"left": left, "right": right, "quote": f"{left}: q"} for left, right in sides])
+
+
+def timeline_order(*things: tuple[str, str]) -> TimelineOrder:
+    """Things as (name, when), in order of time."""
+    things = things or (("Henry VII", "1485"), ("Henry VIII", "1509"), ("Edward VI", "1547"))
+    return TimelineOrder(
+        things=[{"name": name, "when": when, "quote": f"{name}: q"} for name, when in things]
+    )
 
 
 def sort_groups(groups: list[str] | None = None, statement_groups: list[str] | None = None) -> SortGroups:

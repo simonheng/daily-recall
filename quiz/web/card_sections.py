@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from quiz.cards.search import search_cards
+from quiz.categories import has_timeline
 from quiz.library import all_cards_of_topic
-from quiz.models import Card
+from quiz.models import Card, Topic
+from quiz.question_types.registry import TIMELINE_KINDS
 
 
 @dataclass(frozen=True)
@@ -24,8 +26,9 @@ class CardSection:
 
 NOTES_SECTION = CardSection("notes", "Cards from your notes", is_main=True)
 AI_CHOSEN_SECTION = CardSection("ai-chosen", "AI-chosen cards", newest_first=True)
+TIMELINE_SECTION = CardSection("timeline", "Timeline questions", newest_first=True)
 # In the order they have on the page.
-CARD_SECTIONS = {section.name: section for section in (NOTES_SECTION, AI_CHOSEN_SECTION)}
+CARD_SECTIONS = {section.name: section for section in (NOTES_SECTION, AI_CHOSEN_SECTION, TIMELINE_SECTION)}
 
 
 @dataclass(frozen=True)
@@ -40,7 +43,22 @@ class ShownSection:
 
 
 def section_of(card: Card) -> CardSection:
+    # The kind decides first, also for a card with something that is not from the notes.
+    if card.kind in TIMELINE_KINDS:
+        return TIMELINE_SECTION
     return AI_CHOSEN_SECTION if card.ai_chosen else NOTES_SECTION
+
+
+def show_page_sections(db: Session, topic: Topic) -> list[ShownSection]:
+    """The sections on the page of the topic, in their order.
+
+    A hidden one is on the page too, so that its first cards can appear without a reload. Timeline questions
+    only come to a topic with a timeline, so another one has no place for them.
+    """
+    shown = [show_section(db, topic.id, section) for section in CARD_SECTIONS.values()]
+    if has_timeline(topic):
+        return shown
+    return [each for each in shown if not (each.section == TIMELINE_SECTION and each.is_hidden)]
 
 
 def show_section(db: Session, topic_id: int, section: CardSection, search: str = "") -> ShownSection:

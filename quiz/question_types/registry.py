@@ -13,6 +13,7 @@ from quiz.question_types.multiple_choice import MultipleChoice
 from quiz.question_types.order_events import OrderEvents
 from quiz.question_types.sort_groups import SortGroups
 from quiz.question_types.spot_mistake import SpotMistake
+from quiz.question_types.timeline_order import TimelineOrder
 from quiz.question_types.who_am_i import WhoAmI
 
 # In the order the settings page shows them. The special types also take turns in this order.
@@ -20,6 +21,7 @@ QUESTION_TYPES: list[type[QuestionType]] = [
     MultipleChoice,
     OrderEvents,
     MatchPairs,
+    TimelineOrder,
     SortGroups,
     SpotMistake,
     FreeText,
@@ -45,6 +47,7 @@ for _question_type in QUESTION_TYPES:
 TYPES_BY_KIND: dict[str, type[QuestionType]] = {each.kind: each for each in QUESTION_TYPES}
 KIND_LABELS: dict[str, str] = {each.kind: each.label for each in QUESTION_TYPES}
 LONG_KINDS: list[Kind] = [each.kind for each in QUESTION_TYPES if each.is_long]
+TIMELINE_KINDS: list[Kind] = [each.kind for each in QUESTION_TYPES if each.from_timeline]
 # The types made one card at a time by generate_special_card, in the order in which sections get them.
 SPECIAL_PROMPTS: dict[str, CardPrompt] = {
     each.kind: each.special_prompt for each in QUESTION_TYPES if each.special_prompt

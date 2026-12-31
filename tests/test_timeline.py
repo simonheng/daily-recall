@@ -1,11 +1,20 @@
-"""The rules of the timeline, without database or model: which things the app keeps, and how it lists them."""
+"""The rules of the timeline, without database or model: which things the app keeps, how it lists them, and
+which of them a question puts in order.
+"""
 
 import logging
 
 import pytest
 
 from quiz.models import TimelineEntry
-from quiz.timeline import UnusableThingError, checked_entry, merged_entries
+from quiz.timeline import (
+    UnusableThingError,
+    checked_entry,
+    comes_before,
+    groups_of,
+    in_clear_order,
+    merged_entries,
+)
 
 
 def thing(
@@ -131,6 +140,26 @@ def test_a_person_without_an_end_has_none():
     entry = checked("Henry VII became king in 1485.", "Henry VII", when="in 1485", start="1485")
 
     assert years(entry) == (1485, None)
+
+
+@pytest.mark.parametrize(
+    "words, saved",
+    [
+        ("In 879", "879"),
+        ("in 879", "879"),
+        ("IN 879", "879"),
+        ("in about 879", "about 879"),
+        ("879 BCE", "879 BCE"),
+        ("Around 879", "Around 879"),
+        ("From 879 to 899", "From 879 to 899"),
+        ("Inca year 879", "Inca year 879"),
+    ],
+)
+def test_a_time_is_saved_without_a_leading_in(words, saved):
+    entry = checked(f"Alfred became king. {words}.", "Alfred", when=words, start="879")
+
+    assert entry.when_text == saved
+    assert years(entry)[0] in (879, -879)
 
 
 def test_a_person_without_a_year_stays():
@@ -338,10 +367,22 @@ def test_an_event_needs_no_name_in_its_quote():
 
 
 def entry(
-    name: str, start: int | None = None, end: int | None = None, kind: str = "ruled", precision: str = "year"
+    name: str,
+    start: int | None = None,
+    end: int | None = None,
+    kind: str = "ruled",
+    precision: str = "year",
+    group: str = "",
+    when: str | None = None,
 ) -> TimelineEntry:
     return TimelineEntry(
-        name=name, kind=kind, group_name="", start_year=start, end_year=end, precision=precision
+        name=name,
+        kind=kind,
+        group_name=group,
+        start_year=start,
+        end_year=end,
+        precision=precision,
+        when_text=f"{start} to {end}" if when is None else when,
     )
 
 
@@ -440,3 +481,213 @@ def test_they_are_in_order_of_time_and_those_without_a_year_come_last():
     )
 
     assert [name for name, _, _ in merged] == ["Short", "Long", "AD", "Unknown"]
+
+
+# --- Which comes before which ----------------------------------------------------------------------
+
+
+def span(start: int, end: int | None = None, precision: str = "year") -> TimelineEntry:
+    return entry(f"{start} to {end}", start, end, precision=precision)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        (span(1485, 1509), span(1509, 1547)),
+        (span(-900, -600), span(-700, -500)),
+        (span(-495, -429), span(-470, -399)),
+        (span(1, None), span(3, 5)),
+        (span(1, 10), span(3, None)),
+        (span(-1400, -1301, "century"), span(-1300, -1201, "century")),
+        (span(1701, 1750), span(1801, 1900, "century")),
+        # "About" is ignored: the dates of one book fit each other.
+        (span(10, 20, "about"), span(11, 21, "about")),
+    ],
+    ids=[
+        "a shared year",
+        "overlapping",
+        "lives that overlap",
+        "no end first",
+        "no end second",
+        "two centuries",
+        "before a century",
+        "about",
+    ],
+)
+def test_one_comes_before_the_other(first, second):
+    assert comes_before(first, second)
+    assert not comes_before(second, first)
+
+
+@pytest.mark.parametrize(
+    "one, other",
+    [
+        (span(1, 5), span(1, 9)),
+        (span(1, 10), span(3, 5)),
+        (span(1, 10), span(3, 10)),
+        (span(1588, 1588), span(1588, 1588)),
+        (span(1, None), span(1, 5)),
+        (span(-1400, -1301, "century"), span(-1350, -1250)),
+        (span(1750, 1801), span(1801, 1900, "century")),
+        (span(1, None), span(101, 200, "century")),
+    ],
+    ids=[
+        "the same start",
+        "one inside the other",
+        "the same end",
+        "two events in one year",
+        "the same start and no end",
+        "overlapping a century",
+        "a shared year with a century",
+        "no end before a century",
+    ],
+)
+def test_neither_comes_before_the_other(one, other):
+    assert not comes_before(one, other)
+    assert not comes_before(other, one)
+
+
+def names_of(entries: list[TimelineEntry]) -> list[str]:
+    return [one.name for one in entries]
+
+
+def test_what_is_in_clear_order_stays_and_is_put_in_order_of_time():
+    things = [entry("C", 50, 60), entry("A", 10, 20), entry("B", 30, 40)]
+
+    assert names_of(in_clear_order(things)) == ["A", "B", "C"]
+
+
+def test_the_one_with_the_most_clashes_leaves_first(caplog):
+    caplog.set_level(logging.INFO, logger="quiz.timeline")
+    things = [entry("Empire", 1, 100), entry("A", 10, 20), entry("B", 30, 40), entry("C", 50, 60)]
+
+    assert names_of(in_clear_order(things)) == ["A", "B", "C"]
+    assert "Empire" in caplog.text
+
+
+@pytest.mark.parametrize("first_read", ["Armada", "Fire"])
+def test_of_two_with_as_many_clashes_the_one_read_last_leaves(first_read):
+    both = [entry("Armada", 1588, 1588), entry("Fire", 1588, 1588)]
+    in_read_order = sorted(both, key=lambda one: one.name != first_read)
+
+    assert names_of(in_clear_order(in_read_order)) == [first_read]
+
+
+def test_two_with_the_same_words_for_their_time_can_not_be_told_apart():
+    things = [entry("A", 10, 20, when="Then"), entry("B", 30, 40, when="then."), entry("C", 50, 60)]
+
+    assert names_of(in_clear_order(things)) == ["A", "C"]
+
+
+# --- The things of each question -------------------------------------------------------------------
+
+
+def kings(count: int, kind: str = "ruled", group: str = "Kings") -> list[TimelineEntry]:
+    """Kings who follow each other from the year 100, named 0, 1, 2 and so on: no name is in a time."""
+    return [
+        entry(str(number), 100 + 10 * number, 110 + 10 * number, kind, group=group) for number in range(count)
+    ]
+
+
+@pytest.mark.parametrize(
+    "count, expected",
+    [
+        (2, []),
+        (3, ["012"]),
+        (5, ["01234"]),
+        (6, ["0123", "2345"]),
+        (8, ["0123", "2345", "4567"]),
+        (9, ["0123", "2345", "5678"]),
+    ],
+)
+def test_long_lists_are_cut_into_groups_that_overlap(count, expected):
+    groups = groups_of(kings(count))
+
+    assert ["".join(names_of(group)) for group in groups] == expected
+
+
+def test_thirteen_give_four_groups_with_everyone_in_one():
+    groups = groups_of(kings(13))
+
+    assert [[int(name) for name in names_of(group)] for group in groups] == [
+        [0, 1, 2, 3],
+        [3, 4, 5, 6],
+        [6, 7, 8, 9],
+        [9, 10, 11, 12],
+    ]
+
+
+def test_kinds_and_groups_of_people_never_mix():
+    things = [
+        *kings(3),
+        *kings(3, "lived"),
+        *kings(3, group="Popes"),
+        *kings(3, group=""),
+        *kings(3, "event", group=""),
+        *kings(3, "period", group=""),
+    ]
+
+    groups = groups_of(things)
+
+    assert sorted((group[0].kind, group[0].group_name, len(group)) for group in groups) == [
+        ("event", "", 3),
+        ("lived", "Kings", 3),
+        ("period", "", 3),
+        ("ruled", "", 3),
+        ("ruled", "Kings", 3),
+        ("ruled", "Popes", 3),
+    ]
+    assert all(len({(one.kind, one.group_name) for one in group}) == 1 for group in groups)
+
+
+def test_a_group_written_in_another_case_is_the_same_group():
+    things = kings(3)
+    things[2].group_name = "kings."
+
+    assert len(groups_of(things)) == 1
+
+
+def test_what_has_no_year_is_in_no_question():
+    things = [*kings(2), entry("Unknown", group="Kings")]
+
+    assert groups_of(things) == []
+
+
+def test_what_left_in_a_clash_comes_back_when_nothing_that_stayed_clashes_with_it():
+    things = [
+        entry("A", 10, 30),
+        entry("B", 1, 100),
+        entry("E", 120, 140),
+        entry("D", 50, 150),
+        entry("C", 60, 90),
+    ]
+
+    assert names_of(in_clear_order(things)) == ["A", "C", "E"]
+
+
+@pytest.mark.parametrize("naming_first", [True, False])
+def test_two_clash_when_the_time_of_one_names_the_other(naming_first):
+    pair = [entry("Edward", 30, 40, when="from 30, when Henry died"), entry("Henry", 10, 20)]
+    things = [*(pair if naming_first else pair[::-1]), entry("Mary", 50, 60)]
+
+    # Of the two, the one read last leaves.
+    assert names_of(in_clear_order(things)) == [("Edward" if naming_first else "Henry"), "Mary"]
+
+
+def test_a_thing_whose_time_names_it_is_in_no_question():
+    named = entry("Henry", 40, 50, group="Kings", when="in 40, and Henry died in 50")
+
+    groups = groups_of([*kings(3), named])
+
+    assert ["".join(names_of(group)) for group in groups] == ["012"]
+    assert "Henry" in names_of(merged_entries([named]))
+
+
+@pytest.mark.parametrize("when", ["In the 1840s", "the mid-1840's", "the 40s BC"])
+def test_a_decade_is_in_no_question_but_stays_on_the_list(when):
+    decade = entry("Unrest", 40, 50, group="Kings", when=when)
+
+    groups = groups_of([*kings(3), decade])
+
+    assert ["".join(names_of(group)) for group in groups] == ["012"]
+    assert "Unrest" in names_of(merged_entries([decade]))

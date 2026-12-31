@@ -6,8 +6,6 @@
 <div class="{{ "card-row" if origin == "topic" else "card-tools" }}" hx-target="this" hx-swap="outerHTML">
   <form class="stacked-form" hx-post="/cards/{{ card.id }}">
     <input type="hidden" name="origin" value="{{ origin }}">
-    {% if error %}<p class="error">{{ error }}</p>{% endif %}
-
     <label class="label" for="question-{{ card.id }}">Question</label>
     <textarea id="question-{{ card.id }}" name="question" rows="3">{{ edit.question }}</textarea>
 
@@ -34,6 +32,8 @@
                 rows="{{ 5 if text | length > 120 else 2 }}">{{ text }}</textarea>
     {% endfor %}
 
+    {# Here, as at the top of a long form it would be off the screen when Save is tapped. #}
+    {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
     <div class="row-actions">
       <button class="button button-primary" type="submit">Save</button>
       <button class="button" type="button" hx-get="/cards/{{ card.id }}?origin={{ origin }}">Cancel</button>

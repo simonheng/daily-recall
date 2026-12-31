@@ -10,7 +10,8 @@ from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.schemas import TEXT, list_of, object_with, one_of
 from quiz.models import TimelineEntry, TimelineKind, YearPrecision
 from quiz.notes.chunking import split_into_sections
-from quiz.timeline import ERA_SIGNS, UnusableThingError, checked_entry
+from quiz.time_words import ERA_SIGNS
+from quiz.timeline import UnusableThingError, checked_entry
 
 logger = logging.getLogger(__name__)
 

@@ -25,7 +25,7 @@ class CardEdit:
     """What the user typed in the edit form. Which fields count depends on the kind of card."""
 
     question: str
-    # Not for order, match, sort and spot: their answer is made from `texts`.
+    # Not for order, match, timeline, sort and spot: their answer is made from `texts`.
     answer: str = ""
     # Only for multiple choice.
     choices: list[str] = field(default_factory=list)
@@ -54,7 +54,7 @@ def update_card(db: Session, card: Card, edit: CardEdit) -> None:
     choices = [choice.strip() for choice in edit.choices]
     content = edited_content(card, edit.texts)
 
-    # Order, match, sort and spot have no answer of their own: it follows from their texts.
+    # Order, match, timeline, sort and spot have no answer of their own: it follows from their texts.
     answer = content.solution() or answer
     if not question or not answer:
         raise CardEditError("Question and answer can't be empty.")

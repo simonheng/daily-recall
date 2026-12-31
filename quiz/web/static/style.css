@@ -634,6 +634,8 @@ progress::-moz-progress-bar {
 
 /* The list is a part of its panel: the padding of its title is there to tap it, not to make room. */
 #timeline-found {
+  /* The same space above it with and without a hint, which ends its part of the panel without a margin. */
+  margin-top: 1em;
   margin-bottom: -0.5rem;
 }
 
@@ -813,7 +815,7 @@ progress::-moz-progress-bar {
   font-weight: bold;
 }
 
-/* --- Order, match and sort --------------------------------------------------------------------------- */
+/* --- Order, match, timeline and sort ----------------------------------------------------------------- */
 
 .places,
 .solved-items {

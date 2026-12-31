@@ -1,4 +1,4 @@
-"""The rating of the tap questions with one retry: order, match, sort and spot the mistake."""
+"""The rating of the tap questions with one retry: order, match, timeline, sort and spot the mistake."""
 
 from quiz.models import Rating
 

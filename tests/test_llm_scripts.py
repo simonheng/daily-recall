@@ -8,8 +8,10 @@ import anthropic
 import httpx
 import pytest
 
+from quiz import timeline
 from quiz.config import Settings
 from quiz.llm import card_requests, fairness
+from quiz.llm import timeline as llm_timeline
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.anthropic import AnthropicProvider
 from quiz.llm.base import LLMError
@@ -31,6 +33,8 @@ from tests.raw_cards import (
     importance_answer,
     other_answers_response,
     rewrite_response,
+    ruler,
+    things,
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
@@ -301,8 +305,8 @@ def test_evaluation_compares_the_two_samples(capsys):
 
 @pytest.fixture
 def restore_loggers():
-    """eval_generation.main() adds a handler to two loggers and lowers their level."""
-    loggers = [card_requests.logger, fairness.logger]
+    """eval_generation.main() adds a handler to these loggers and lowers their level."""
+    loggers = [card_requests.logger, fairness.logger, llm_timeline.logger, timeline.logger]
     before = [(logger, list(logger.handlers), logger.level) for logger in loggers]
     yield
     for logger, handlers, level in before:
@@ -549,3 +553,28 @@ def test_evaluation_does_not_check_a_detail(capsys, tmp_path):
 
     assert provider.responses == []
     assert "SUSPECTED" not in capsys.readouterr().out
+
+
+def test_evaluation_prints_the_timeline_what_was_dropped_and_the_questions(
+    monkeypatch, capsys, tmp_path, restore_loggers
+):
+    notes = tmp_path / "english_kings.md"
+    reigns = [("Henry VII", "1485", "1509"), ("Henry VIII", "1509", "1547"), ("Edward VI", "1547", "1553")]
+    lines = [f"{name} ruled from {start} to {end}." for name, start, end in reigns]
+    notes.write_text("\n".join([*lines, "A war raged from 1486 to 1550."]), encoding="utf-8")
+    spanning = ruler("A war", "1486", "1550") | {"quote": "A war raged from 1486 to 1550"}
+    not_in_notes = ruler("Mary I", "1553", "1558")
+    answer = things(*[ruler(*reign) for reign in reigns], spanning, not_in_notes)
+    monkeypatch.setattr(eval_generation, "get_settings", lambda: llm_settings(**MOCK_FOR_BOTH))
+    monkeypatch.setattr(eval_generation, "get_card_maker", lambda settings: FakeProvider([answer]))
+    monkeypatch.setattr(sys, "argv", ["eval_generation.py", "--timeline", str(notes)])
+
+    assert eval_generation.main() == 0
+
+    output = capsys.readouterr().out
+    assert "[ruled] from 1485 to 1509 | Henry VII | Kings of England" in output
+    assert "DROPPED: Dropped from the timeline (its quote is not in the notes)" in output
+    assert "Left 'A war' out of the questions" in output
+    assert "Kings of England: who ruled when?" in output
+    assert "from 1547 to 1553 → Edward VI" in output
+    assert "4 things found, 1 question." in output

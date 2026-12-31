@@ -96,6 +96,19 @@ SPECIAL_CARDS = {
     },
 }
 
+# The app makes these without a model, but like every kind they can be imported.
+TIMELINE_CARD = {
+    "kind": Kind.TIMELINE_ORDER,
+    "question": "Assyria: what happened when?",
+    "content": {
+        "things": [
+            {"name": "The army reform", "when": "in 745 BC", "quote": "reformed the army in 745 BC"},
+            {"name": "Samaria falls", "when": "After him", "quote": "After him Sargon II took Samaria."},
+            {"name": "Nineveh falls", "when": "in 612 BC", "quote": "destroyed Nineveh in 612 BC"},
+        ]
+    },
+}
+
 COMPARISON = {
     "question": "Why did Rome's empire last longer than Assyria's?",
     "answer": "Rome shared citizenship, while Assyria was cruel to its enemies.",

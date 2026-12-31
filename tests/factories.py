@@ -23,6 +23,25 @@ CONTENT_EXAMPLES = {
             {"left": "Epictetus", "right": "Was a slave", "quote": "Epictetus had been a slave."},
         ]
     },
+    Kind.TIMELINE_ORDER: {
+        "things": [
+            {
+                "name": "Henry VII",
+                "when": "from 1485 to 1509",
+                "quote": "Henry VII ruled from 1485 to 1509.",
+            },
+            {
+                "name": "Henry VIII",
+                "when": "from 1509 to 1547",
+                "quote": "Henry VIII ruled from 1509 to 1547.",
+            },
+            {
+                "name": "Edward VI",
+                "when": "from 1547 to 1553",
+                "quote": "Edward VI ruled from 1547 to 1553.",
+            },
+        ]
+    },
     Kind.SORT_GROUPS: {
         "groups": ["Stoics", "Epicureans"],
         "statements": [

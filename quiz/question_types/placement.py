@@ -1,8 +1,8 @@
-"""What order, match and sort have in common: things are put in places, with one retry.
+"""What order, match, timeline and sort have in common: things are put in places, with one retry.
 
-A place is a position in the order, an item to match or a statement to sort. A choice is the event, the match
-or the group put there. Places and choices are known by their index, so an answer is a list with one choice
-per place: `placements[place] == choice`.
+A place is a position in the order, an item to match, a time or a statement to sort. A choice is the
+event, the match, the name or the group put there. Places and choices are known by their index, so an
+answer is a list with one choice per place: `placements[place] == choice`.
 
 Every tap is a round trip, so an answer in progress (`PuzzleState`) travels in hidden form fields. The page
 only offers possible moves. A form can hold anything, though, so everything that comes in is checked, and
@@ -23,7 +23,7 @@ NOT_PLACED = -1
 
 
 class PlacementQuestion(QuestionType):
-    """The base of order, match and sort. A new type like these fills in the abstract methods."""
+    """The base of order, match, timeline and sort. A new type like these fills in the abstract methods."""
 
     # True when one choice can go in several places. The places are then shuffled, and not the choices.
     choices_can_repeat: ClassVar[bool] = False

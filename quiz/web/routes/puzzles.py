@@ -1,7 +1,8 @@
-"""The tap questions with one retry: order events, match pairs, sort into groups and spot the mistake.
+"""The tap questions with one retry: order events, match pairs, timeline, sort into groups and spot the
+mistake.
 
-Order, match and sort: every tap sends the placements so far and one move (/quiz/place) and gets the question
-back with the move made. "Check" (/quiz/check) appears once everything is placed.
+Order, match, timeline and sort: every tap sends the placements so far and one move (/quiz/place) and gets the
+question back with the move made. "Check" (/quiz/check) appears once everything is placed.
 
 Spot the mistake: every tap on a word is an answer (/quiz/spot).
 

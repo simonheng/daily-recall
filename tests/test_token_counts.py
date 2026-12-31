@@ -69,13 +69,16 @@ def test_the_two_roles_are_counted_apart(database_file):
 
 
 def test_counts_from_several_threads_never_raise_or_count_too_much(database_file):
+    # Saved before the threads start: when they all get in each other's way, all of their counts are lost.
+    add_tokens(database_file, CARDS, 10, 1)
+
     with ThreadPoolExecutor(max_workers=8) as threads:
         # list() raises what one of them raised.
         list(threads.map(lambda _: add_tokens(database_file, CARDS, 10, 1), range(200)))
 
     tokens_read, tokens_written, _ = saved(database_file)[CARDS]
     # Some may be lost, as none waits for another, but what is there was counted once.
-    assert 0 < tokens_written <= 200
+    assert 1 <= tokens_written <= 201
     assert tokens_read == 10 * tokens_written
 
 

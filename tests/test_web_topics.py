@@ -391,7 +391,8 @@ def test_topic_page_names_every_type(client, web_db):
     for label in KIND_LABELS.values():
         assert label in page
     assert "with The Republic" in page
-    assert f"Cards from your notes ({len(KIND_LABELS)})" in page
+    assert f"Cards from your notes ({len(KIND_LABELS) - 1})" in page
+    assert "Timeline questions (1)" in page
 
 
 # --- While cards are being made --------------------------------------------------------------------

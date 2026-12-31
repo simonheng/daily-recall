@@ -43,10 +43,10 @@ on the same day.
 | Topic | Decision |
 |---|---|
 | Flashcards | Gone. Existing ones become free-text questions, keeping their review history |
-| Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, sort into groups, spot the mistake |
+| Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, place in time, sort into groups, spot the mistake |
 | Typed types (graded by the LLM) | Free text, who or what am I, compare across topics, defend a view |
 | Interaction | Tap only, no drag and drop, no JavaScript beyond HTMX |
-| Mistakes in order / match / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
+| Mistakes in order / match / timeline / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
 | Long types (compare, defend) | One per day when there is one to ask, always the last card of the session |
 | Order of the cards | Due cards first, those due longest first, then new cards. Equally urgent ones come in random order: those due on the same quiz day, and all new cards of all topics |
 | Defend a view | Two rounds: the user's case, the LLM's objection, the user's reply, then the verdict |
@@ -63,6 +63,7 @@ Kind names are the values of `Card.kind`.
 | `multiple_choice` | A question with 4 options | Right = Good, wrong = Again. Saved at once, no retry |
 | `order_events` | 3-5 events in random order, to tap from first to last | One-retry rule, saved at once |
 | `match_pairs` | 3-5 items and their matches in random order, to tap in pairs: an item, then its match | One-retry rule, saved at once |
+| `timeline_order` | 3-5 times in order, and names in random order to tap to them: a time, then its name. "Place in time" on the pages; see "Timeline" | One-retry rule, saved at once |
 | `sort_groups` | 4-6 statements, each with a button for each of the 2-3 groups | One-retry rule, saved at once |
 | `spot_mistake` | A short passage from the notes with one fact changed, to tap the wrong word | One-retry rule, saved at once |
 | `free_text` | A question, with a box to type an answer | LLM verdict suggests a rating, the user can override |
@@ -215,6 +216,41 @@ loose facts. So a section often gives no puzzle, on purpose: most notes do not h
 - Only new cards from the LLM are judged, not cards from `scripts/import_cards.py`, saved ones or edited ones.
   [Views to defend](#which-views-are-kept) are judged in the same way.
 
+### Timeline
+
+Called "Place in time" on the pages. "Kings and queens of England: who ruled when?" with the times in order, such as
+"from 1485 to 1509", and the names shuffled. It plays like match pairs, with its own words on the page. The edit form has "Name 1", "When 1" and so on.
+
+No model writes these cards. The button "Make timeline questions" of a topic marked as History or Philosophy reads its
+unread notes for the [timeline](ARCHITECTURE.md#the-timeline), and the app then makes the questions from what is on it
+([generation/timeline.py](../quiz/generation/timeline.py)), also when not all notes could be read.
+
+- **One kind per question**, and for people one group: a king and a battle never share one, as most battles fall inside a
+  reign. The app writes the question: "<group>: who ruled when?", "who lived when?" or "who worked when?" for people, and
+  "<title of the topic>: what happened when?" for events or "which was when?" for empires and ages. People without a
+  group are a group of their own, asked with the title of the topic.
+- **One thing comes before another** when it starts earlier *and* ends earlier. So lives that overlap are fine, and two
+  empires that overlap. An empire inside a longer one is not, nor a battle inside a war, nor two events in one year. When
+  one has no end, only the starts count. With a century, the first must end before the second starts. "c." is ignored,
+  as the dates of one book fit each other.
+- **The words for the time must not give it away or blur it.** A thing whose own name is in them gets no question, and
+  neither does a decade, such as "the 1840s": it counts as its first year, while its other years are just as right.
+  Both stay on the list. Two things clash when the words for the time of one have the name of the other.
+- **What does not fit goes out:** as long as two things have no clear order, the one with the most such clashes leaves,
+  and of several with as many the one read last. So an empire that spans all the others leaves, and not the others. Two
+  things with the same words for their time clash too. Then each thing that left but clashes with none that stayed comes
+  back, in the order of reading.
+- **Groups:** 3 to 5 things are one question. From 6 on, groups of 4 overlap, about one for every three things: nine
+  kings give the 1st to 4th, the 3rd to 6th and the 6th to 9th.
+- **Nothing twice:** a question is only made when it has a thing whose time no card of the topic asks yet, removed cards
+  too. A timeline question asks it when it has the name, or the same words for the time from the same sentence, so that
+  a name changed by hand does not bring the question back. So does an order-events card that quotes the same sentence,
+  and a match-pairs card with a pair that has both the name and the words for the time.
+- A card is a **snapshot** with its own names, times and quotes. It belongs to the newest notes it quotes: "Delete notes"
+  of those deletes it, and of older ones leaves it. "Regenerate cards" leaves it, with its schedule and answers.
+- The topic page lists these cards under "Timeline questions", the newest first, and they are not counted in the list of
+  notes. Which section a card is in follows from its kind first, and then from whether it is AI-chosen.
+
 ### Spot the mistake
 
 - Every word of the passage can be tapped, so the size of a button never gives the answer away. Any word of the wrong
@@ -315,7 +351,7 @@ What such a card is:
   which is what **Remove** does. `Card.is_active`, and `ACTIVE_CARDS` for queries, mean neither of the two.
 - `Card.other_answer`: for a card left out because of its question, the answer that may be right too. It comes from the
   model's own knowledge. Empty for a small detail, so there is no column for the reason.
-- `Card.answer`: for the four item types (order, match, sort, spot) a readable solution made from `content`.
+- `Card.answer`: for the five item types (order, match, timeline, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage. Empty only for an AI-chosen card.
 - `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards".
@@ -384,6 +420,9 @@ class OrderEvents(PlacementQuestion): events: list[Event]      # 3-5, in the rig
 class Pair(BaseModel): left: str; right: str; quote: str
 class MatchPairs(PlacementQuestion): pairs: list[Pair]         # 3-5, no text used twice on a side
 
+class TimedThing(BaseModel): name: str; when: str; quote: str
+class TimelineOrder(PlacementQuestion): things: list[TimedThing]  # 3-5, in order of time, names and whens all differ
+
 class Statement(BaseModel): text: str; group: str; quote: str
 class SortGroups(PlacementQuestion):
     groups: list[str]                                          # 2-3, all different
@@ -415,6 +454,7 @@ class QuestionType(BaseModel):
     special_prompt: ClassVar[CardPrompt | None] = None         # for a type made one card at a time
     puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None    # order, match, sort, defend: the LLM judges a new card
     is_long: ClassVar[bool] = False                            # at most one a day, as the last card
+    from_timeline: ClassVar[bool] = False                      # timeline: listed apart, and Regenerate leaves it
     hides_topic_title: ClassVar[bool] = False                  # who_am_i: the title only comes with the answer
 
     def quotes(self) -> list[str]                              # quotes that must be in the card's own notes
@@ -439,7 +479,7 @@ class TypedQuestion(QuestionType)                              # the user types 
     def quotes_for_grading(self, card) -> str                  # for the LLM in /quiz/grade: free text gets
                                                                # Card.source_quote, compare_topics the quotes of
                                                                # both topics with titles
-class PlacementQuestion(QuestionType)                          # placement.py: order, match and sort
+class PlacementQuestion(QuestionType)                          # placement.py: order, match, timeline and sort
 
 def first_problem(error: ValidationError) -> str               # what is wrong with a content, in plain words
 ```
@@ -452,6 +492,7 @@ QUESTION_TYPES: list[type[QuestionType]]
 TYPES_BY_KIND: dict[str, type[QuestionType]]
 KIND_LABELS: dict[str, str]
 LONG_KINDS = [compare_topics, defend_view]
+TIMELINE_KINDS = [timeline_order]                              # the types with from_timeline
 SPECIAL_PROMPTS: dict[str, CardPrompt]                         # only the types with a special_prompt: order_events,
                                                                # match_pairs, sort_groups, spot_mistake, who_am_i,
                                                                # defend_view; the order in which sections get them
@@ -469,6 +510,7 @@ What is checked later, because it needs the notes or the answer, or only holds f
 | `who_am_i` | a clue contains the answer | the same |
 | `sort_groups` | a statement contains the name of a group | - |
 | `match_pairs` | a match contains the name of an item, its own or another one | - |
+| `timeline_order` | -, as the app makes them from the timeline | - |
 | `order_events` | the notes don't say a `when`, or two events have the same date (both explained under "Which puzzles are kept") | - |
 
 In the edit form the user may write anything, except a clue with the answer. `WhoAmI.reveals_answer(answer)` says whether
@@ -482,11 +524,13 @@ accents, punctuation and a leading "the". The models put every text on one line.
 
 ### `quiz/question_types/placement.py` (core)
 
-Order, match and sort put choices in places. A place is a position in the order, an item to match or a statement to
-sort; a choice is the event, the match or the group put there. `placements[place] == choice`, both as indexes:
+Order, match, timeline and sort put choices in places. A place is a position in the order, an item to match, a time or
+a statement to sort; a choice is the event, the match, the name or the group put there. `placements[place] == choice`,
+both as indexes:
 
 - order: position -> index of the event in `content.events`
 - match: index of the pair -> index of the pair whose right side was chosen
+- timeline: index of the thing -> index of the thing whose name was chosen
 - sort: index of the statement -> index of the group
 
 A new type like these fills in the seven abstract methods of `PlacementQuestion`; the rest is written once:
@@ -501,7 +545,7 @@ class PlacementQuestion(QuestionType):
     def right_placements(self) -> list[int]                    # abstract: per place, the index of the right choice
 
     choices_can_repeat: ClassVar[bool] = False                 # sort: True, and the places are shuffled instead
-    emptied_place_is_next: ClassVar[bool] = False              # match: True
+    emptied_place_is_next: ClassVar[bool] = False              # match and timeline: True
     def answer_line(self, place: str, choice: str) -> str      # "Ashur → the first capital"; order has its own
     def solution(self) -> str                                  # one answer_line per place; sort has its own
     def answer_text(self, placements: list[int]) -> str        # the given answer, to save with the review
@@ -522,7 +566,7 @@ can't come from the page itself. That includes `NOT_PLACED`, which `check_placem
 
 ### `quiz/question_types/one_retry.py` (core)
 
-The rating of order, match, sort and spot the mistake:
+The rating of order, match, timeline, sort and spot the mistake:
 
 ```python
 def puzzle_rating(attempt: int, all_right: bool) -> int | None  # attempt is 1 or 2. None: offer the retry
@@ -566,6 +610,38 @@ def judge_debate(provider, view, notes, expected_argument, argument, objection, 
 `clue_rating` raises ValueError for values that can't come from the page itself. `check_answer`, `shorten_answer`,
 `is_right_guess`, `raise_objection` and `judge_debate` raise LLMError when the model can't be reached or gives no
 usable answer. For `check_answer` anything but a clear yes is a no.
+
+The templates of match pairs and timeline share their form, `partials/match_places.html`, and give it their own words.
+
+### `quiz/timeline.py` and `quiz/time_words.py` (core)
+
+The rules of the timeline, without database or model:
+
+```python
+def checked_entry(thing: object, notes: str) -> TimelineEntry  # a thing as the model wrote it; UnusableThingError
+def merged_entries(entries) -> list[TimelineEntry]             # each once, in order of time, without a year last
+def comes_before(first, second) -> bool                        # clearly: neither is inside the other
+def in_clear_order(entries) -> list[TimelineEntry]             # those of which every two have a clear order
+def groups_of(entries) -> list[list[TimelineEntry]]            # the things of each question, of those that can be asked
+
+# time_words.py: what the words of a time mean
+def numbers_meant(words: str) -> set[int]                      # "1914-18" means 1914 and 1918
+def names_a_decade(words: str) -> bool                         # "the 1840s"
+def ordinals_in(words: str) -> set[int]                        # "the 5th century"
+def written_era(words: str) -> str | None                      # "BC", "AD", "BC to AD" or None
+def first_and_last_year(number, sign, precision) -> tuple[int, int]
+```
+
+`entries` of `in_clear_order` and `groups_of` are in the order they were read.
+
+### `quiz/generation/timeline.py` (core)
+
+```python
+def new_timeline_cards(db, topic) -> list[tuple[NoteSource, GeneratedCard]]   # with the notes each belongs to
+def questions_about(topic_title, entries, cards) -> list[tuple[list[TimelineEntry], GeneratedCard]]
+                                                               # those that `cards` don't ask yet, no database;
+                                                               # also for scripts/eval_generation.py --timeline
+```
 
 ### `quiz/cards/checks.py` (core)
 
@@ -730,8 +806,8 @@ out:
 
 - `content` has the shape of the kind's class in `quiz/question_types/`. `multiple_choice`, `free_text` and
   `defend_view` have none.
-- order, match, sort and spot need no `answer` and `source_quote`: both are made from `content`. `who_am_i` needs an
-  `answer`, but its `source_quote` is made from the clues.
+- order, match, timeline, sort and spot need no `answer` and `source_quote`: both are made from `content`. `who_am_i` needs
+  an `answer`, but its `source_quote` is made from the clues.
 - `spot_mistake` and `who_am_i` need no `question`: they get a standard one.
 - The LLM answers every card request with `{"cards": [raw card, ...]}`. For special cards and comparisons the app fills in
   `kind` itself. The other answers are `{"verdict": ..., "feedback": ...}` for `grade_answer` and `judge_debate`,
@@ -786,7 +862,10 @@ with sections from other topics.
 - `run_generation` and `start_generation` take two functions: one gives the card maker, the other the answer checker.
   Both are needed, so that no card is sent to a model that was not chosen for it.
 - `cards_are_being_made()` says whether such a thread is running, also for notes that were deleted meanwhile. A backup is
-  not restored then.
+  not restored then. `thread_is_running(key)` asks for one of them.
+- `add_timeline_cards(session_factory, topic_id) -> int` saves the new [timeline](#timeline) questions of a topic, under
+  a lock so that two calls don't make the same one. `timeline_job.py` calls it at the end of every reading, and the
+  button does when there is nothing left to read.
 - `check_typed_questions` saves what came of each card right away, with `save_question_check`: it looks whether the notes
   are still there, whether the card is untouched (`is_untouched` in `quiz/library.py`) and not being asked, and writes, all
   in one transaction. No database session is open during a request.
@@ -839,8 +918,14 @@ true while it runs. `mark_interrupted_sources_failed` gives a search a message o
   `GET /topics/{id}/ai-questions/progress?cards_before=` every 2 seconds while the search runs: 204 until it is over,
   then the panel. `ai_questions_panel(settings, db, topic, cards_before=None)` in
   `quiz/web/ai_questions.py` works out what the panel shows.
-- `GET /topics/{id}/cards/{section}?search=` is what the search field of a section of cards asks for, with `notes` or
-  `ai-chosen` as the section: its active cards, or what the search found in it, and for their own places its numbers.
+- `POST /topics/{id}/timeline` is the button "Make timeline questions", and
+  `GET /topics/{id}/timeline/progress?cards_before=` what its panel asks every 2 seconds, as for AI-chosen questions.
+  `timeline_panel(db, topic, cards_before=None)` in `quiz/web/timeline_panel.py` works out what it shows. With all notes
+  read, the button is there while `new_timeline_cards` finds questions that no card asks. A tap then makes them at once
+  and answers with the finished panel, as nothing is read.
+- `GET /topics/{id}/cards/{section}?search=` is what the search field of a section of cards asks for, with `notes`,
+  `ai-chosen` or `timeline` as the section: its active cards, or what the search found in it, and for their own places
+  its numbers.
   For `notes` also the list of notes and the left-out cards. The sections are in `quiz/web/card_sections.py`.
 - `POST /cards/{id}/put-back` puts a left-out or removed card back, and `POST /cards/{id}/remove` removes a card. Both
   answer with nothing but the header `HX-Trigger`, after which every section's field asks for its list. So do the two progress
@@ -853,8 +938,8 @@ true while it runs. `mark_interrupted_sources_failed` gives a search a message o
 | Route | Used by | Fields besides `card_id` |
 |---|---|---|
 | `/quiz/choose` | multiple choice | `choice` |
-| `/quiz/place` | order, match, sort: one tap | `placements`, `first_try`, `move` ("place:choice", choice -1 takes out) |
-| `/quiz/check` | order, match, sort: Check | `placements`, `first_try` |
+| `/quiz/place` | order, match, timeline, sort: one tap | `placements`, `first_try`, `move` ("place:choice", choice -1 takes out) |
+| `/quiz/check` | order, match, timeline, sort: Check | `placements`, `first_try` |
 | `/quiz/spot` | spot the mistake | `word`, `first_tap` |
 | `/quiz/grade` | free text, compare | `answer_text` |
 | `/quiz/guess`, `/quiz/next-clue` | who am I | `clues_shown`, `guess` |

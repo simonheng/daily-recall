@@ -2,6 +2,7 @@
 
 import threading
 
+import pytest
 from sqlalchemy import select
 
 from quiz.generation.job import (
@@ -12,7 +13,7 @@ from quiz.generation.timeline_job import run_timeline, start_timeline
 from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
-from quiz.models import NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
+from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from tests.factories import make_source, make_topic
 from tests.raw_cards import ruler, things
 
@@ -211,3 +212,42 @@ def test_a_reading_left_by_a_restart_is_unread_again(session_factory):
     with session_factory() as db:
         # The cards of the notes are as they were.
         assert first_notes(db).status == SourceStatus.DONE
+
+
+THREE_NOTES = "Henry VII ruled from 1485 to 1509. Henry VIII ruled from 1509 to 1547. " + (
+    "Edward VI ruled from 1547 to 1553."
+)
+THREE = things(
+    ruler("Henry VII", "1485", "1509"),
+    ruler("Henry VIII", "1509", "1547"),
+    ruler("Edward VI", "1547", "1553"),
+)
+
+
+def question_count(session_factory) -> int:
+    with session_factory() as db:
+        return len(db.scalars(select(Card)).all())
+
+
+@pytest.mark.parametrize(
+    "after", [[], [LLMError("No answer.")], [RuntimeError("boom")]], ids=["all read", "failed", "crashed"]
+)
+def test_the_questions_are_made_at_the_end_also_after_a_failure(session_factory, after):
+    topic_id = add_topic(session_factory, THREE_NOTES, *["More."] * len(after))
+
+    read(session_factory, topic_id, THREE, *after)
+
+    assert question_count(session_factory) == 1
+
+
+def test_no_questions_for_a_topic_that_was_unmarked_while_it_was_read(session_factory):
+    topic_id = add_topic(session_factory, THREE_NOTES)
+
+    def unmark(db) -> None:
+        db.get(Topic, topic_id).categories = []
+
+    provider = DuringTheFirstRequest(session_factory, unmark, [THREE])
+
+    run_timeline(session_factory, lambda: provider, topic_id)
+
+    assert question_count(session_factory) == 0

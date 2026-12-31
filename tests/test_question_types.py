@@ -12,6 +12,7 @@ from quiz.question_types.kinds import Kind
 from quiz.question_types.order_events import OrderEvents
 from quiz.question_types.placement import PlacementQuestion
 from quiz.question_types.registry import (
+    KIND_LABELS,
     QUESTION_TYPES,
     SPECIAL_KINDS,
     load_content,
@@ -20,7 +21,14 @@ from quiz.question_types.registry import (
 from quiz.question_types.sort_groups import SortGroups
 from quiz.question_types.who_am_i import Clue, WhoAmI
 from quiz.web.helpers import TEMPLATES_DIR
-from tests.card_contents import match_pairs, order_events, sort_groups, spot_mistake, who_am_i
+from tests.card_contents import (
+    match_pairs,
+    order_events,
+    sort_groups,
+    spot_mistake,
+    timeline_order,
+    who_am_i,
+)
 from tests.factories import make_example_card
 from tests.raw_cards import GOOD_CHOICES, SECTION, free_text, multiple_choice
 
@@ -205,6 +213,7 @@ def test_texts_are_put_on_one_line():
     [
         (Kind.ORDER_EVENTS, order_events()),
         (Kind.MATCH_PAIRS, match_pairs()),
+        (Kind.TIMELINE_ORDER, timeline_order()),
         (Kind.SORT_GROUPS, sort_groups()),
         (Kind.SPOT_MISTAKE, spot_mistake()),
         (Kind.WHO_AM_I, who_am_i()),
@@ -393,6 +402,37 @@ def test_first_problem_leaves_out_technical_details():
     assert first_problem(error.value) == "The wrong phrase must differ from the right phrase."
 
 
+@pytest.mark.parametrize("count", [2, 6])
+def test_a_timeline_question_needs_three_to_five_things(count):
+    with pytest.raises(ValidationError):
+        timeline_order(*[(f"name {number}", f"when {number}") for number in range(count)])
+
+
+def test_a_timeline_question_uses_no_name_and_no_time_twice():
+    with pytest.raises(ValidationError, match="The names must all be different."):
+        timeline_order(("Henry", "1485"), ("henry", "1509"), ("Edward", "1547"))
+    with pytest.raises(ValidationError, match="The times must all be different."):
+        timeline_order(("Henry", "in 1485"), ("Mary", "In 1485."), ("Edward", "1547"))
+
+
+def test_the_places_of_a_timeline_question_are_the_times():
+    content = timeline_order()
+
+    assert content.place_texts() == ["1485", "1509", "1547"]
+    assert content.choice_texts() == ["Henry VII", "Henry VIII", "Edward VI"]
+    assert content.solution() == "1485 → Henry VII\n1509 → Henry VIII\n1547 → Edward VI"
+    assert content.quotes() == ["Henry VII: q", "Henry VIII: q", "Edward VI: q"]
+    assert list(content.editable_texts()) == ["Name 1", "When 1", "Name 2", "When 2", "Name 3", "When 3"]
+
+
+def test_a_timeline_question_is_called_place_in_time():
+    assert KIND_LABELS[Kind.TIMELINE_ORDER] == "Place in time"
+
+
+def test_only_timeline_questions_come_from_the_timeline():
+    assert [each.kind for each in QUESTION_TYPES if each.from_timeline] == [Kind.TIMELINE_ORDER]
+
+
 # --- Asking the question --------------------------------------------------------------------------
 
 
@@ -412,6 +452,7 @@ def test_a_type_answered_in_one_step_shows_nothing_besides_the_card(db, kind):
     [
         (Kind.ORDER_EVENTS, "puzzle"),
         (Kind.MATCH_PAIRS, "puzzle"),
+        (Kind.TIMELINE_ORDER, "puzzle"),
         (Kind.SORT_GROUPS, "puzzle"),
         (Kind.SPOT_MISTAKE, "words"),
         (Kind.WHO_AM_I, "clues"),

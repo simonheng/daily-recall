@@ -1,3 +1,4 @@
+import re
 from datetime import UTC, datetime
 
 import pytest
@@ -285,6 +286,7 @@ def test_edit_form_has_an_answer_when_it_is_not_made_from_the_content(client, we
         (Kind.MATCH_PAIRS, ["A", "1", "B", "2", "C", "3"], "A → 1\nB → 2\nC → 3"),
         (Kind.SORT_GROUPS, ["Old", "New", "a", "b", "c", "d"], "Old: a; c\nNew: b; d"),
         (Kind.SPOT_MISTAKE, ["Things", "Words"], "“Words” should be “Things”"),
+        (Kind.TIMELINE_ORDER, ["A", "1", "B", "2", "C", "3"], "1 → A\n2 → B\n3 → C"),
     ],
 )
 def test_editing_the_texts_also_changes_the_answer(client, web_db, kind, texts, new_answer):
@@ -368,6 +370,15 @@ def test_an_empty_text_is_not_saved(client, web_db):
     response = edit(client, card, ["A", "", "B", "2", "C", "3"])
 
     assert "Match 1 can&#39;t be empty." in response.text
+
+
+def test_why_an_edit_is_not_saved_is_right_above_save_and_cancel(client, web_db):
+    card = add_example(web_db, Kind.MATCH_PAIRS)
+
+    response = edit(client, card, ["A", "", "B", "2", "C", "3"])
+
+    assert response.text.count('class="error"') == 1
+    assert re.search(r'<p class="error" role="alert">[^<]*</p>\s*<div class="row-actions">', response.text)
 
 
 @pytest.mark.parametrize("texts", [[], ["One"], ["One", "Two", "Three", "Four"]])
@@ -468,3 +479,14 @@ def test_a_problem_with_an_edit_during_the_quiz_is_shown_in_the_form(client, web
     assert "can't be empty" in form.text
     assert "New question?" in form.text
     assert form.tap("Save", **NEW_TEXTS).text.startswith("Your change is saved.")
+
+
+def test_edit_form_of_a_timeline_question_has_a_name_and_a_time_per_thing(client, web_db):
+    card = add_example(web_db, Kind.TIMELINE_ORDER)
+
+    page = client.get(f"/cards/{card.id}/edit").text
+
+    assert page.count('name="texts"') == 6
+    assert "Name 1" in page
+    assert "When 1" in page
+    assert 'name="answer"' not in page

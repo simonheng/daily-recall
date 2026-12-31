@@ -23,6 +23,7 @@ from tests.raw_cards import (
     PAGE_TITLES,
     SECTION,
     SPECIAL_CARDS,
+    TIMELINE_CARD,
     ai_chosen_card,
     free_text,
     multiple_choice,
@@ -82,12 +83,15 @@ def quoting_card(kind: str, change: Callable[[str], str]) -> tuple[object, list[
         Kind.FREE_TEXT: free_text(),
         Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
         Kind.COMPARE_TOPICS: COMPARISON | {"kind": kind},
+        Kind.TIMELINE_ORDER: TIMELINE_CARD,
     }
     raw_card = valid_cards.get(kind) or special_card(kind)
     sentences = LONG_NOTES.splitlines()
     card = with_other_quotes(raw_card, map(change, cycle(sentences)), change(LONG_OTHER_NOTES))
     content = card.get("content", {})
-    item_lists = [content[name] for name in ["events", "pairs", "statements", "clues"] if name in content]
+    item_lists = [
+        content[name] for name in ["events", "pairs", "things", "statements", "clues"] if name in content
+    ]
     items = item_lists[0] if item_lists else []
     return card, sentences[: len(items) or 1], LONG_OTHER_NOTES
 
@@ -330,6 +334,7 @@ def test_odd_llm_output_never_raises(kind, odd_value):
         Kind.FREE_TEXT: free_text(),
         Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
         Kind.COMPARE_TOPICS: COMPARISON | {"kind": kind},
+        Kind.TIMELINE_ORDER: TIMELINE_CARD,
     }
     raw_card = valid_cards.get(kind) or special_card(kind)
     needed_fields = ["kind"]

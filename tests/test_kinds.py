@@ -6,6 +6,7 @@ def test_kind_values_are_the_stored_ones():
         "multiple_choice",
         "order_events",
         "match_pairs",
+        "timeline_order",
         "sort_groups",
         "spot_mistake",
         "free_text",

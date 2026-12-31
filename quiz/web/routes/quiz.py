@@ -4,7 +4,8 @@ The cards are shown one at a time, swapped in place by HTMX. How a question is a
 (see docs/QUESTION-TYPES.md):
 
 - multiple choice: tap an option (/quiz/choose). Right or wrong decides the rating, which is saved at once.
-- order, match, sort, spot the mistake: see routes/puzzles.py. Also saved at once, after at most one retry.
+- order, match, timeline, sort, spot the mistake: see routes/puzzles.py. Also saved at once, after at most
+  one retry.
 - typed questions: see routes/typed_answers.py. They end with a choice of four ratings, the suggested one
   selected, which comes back here (/quiz/rate).
 

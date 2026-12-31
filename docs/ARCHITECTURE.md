@@ -102,9 +102,10 @@ the host name next to the link, and **Remove**.
 
 ### The timeline
 
-A topic marked as History or Philosophy has a panel "Timeline" with the people, events and empires in its notes and their
-years. Only its button, "Find people and events", reads notes for it. Making cards asks nothing extra, so new notes are
-"not read yet" until you tap. The button works with every card maker.
+A topic marked as History or Philosophy has a panel "Timeline". Its one button, "Make timeline questions", reads the
+notes for the people, events and empires in them with their years, and makes questions that ask when they were. The panel
+lists what was found. Making cards asks nothing extra, so new notes are "not read yet" until you tap. The button works
+with every card maker.
 
 **Reading.** [timeline_job.py](../quiz/generation/timeline_job.py) reads the unread notes one after another in the
 background. Notes are cut into pieces of at most 10,000 characters, one request each
@@ -113,13 +114,15 @@ England", so that one group does not get two names. Notes are saved as a whole o
 reading stops, what was read stays, and the button tries again. The panel tells what went wrong. Like a search for
 AI-chosen questions, a reading is started under a lock, so a double tap starts one, and a restore is refused while it runs.
 
-**Every thing is checked** ([timeline.py](../quiz/timeline.py)), so that no year comes from the model's own knowledge. The
-quote must be in the notes. It must hold the words that say the time, and for a person or an empire also the name. The
-model's years must be numbers that those words can mean: "1914-18" means 1914 and 1918, and "the fifth century BC" means
+**Every thing is checked** ([timeline.py](../quiz/timeline.py)), so that no year comes from the model's own knowledge.
+The quote must be in the notes. It must hold the words that say the time, and for a person or an empire also the name.
+The model's years must be numbers that those words can mean: "1914-18" means 1914 and 1918, and "the fifth century BC" means
 the fifth century. "BC" or "AD" in the words counts before what the model says. A number such as "5th" that is no century
 is not a year, and a millennium has no place on the timeline. The end can't be before the start, and the name of an event
 can't hold its year. A thing that fails is dropped and logged. People and empires without a year are kept, events without
 one are not.
+
+The words for the time are saved without a leading "in", so "In 879" is "879", and the times of a question look alike.
 
 **The list** is made when the page is shown: each name and kind once, in order of time, with the time in the words of the
 notes, and the things without a year after them. When the notes give one thing different years, it is left out. Exact
@@ -127,9 +130,20 @@ years and a century do not differ, so the exact ones stay. A person with years, 
 second time without years, such as when they ruled. The list is folded away, and an update replaces only its number and
 its rows, so it stays as you left it.
 
+**The questions** are made when the reading is over, also after a failure, by the app and without a model
+([generation/timeline.py](../quiz/generation/timeline.py)): it compares the years. Which things go in one question, and
+when nothing is asked twice, is in [QUESTION-TYPES.md](QUESTION-TYPES.md#timeline). Each question holds its own names,
+times and quotes, so nothing that happens to the list changes it. The panel says how many are new, and waits until they
+are saved. After that it says that they are in "Timeline questions". With all notes read and no question, because fewer
+than three things have a year, it says that instead.
+
+Questions can be missing although all notes are read, such as after deleting the notes that a question belonged to, when
+other notes have the same things. The page sees that by working out the new questions, and then has the button too. A
+tap makes them at once, without a model.
+
 What was read belongs to the notes, so deleting them or their topic deletes it. "Regenerate cards" leaves it as it is,
-because the notes are the same. Without its category a topic has no panel, and what was read is kept for when you mark it
-again.
+with the timeline questions, because the notes are the same; when it asks you to confirm, it says so. Without its category a topic has no panel and gets no new
+questions. What was read and the questions it has stay.
 
 ### The daily quiz
 
@@ -190,21 +204,22 @@ The server makes the HTML, and the browser keeps no data of its own. There is no
 - **Asking how far it is** happens while cards are being made: the topic page every 2 seconds, the home page every 5. So
   do the panels about the timeline while notes are read and about AI-chosen questions while it searches, each with an
   update of its own. The address says what the page shows now, so the server can answer "nothing changed" and HTMX
-  leaves the page alone. When notes are done or the search is over, the answer brings the panels with the result and says
-  that the cards changed, and the page then asks for its lists, as below. The update of the timeline says nothing of the
-  cards, because reading notes changes none. The form to add notes is never part of an update, so what you are typing
-  there stays. Cards can also be made, or fail, before the topic page has loaded. So adding notes leads to
-  `/topics/5?added=12`, and the page says on top what came of those notes.
+  leaves the page alone. When notes are done, the search is over or the timeline questions are made, the answer brings
+  the panels with the result and says that the cards changed, and the page then asks for its lists, as below. The form to
+  add notes is never part of an update, so what you are typing there stays. Cards can also be made, or fail, before the
+  topic page has loaded. So adding notes leads to `/topics/5?added=12`, and the page says on top what came of those notes.
   And when the Back button brings the topic page from the browser's cache, it loads itself again, because its button
   would still say "Adding…".
 - **Searching while typing** is the field "Search cards" on top of each folded section of cards on the topic page:
-  "Cards from your notes" and "AI-chosen cards". It asks for `/topics/5/cards/notes?search=…` (or `…/ai-chosen`) 0.3
+  "Cards from your notes", "AI-chosen cards" and "Timeline questions". It asks for `/topics/5/cards/notes?search=…` (or
+  `…/ai-chosen`, `…/timeline`) 0.3
   seconds after the last key, and a newer request of the same field stops the older one. The answer is the results or the
   whole list of that section, and for their own places its two numbers. It is also how the page is refreshed: whatever
   changes the cards, such as Remove or Put back, answers with the header `HX-Trigger`, and every field then asks for its
   list with what is in it. The answer for the notes also brings the list of notes and the left-out cards, and the other
-  one never does, so two answers can't undo each other. The panels stay open or folded. A topic
+  ones never do, so two answers can't undo each other. The panels stay open or folded. A topic
   without AI-chosen cards has their section on the page too, hidden by the style sheet, so it can appear without a reload.
+  So does a topic with a timeline for its timeline questions.
   [card_sections.py](../quiz/web/card_sections.py) says which cards are in which section.
 
 The colours are in [style.css](../quiz/web/static/style.css), one block of variables per colour scheme, and nowhere else.
@@ -249,8 +264,8 @@ browser and to the app, its requests are then the app's own.
 ([history.py](../quiz/history.py)). They are made from the saved reviews, so their count for today is the number on the
 home page. A removed card is only hidden from quizzes, so its answers stay, and you can put it back: find it with the
 search in its section of cards on the page of its topic. It keeps its schedule, so when its day has passed it is due at once. Deleting
-a topic or notes, or "Regenerate cards", deletes the cards and with them their answers. What a typed answer got as
-feedback from the model is saved with the review.
+a topic or notes, or "Regenerate cards", deletes the cards and with them their answers. "Regenerate cards" leaves the
+timeline questions of the notes. What a typed answer got as feedback from the model is saved with the review.
 
 ### Question types
 
@@ -268,6 +283,7 @@ QuestionType              a normal card
 ├── PlacementQuestion     things are put in places, with a second try
 │   ├── OrderEvents
 │   ├── MatchPairs
+│   ├── TimelineOrder
 │   └── SortGroups
 └── TypedQuestion         the answer is typed, and rated by the user
     ├── FreeText
@@ -418,7 +434,8 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 |---|---|
 | [models.py](../quiz/models.py) | The database tables |
 | [categories.py](../quiz/categories.py) | The categories a topic can be marked with |
-| [timeline.py](../quiz/timeline.py) | The rules of the timeline: which things a model read in notes are kept, and how they are listed |
+| [timeline.py](../quiz/timeline.py) | The rules of the timeline: which things a model read in notes are kept, how they are listed, and which of them a question puts in order |
+| [time_words.py](../quiz/time_words.py) | What the words of a time mean: numbers, ordinals, eras and the years they cover |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
@@ -447,10 +464,11 @@ The question types, in `quiz/question_types/`:
 | [base.py](../quiz/question_types/base.py) | What every type has and can do: its name, label and prompt, its quotes and checks, its texts in the edit form and what its question page needs. Also `TypedQuestion`, the base of the types where you type the answer |
 | [kinds.py](../quiz/question_types/kinds.py) | Only the names of the types, such as `Kind.SORT_GROUPS` |
 | [registry.py](../quiz/question_types/registry.py) | The list of all types, and `load_content()`, which turns a card's stored content into an object of its type |
-| [placement.py](../quiz/question_types/placement.py) | `PlacementQuestion`, the base of order, match and sort: placing things, checking them, the second try |
-| [one_retry.py](../quiz/question_types/one_retry.py) | The rating of order, match, sort and spot the mistake: Good, Hard or Again after one or two tries |
+| [placement.py](../quiz/question_types/placement.py) | `PlacementQuestion`, the base of order, match, timeline and sort: placing things, checking them, the second try |
+| [one_retry.py](../quiz/question_types/one_retry.py) | The rating of order, match, timeline, sort and spot the mistake: Good, Hard or Again after one or two tries |
 | [multiple_choice.py](../quiz/question_types/multiple_choice.py), [free_text.py](../quiz/question_types/free_text.py) | Multiple choice, free text |
 | [order_events.py](../quiz/question_types/order_events.py), [match_pairs.py](../quiz/question_types/match_pairs.py), [sort_groups.py](../quiz/question_types/sort_groups.py) | Order events, match pairs, sort into groups |
+| [timeline_order.py](../quiz/question_types/timeline_order.py) | Place in time: names to tap to their times, from the timeline |
 | [spot_mistake.py](../quiz/question_types/spot_mistake.py), [who_am_i.py](../quiz/question_types/who_am_i.py) | Spot the mistake, who or what am I |
 | [compare_topics.py](../quiz/question_types/compare_topics.py), [defend_view.py](../quiz/question_types/defend_view.py) | Compare across topics, defend a view |
 
@@ -468,7 +486,8 @@ From notes to saved cards, in `quiz/generation/`:
 |---|---|
 | [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
 | [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) | Searches the internet for AI-chosen questions in the background, once for each tap, and saves the new ones |
-| [timeline_job.py](../quiz/generation/timeline_job.py) | Reads the unread notes of a topic for its timeline in the background, after a tap |
+| [timeline_job.py](../quiz/generation/timeline_job.py) | Reads the unread notes of a topic for its timeline and then makes its questions, in the background after a tap |
+| [timeline.py](../quiz/generation/timeline.py) | Makes the timeline questions from what was read, without a model |
 | [comparisons.py](../quiz/generation/comparisons.py) | Finds sections of two topics that are worth comparing |
 
 **2. Language model: `quiz/llm/`**
@@ -502,10 +521,10 @@ From notes to saved cards, in `quiz/generation/`:
 | [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
-| [timeline_panel.py](../quiz/web/timeline_panel.py) | What the panel "Timeline" on the topic page shows: the button, or that notes are read, and the list |
+| [timeline_panel.py](../quiz/web/timeline_panel.py) | What the panel "Timeline" on the topic page shows: the button, or that notes are read, how many questions are new, and the list |
 | [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
 | [card_sections.py](../quiz/web/card_sections.py) | The sections of cards on the topic page: which cards each one has, and what its list shows |
-| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`. A few have one in `asked/`, which the history and the lists of cards on the topic page show with the question |
+| [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`; match pairs and timeline share their form, `partials/match_places.html`. A few have one in `asked/`, which the history and the lists of cards on the topic page show with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |
 
 ## Tests

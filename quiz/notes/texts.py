@@ -6,6 +6,7 @@ Cards are only made from passages that are in the notes, and only show a quote w
 import difflib
 import re
 import unicodedata
+from functools import lru_cache
 
 # How similar a quote must be to some passage of the section to count as copied from it (1.0 = identical).
 # This forgives small slips such as a changed punctuation mark or a dropped word.
@@ -20,6 +21,8 @@ SENTENCE_END = re.compile(r"""([.!?]["'”’»)\]*]*)\s""")
 BLOCK_BREAK = re.compile(r"\n\s*\n|\n(?=\s*(?:[-*+•–—▪◦‣·●○]|\d{1,2}[.)]|#+)\s)")
 
 
+# Kept, as the check for missing timeline questions compares the same texts very often, while a page waits.
+@lru_cache(maxsize=10_000)
 def simplified_text(text: str) -> str:
     """The text without case, accents, punctuation and a leading "the", to compare texts by what they say."""
     return " ".join(simplified_words(text)).removeprefix("the ")

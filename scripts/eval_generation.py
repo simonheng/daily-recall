@@ -1,6 +1,7 @@
 """Try card generation on the sample notes with the configured card maker and answer checker.
 
 Usage: uv run python scripts/eval_generation.py [--all-kinds] [notes.md ...]
+       uv run python scripts/eval_generation.py --timeline notes.md
 
 Without file names it uses every file in samples/. For each section it makes multiple-choice and free-text
 cards, and one card of a special kind, taking the next kind each time as the app does. With --all-kinds every
@@ -13,6 +14,9 @@ small details, and how many cards the checks dropped, so prompt changes can be c
 It also prints every typed card that may have another right answer as SUSPECTED, followed by CLEARED,
 REWRITTEN or LEFT OUT AS UNFAIR, or NOT CHECKED when a request failed. A rewrite that the checks refuse shows
 and counts as DROPPED.
+
+With --timeline it only reads one file for the timeline, as the button of a topic does, and prints what was
+found, what was dropped and why, and the timeline questions that come of it.
 """
 
 import argparse
@@ -27,22 +31,26 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from quiz.cards.checks import GeneratedCard  # noqa: E402
 from quiz.config import get_settings  # noqa: E402
 from quiz.generation.comparisons import most_related_sections  # noqa: E402
+from quiz.generation.timeline import questions_about  # noqa: E402
 from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker  # noqa: E402
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card  # noqa: E402
 from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers  # noqa: E402
 from quiz.llm.fairness import logger as fairness_logger  # noqa: E402
 from quiz.llm.importance import find_minor_cards  # noqa: E402
+from quiz.llm.timeline import logger as timeline_reading_logger  # noqa: E402
+from quiz.llm.timeline import read_timeline  # noqa: E402
 from quiz.notes.chunking import split_into_sections  # noqa: E402
 from quiz.question_types.kinds import Kind  # noqa: E402
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND  # noqa: E402
+from quiz.timeline import logger as timeline_logger  # noqa: E402
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
 
 class DropCounter(logging.Handler):
-    """Prints what card_requests.py logs about rejected cards and long answers, and what fairness.py logs
-    about questions without a fair rewrite, and counts the rejected cards.
+    """Prints what card_requests.py logs about rejected cards and long answers, what fairness.py logs about
+    questions without a fair rewrite, and what the timeline drops or leaves out, and counts what was rejected.
     """
 
     def __init__(self):
@@ -58,7 +66,7 @@ class DropCounter(logging.Handler):
             print(f"  SHORTENED: {message}")
         elif message.startswith("Kept the whole answer"):
             print(f"  NOT SHORTENED: {message}")
-        elif message.startswith("No fair question"):
+        elif message.startswith(("No fair question", "Left")):
             print(f"  {message}")
 
 
@@ -209,6 +217,25 @@ def evaluate_comparison(provider: LLMProvider, path: Path, other_path: Path) -> 
     return 1
 
 
+def evaluate_timeline(card_maker: LLMProvider, path: Path) -> None:
+    """Print what the app would find in one file for a timeline, and the questions that come of it."""
+    print(f"\n=== Timeline of {path.name} ===")
+    topic_title = topic_title_of(path)
+    entries = read_timeline(card_maker, topic_title, path.read_text(encoding="utf-8"), known_groups=[])
+
+    print("\n--- Found ---")
+    for entry in entries:
+        print(f"  [{entry.kind}] {entry.when_text or 'no year'} | {entry.name} | {entry.group_name}")
+
+    print("\n--- Questions ---")
+    questions = questions_about(topic_title, entries, cards=[])
+    for _, question in questions:
+        print_card(question)
+
+    plural = "" if len(questions) == 1 else "s"
+    print(f"\n{len(entries)} things found, {len(questions)} question{plural}.")
+
+
 def read_sections(path: Path) -> list[str]:
     return split_into_sections(path.read_text(encoding="utf-8"))
 
@@ -225,6 +252,9 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--all-kinds", action="store_true", help="make a card of every special kind for every section"
     )
+    parser.add_argument(
+        "--timeline", type=Path, metavar="FILE", help="only read this file for the timeline and its questions"
+    )
     return parser.parse_args()
 
 
@@ -237,7 +267,7 @@ def main() -> int:
 
     settings = get_settings()
     drop_counter = DropCounter()
-    for logger in [card_request_logger, fairness_logger]:
+    for logger in [card_request_logger, fairness_logger, timeline_reading_logger, timeline_logger]:
         logger.setLevel(logging.INFO)
         logger.addHandler(drop_counter)
 
@@ -245,6 +275,9 @@ def main() -> int:
         card_maker = get_card_maker(settings)
         answer_checker = get_answer_checker(settings)
         print(f"Provider: {settings.card_maker().description()}.")
+        if arguments.timeline:
+            evaluate_timeline(card_maker, arguments.timeline)
+            return 0
         print(f"Answer checker: {settings.answer_checker().description()}.")
         kept_total = sum(
             evaluate_file(card_maker, answer_checker, path, arguments.all_kinds) for path in paths

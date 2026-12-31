@@ -9,10 +9,11 @@ It is made for a home server next to [Home Assistant](https://www.home-assistant
 - **Questions come from your notes.** Every card made from them stores its quote, and a card whose quote is not in the
   notes is thrown away. With Claude you can also ask for extra questions from the internet. Those are marked "AI-chosen"
   and link to their source.
-- **Nine types of questions**, from multiple choice and putting events in order to defending a view against an objection.
+- **Ten types of questions**, from multiple choice and putting events in order to defending a view against an objection.
 - **Say what a topic is about.** You can mark it as History, Philosophy, both or neither. The topic's page shows it.
-- **A timeline** for such a topic: the people, events and empires in its notes with their years, such as the kings of
-  England and when each ruled. You tap a button for it, and the model that makes the cards reads the notes once.
+- **A timeline** for such a topic: questions that ask when people lived or ruled and when things happened, such as which
+  king of England ruled from 1485 to 1509. You tap a button for it, the model that makes the cards reads each of your
+  notes once, and the app makes the questions from the years that are in them. These are the "Place in time" questions.
 - **Your notes can stay at home.** It works with [Ollama](https://ollama.com) on a computer in your house, or with
   Claude or OpenAI if you prefer that. One model can also make the cards and another check your answers.
 - **The quiz works without the model.** If it can't be reached, you see the right answer and rate yourself.

@@ -48,6 +48,9 @@ class QuestionType(BaseModel):
     puzzle_check: ClassVar[PuzzleCheckPrompt | None] = None
     # Does it take a while to answer, as defend a view does? At most one a day, as the last card of the quiz.
     is_long: ClassVar[bool] = False
+    # Is it made from the timeline of a topic, without a model? Such a card is listed apart, and "Regenerate
+    # cards" leaves it: what was read for the timeline stays too.
+    from_timeline: ClassVar[bool] = False
     # Would the topic's title give the answer away? For who am I it can, so it is only shown with the answer.
     hides_topic_title: ClassVar[bool] = False
 
