@@ -38,9 +38,6 @@ def grade_answer(
 
     For a compare_topics card, pass the quotes from both topics as `source_quote`.
     """
-    if not user_answer.strip():
-        return Grade(verdict="wrong", feedback="You did not write an answer.")
-
     user_prompt = GRADING_USER_PROMPT.format(
         question=question,
         expected_answer=expected_answer,

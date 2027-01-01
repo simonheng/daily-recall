@@ -84,7 +84,7 @@ class SpotMistake(QuestionType):
     def solution(self) -> str:
         return f"“{self.wrong_phrase}” should be “{self.original_phrase}”"
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         # Not only a quote: any other difference from the notes would be a second mistake.
         if not contains_words(section, self.passage):
             return "the passage is not word for word in the notes"

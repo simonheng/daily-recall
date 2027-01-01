@@ -60,7 +60,8 @@ Meanwhile the topic page shows how far it is, and the home page says which topic
 saved as soon as they are ready, so a later problem does not lose them. A free-text card, a puzzle or a view is ready
 only after its check. A card that the check refuses drops only that card. When the request for that check fails (the
 model gives no answer), the card is not saved, and for a free-text card neither are the free-text cards of the section
-that still waited for their check. If the app stops halfway, the notes are marked as failed at the next start, and
+that still waited for their check. When the model answers a request for cards without a list of cards, the topic page
+says so, and the other sections go on. If the app stops halfway, the notes are marked as failed at the next start, and
 "Regenerate cards" starts again.
 
 ### Questions from the internet

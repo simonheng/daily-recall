@@ -9,7 +9,7 @@ from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.notes.texts import contains_words, simplified_text
-from quiz.question_types.base import CleanText, require_all_different
+from quiz.question_types.base import CleanText, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import PlacementQuestion
 
@@ -105,12 +105,9 @@ class OrderEvents(PlacementQuestion):
         return [event.quote for event in self.events]
 
     def with_quotes(self, quotes: list[str]) -> "OrderEvents":
-        events = [
-            Event(text=event.text, quote=quote) for event, quote in zip(self.events, quotes, strict=True)
-        ]
-        return OrderEvents(events=events)
+        return self.model_copy(update={"events": items_with_quotes(self.events, quotes)})
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         whens = [event.when for event in self.events if event.when is not None]
         if not all(_notes_say_when(section, when) for when in whens):
             return "the notes don't say when an event happened"

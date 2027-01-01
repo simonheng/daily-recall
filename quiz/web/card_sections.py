@@ -43,10 +43,9 @@ class ShownSection:
 
 
 def section_of(card: Card) -> CardSection:
-    # The kind decides first, also for a card with something that is not from the notes.
     if card.kind in TIMELINE_KINDS:
         return TIMELINE_SECTION
-    return AI_CHOSEN_SECTION if card.ai_chosen else NOTES_SECTION
+    return AI_CHOSEN_SECTION if card.is_web_fact else NOTES_SECTION
 
 
 def show_page_sections(db: Session, topic: Topic) -> list[ShownSection]:

@@ -180,8 +180,9 @@ class Card(Base):
     # knowledge. Empty means a small detail, so there is no column for the reason, and cards set aside before
     # are details by themselves.
     other_answer: Mapped[str] = mapped_column(Text, default="", server_default="")
-    # Something on the card is from the internet, not from the notes. For a multiple-choice card that is the
-    # whole fact, so `source_quote` is empty. A timeline question has such years, with links in `content`.
+    # The "* AI-chosen" mark on the page: something on the card is from the internet, not from the notes. That
+    # can be the whole fact, and then `source_quote` is empty, or only years of a timeline question, with
+    # links in `content`. `is_web_fact` tells the two apart.
     ai_chosen: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false())
     # Only for an AI-chosen card: why the fact matters.
     explanation: Mapped[str] = mapped_column(Text, default="", server_default="")
@@ -203,9 +204,15 @@ class Card(Base):
         """Neither removed by the user nor set aside."""
         return not self.suspended and not self.set_aside
 
+    @property
+    def is_web_fact(self) -> bool:
+        """The whole fact is from the internet, as on the cards of "Generate 5 questions"."""
+        return self.web_url != ""
 
-# The same rule as Card.is_active, for queries: .where(*ACTIVE_CARDS)
+
+# The same rules as Card.is_active and Card.is_web_fact, for queries: .where(*ACTIVE_CARDS)
 ACTIVE_CARDS = (Card.suspended.is_(False), Card.set_aside.is_(False))
+WEB_FACT_CARDS = (Card.web_url != "",)
 
 
 class Rating(IntEnum):

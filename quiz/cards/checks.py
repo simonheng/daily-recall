@@ -4,9 +4,9 @@ A quote may differ a little from the notes, because models slip when they copy. 
 words of the notes: when the model changed one, it gets the whole sentence of the notes instead.
 
 A raw card is the JSON of one card, as the language model writes it or as scripts/import_cards.py reads it.
-`validate_generated_card` turns it into a `GeneratedCard`, or says why it can't be used. What the content of
-each question type must look like, and what else is checked for it alone, is in its file in
-quiz/question_types/.
+`validate_generated_card` turns it into a `GeneratedCard`, or raises InvalidCardError, which says why it
+can't be used. What the content of each question type must look like, and what else is checked for it alone,
+is in its file in quiz/question_types/.
 
 The one card without a quote is an AI-chosen one, with a fact from the internet, which
 `validate_ai_chosen_card` checks: instead of notes it needs a page that the search found.
@@ -36,45 +36,25 @@ class GeneratedCard:
     source_quote: str
     # What goes into Card.content. None for kinds that store nothing of their own.
     content: dict | None = None
-    # Something in the content is from the internet, not from the notes. See Card.ai_chosen.
+    # Something on the card is from the internet, not from the notes. See Card.ai_chosen.
     ai_chosen: bool = False
-
-
-@dataclass
-class CardCheck:
-    """The outcome of checking one card: either a valid card, or the reason it was rejected."""
-
-    card: GeneratedCard | None
-    problem: str = ""
+    # Only for a card whose whole fact is from the internet, as in Card.
+    explanation: str = ""
+    web_url: str = ""
+    web_title: str = ""
 
 
 class InvalidCardError(Exception):
     """The card can't be used. The message says why, in plain words."""
 
 
-@dataclass
-class AiChosenCard:
-    question: str
-    answer: str
-    choices: list[str]
-    explanation: str
-    web_url: str
-    web_title: str
-
-
-def validate_generated_card(raw_card: object, section: str, other_section: str = "") -> CardCheck:
+def validate_generated_card(raw_card: object, section: str, other_section: str = "") -> GeneratedCard:
     """Check a card of any kind, given as JSON: is it complete, and are all its quotes in the notes?
 
-    `other_section` is only for compare_topics: the notes of the second topic. Never raises, whatever the LLM
-    came up with. docs/QUESTION-TYPES.md describes the JSON.
+    `other_section` is only for compare_topics: the notes of the second topic. Raises InvalidCardError when
+    the card can't be used, and never anything else, whatever the LLM came up with. docs/QUESTION-TYPES.md
+    describes the JSON.
     """
-    try:
-        return CardCheck(card=_checked_card(raw_card, section, other_section))
-    except InvalidCardError as error:
-        return CardCheck(card=None, problem=str(error))
-
-
-def _checked_card(raw_card: object, section: str, other_section: str) -> GeneratedCard:
     if not isinstance(raw_card, dict):
         raise InvalidCardError("the card is not a JSON object")
     raw_kind = raw_card.get("kind")
@@ -98,7 +78,7 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
 
     passages = _passages_in(section, quotes, "the notes")
     other_passages = _passages_in(other_section, content.other_quotes(), "the other topic's notes")
-    problem = content.problem_in_new_card(answer, section, other_section)
+    problem = content.problem_in_new_card(answer, section)
     if problem:
         raise InvalidCardError(problem)
     content = content.with_quotes(passages).with_other_quotes(other_passages)
@@ -113,7 +93,7 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
     )
 
 
-def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> AiChosenCard:
+def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> GeneratedCard:
     """Check a card with a fact from the internet, given as JSON: is it complete, and is its page one that the
     search found? `page_titles` has the title of every such page by its address. Raises InvalidCardError.
     """
@@ -128,10 +108,13 @@ def validate_ai_chosen_card(raw_card: object, page_titles: dict[str, str]) -> Ai
     if problem := problem_with_page(web_url, page_titles):
         raise InvalidCardError(problem)
 
-    return AiChosenCard(
+    return GeneratedCard(
+        kind=Kind.MULTIPLE_CHOICE,
         question=question,
         answer=answer,
         choices=choices,
+        source_quote="",
+        ai_chosen=True,
         explanation=explanation,
         web_url=web_url,
         web_title=_clean_text(page_titles[web_url]),

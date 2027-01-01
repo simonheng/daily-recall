@@ -6,7 +6,7 @@ from itertools import cycle, islice
 import pytest
 
 from quiz.cards.checks import (
-    AiChosenCard,
+    GeneratedCard,
     InvalidCardError,
     validate_ai_chosen_card,
     validate_generated_card,
@@ -39,6 +39,13 @@ SAME_TIME_CARD = {
 }
 
 
+def problem_with(raw_card: object, section: str, other_section: str = "") -> str:
+    """Why the card is refused."""
+    with pytest.raises(InvalidCardError) as refusal:
+        validate_generated_card(raw_card, section, other_section)
+    return str(refusal.value)
+
+
 @pytest.mark.parametrize(
     "change, problem",
     [
@@ -50,10 +57,7 @@ SAME_TIME_CARD = {
 def test_comparison_needs_each_quote_in_its_own_topic(change, problem):
     raw_card = COMPARISON | {"kind": Kind.COMPARE_TOPICS} | change
 
-    check = validate_generated_card(raw_card, ASSYRIA, OTHER_SECTION)
-
-    assert check.card is None
-    assert problem in check.problem
+    assert problem in problem_with(raw_card, ASSYRIA, OTHER_SECTION)
 
 
 # Long sentences, so that a quote with one wrong word is still close enough.
@@ -102,11 +106,10 @@ def quoting_card(kind: str, change: Callable[[str], str]) -> tuple[object, list[
 def test_a_card_gets_the_sentence_of_the_notes_for_a_quote_with_another_word(kind):
     raw_card, sentences, other_sentence = quoting_card(kind, lambda text: text.replace(" of ", " in ", 1))
 
-    check = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES)
+    card = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES)
 
-    assert check.problem == ""
-    assert check.card.source_quote.splitlines() == sentences
-    content = load_content(Card(kind=kind, content=check.card.content))
+    assert card.source_quote.splitlines() == sentences
+    content = load_content(Card(kind=kind, content=card.content))
     assert content.quotes() in (sentences, [])
     if kind == Kind.COMPARE_TOPICS:
         assert content.other_quote == other_sentence
@@ -116,7 +119,7 @@ def test_a_card_gets_the_sentence_of_the_notes_for_a_quote_with_another_word(kin
 def test_a_quote_with_the_words_of_the_notes_is_stored_as_written(kind):
     raw_card, sentences, other_sentence = quoting_card(kind, str.upper)
 
-    card = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES).card
+    card = validate_generated_card(raw_card, LONG_NOTES, LONG_OTHER_NOTES)
 
     assert card.source_quote.splitlines() == [sentence.upper() for sentence in sentences]
     if kind == Kind.COMPARE_TOPICS:
@@ -134,11 +137,10 @@ def test_a_quote_with_the_words_of_the_notes_is_stored_as_written(kind):
 def test_a_passage_with_a_mistake_stays_as_the_model_wrote_it(notes, passage, original_phrase):
     content = {"passage": passage, "original_phrase": original_phrase, "wrong_phrase": "something else"}
 
-    check = validate_generated_card({"kind": Kind.SPOT_MISTAKE, "content": content}, notes)
+    card = validate_generated_card({"kind": Kind.SPOT_MISTAKE, "content": content}, notes)
 
-    assert check.problem == ""
-    assert check.card.content == content
-    assert check.card.source_quote == passage
+    assert card.content == content
+    assert card.source_quote == passage
 
 
 @pytest.mark.parametrize(
@@ -152,33 +154,32 @@ def test_a_passage_with_a_mistake_stays_as_the_model_wrote_it(notes, passage, or
 def test_the_answer_is_stored_as_the_choice_it_means(answer, choice):
     choices = [choice, "Other people", "Bad luck", "The gods"]
 
-    check = validate_generated_card(multiple_choice(choices, answer), SECTION)
+    card = validate_generated_card(multiple_choice(choices, answer), SECTION)
 
-    assert check.problem == ""
     # The app compares the tapped choice with the answer.
-    assert check.card.answer == choice
-    assert check.card.choices == choices
+    assert card.answer == choice
+    assert card.choices == choices
 
 
 @pytest.mark.parametrize("twin", ["Other people.", "OTHER PEOPLE", "other people.", "."])
 def test_choices_must_differ_in_more_than_case_and_a_full_stop(twin):
     choices = ["Our judgements", "Other people", twin, "The gods"]
 
-    check = validate_generated_card(multiple_choice(choices), SECTION)
+    problem = problem_with(multiple_choice(choices), SECTION)
 
-    assert check.problem == "multiple choice needs exactly 4 different choices"
+    assert problem == "multiple choice needs exactly 4 different choices"
 
 
 def test_an_answer_with_other_words_than_every_choice_is_refused():
-    check = validate_generated_card(multiple_choice(GOOD_CHOICES, "Our judgements?"), SECTION)
+    problem = problem_with(multiple_choice(GOOD_CHOICES, "Our judgements?"), SECTION)
 
-    assert check.problem == "the answer is not one of the choices"
+    assert problem == "the answer is not one of the choices"
 
 
 def test_item_kinds_get_answer_and_quote_from_their_content():
     raw_card = special_card(Kind.MATCH_PAIRS) | {"answer": "made up", "source_quote": "made up"}
 
-    card = validate_generated_card(raw_card, ASSYRIA).card
+    card = validate_generated_card(raw_card, ASSYRIA)
 
     assert card.answer.splitlines()[1] == "Sargon II → Took Samaria"
     assert card.source_quote.splitlines() == [
@@ -191,7 +192,7 @@ def test_item_kinds_get_answer_and_quote_from_their_content():
 def test_who_am_i_has_its_own_answer_but_gets_its_quote_from_the_clues():
     raw_card = special_card(Kind.WHO_AM_I) | {"source_quote": "made up"}
 
-    card = validate_generated_card(raw_card, ASSYRIA).card
+    card = validate_generated_card(raw_card, ASSYRIA)
 
     assert card.answer == "Ashurbanipal"
     assert card.source_quote.splitlines() == [
@@ -204,7 +205,7 @@ def test_who_am_i_has_its_own_answer_but_gets_its_quote_from_the_clues():
 def test_spot_mistake_and_who_am_i_have_a_standard_question():
     for kind in [Kind.SPOT_MISTAKE, Kind.WHO_AM_I]:
         assert "question" not in SPECIAL_CARDS[kind]
-        assert validate_generated_card(special_card(kind), ASSYRIA).card.question.endswith("?")
+        assert validate_generated_card(special_card(kind), ASSYRIA).question.endswith("?")
 
 
 @pytest.mark.parametrize(
@@ -220,24 +221,23 @@ def test_one_invented_quote_drops_the_whole_card(kind, items, field):
     raw_card = special_card(kind)
     raw_card["content"][items][-1][field] = "Darius built the royal road to Sardis"
 
-    check = validate_generated_card(raw_card, ASSYRIA)
+    problem = problem_with(raw_card, ASSYRIA)
 
-    assert check.card is None
-    assert check.problem == "this quote is not in the notes: Darius built the royal road to Sardis"
+    assert problem == "this quote is not in the notes: Darius built the royal road to Sardis"
 
 
 def test_a_missing_field_in_the_content_is_named_in_the_problem():
     raw_card = special_card(Kind.ORDER_EVENTS)
     del raw_card["content"]["events"][1]["quote"]
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "events.1.quote: Field required"
+    assert problem_with(raw_card, ASSYRIA) == "events.1.quote: Field required"
 
 
 def test_content_rules_are_reported_in_plain_words():
     raw_card = special_card(Kind.SORT_GROUPS)
     raw_card["content"]["groups"] = ["Before", "before"]
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "The groups must all be different."
+    assert problem_with(raw_card, ASSYRIA) == "The groups must all be different."
 
 
 def test_the_passage_with_a_mistake_must_be_word_for_word_in_the_notes():
@@ -245,10 +245,7 @@ def test_the_passage_with_a_mistake_must_be_word_for_word_in_the_notes():
     # As a normal quote this is close enough, but here it would be a second mistake.
     raw_card["content"]["passage"] = "The Medes and Babylonians destroyed Nineveh in 614 BC."
 
-    check = validate_generated_card(raw_card, ASSYRIA)
-
-    assert check.card is None
-    assert check.problem == "the passage is not word for word in the notes"
+    assert problem_with(raw_card, ASSYRIA) == "the passage is not word for word in the notes"
 
 
 def test_a_passage_may_run_over_lines_and_list_markers():
@@ -259,35 +256,35 @@ def test_a_passage_may_run_over_lines_and_list_markers():
         "wrong_phrase": "gold",
     }
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == ""
+    assert validate_generated_card(raw_card, ASSYRIA).kind == Kind.SPOT_MISTAKE
 
 
 def test_a_clue_must_not_contain_the_answer():
     raw_card = special_card(Kind.WHO_AM_I)
     raw_card["content"]["clues"][2]["text"] = "My name is ASHURBANIPAL."
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "a clue contains the answer"
+    assert problem_with(raw_card, ASSYRIA) == "a clue contains the answer"
 
 
 def test_a_statement_must_not_contain_the_name_of_a_group():
     raw_card = special_card(Kind.SORT_GROUPS)
     raw_card["content"]["statements"][1]["text"] = "The new capital, after Samaria"
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "a statement contains the name of a group"
+    assert problem_with(raw_card, ASSYRIA) == "a statement contains the name of a group"
 
 
 def test_a_match_must_not_contain_its_own_item():
     raw_card = special_card(Kind.MATCH_PAIRS)
     raw_card["content"]["pairs"][1]["right"] = "Samaria, taken by Sargon II"
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "a match contains the name of an item"
+    assert problem_with(raw_card, ASSYRIA) == "a match contains the name of an item"
 
 
 def test_a_match_must_not_contain_another_item():
     raw_card = special_card(Kind.MATCH_PAIRS)
     raw_card["content"]["pairs"][2]["right"] = "Followed Sargon II"
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == "a match contains the name of an item"
+    assert problem_with(raw_card, ASSYRIA) == "a match contains the name of an item"
 
 
 @pytest.mark.parametrize(
@@ -303,7 +300,10 @@ def test_the_events_of_a_new_card_happen_when_the_notes_say(whens, problem):
     for event, when in zip(raw_card["content"]["events"], whens, strict=True):
         event["when"] = when
 
-    assert validate_generated_card(raw_card, ASSYRIA).problem == problem
+    if problem:
+        assert problem_with(raw_card, ASSYRIA) == problem
+    else:
+        assert validate_generated_card(raw_card, ASSYRIA).kind == Kind.ORDER_EVENTS
 
 
 @pytest.mark.parametrize(
@@ -319,10 +319,10 @@ def test_the_fields_that_only_make_the_model_think_are_not_kept(kind, extra_fiel
     if kind == Kind.ORDER_EVENTS:
         raw_card["content"]["events"][0]["when"] = "in 745 BC"
 
-    card = validate_generated_card(raw_card, ASSYRIA).card
+    card = validate_generated_card(raw_card, ASSYRIA)
 
     # The same as for a card without them, as saved before or written by hand.
-    assert card == validate_generated_card(special_card(kind), ASSYRIA).card
+    assert card == validate_generated_card(special_card(kind), ASSYRIA)
     assert card.content == SPECIAL_CARDS[kind]["content"]
 
 
@@ -331,7 +331,7 @@ ODD_VALUES = [None, 7, True, "", [], {}, [None], [[]], [{}], {"events": None}, {
 
 @pytest.mark.parametrize("odd_value", ODD_VALUES)
 @pytest.mark.parametrize("kind", list(Kind))
-def test_odd_llm_output_never_raises(kind, odd_value):
+def test_odd_llm_output_is_refused_with_a_reason(kind, odd_value):
     valid_cards = {
         Kind.FREE_TEXT: free_text(),
         Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
@@ -349,20 +349,17 @@ def test_odd_llm_output_never_raises(kind, odd_value):
         needed_fields.append("source_quote")
 
     for field in needed_fields:
-        check = validate_generated_card(raw_card | {field: odd_value}, SECTION + ASSYRIA, OTHER_SECTION)
-        assert check.card is None
-        assert check.problem
+        assert problem_with(raw_card | {field: odd_value}, SECTION + ASSYRIA, OTHER_SECTION)
 
     # Odd values one level deeper, inside the content.
     for field in raw_card.get("content", {}):
         odd_content = raw_card["content"] | {field: odd_value}
-        check = validate_generated_card(raw_card | {"content": odd_content}, ASSYRIA, OTHER_SECTION)
-        assert check.problem
+        assert problem_with(raw_card | {"content": odd_content}, ASSYRIA, OTHER_SECTION)
 
 
 @pytest.mark.parametrize("raw_card", ODD_VALUES)
-def test_an_odd_card_never_raises(raw_card):
-    assert validate_generated_card(raw_card, SECTION).problem
+def test_an_odd_card_is_refused_with_a_reason(raw_card):
+    assert problem_with(raw_card, SECTION)
 
 
 # --- AI-chosen cards: facts from the internet ------------------------------------------------------------
@@ -373,10 +370,13 @@ def test_an_ai_chosen_card_gets_the_address_and_the_title_of_the_page_that_the_s
 
     card = validate_ai_chosen_card(raw_card, PAGE_TITLES)
 
-    assert card == AiChosenCard(
+    assert card == GeneratedCard(
+        kind=Kind.MULTIPLE_CHOICE,
         question="Which of these did cooks in ancient Rome not have?",
         answer="Tomatoes",
         choices=["Olive oil", "Garlic", "Tomatoes", "Cheese"],
+        source_quote="",
+        ai_chosen=True,
         explanation="Tomatoes come from the Americas.",
         web_url=PAGE,
         web_title="Tomato - Wikipedia",
@@ -422,9 +422,6 @@ def test_a_page_with_http_is_fine_and_may_have_no_title():
 
 
 def test_a_card_from_the_notes_still_needs_a_quote():
-    check = validate_generated_card(
-        multiple_choice(GOOD_CHOICES) | {"source_quote": "", "page_url": PAGE}, SECTION
-    )
+    raw_card = multiple_choice(GOOD_CHOICES) | {"source_quote": "", "page_url": PAGE}
 
-    assert check.card is None
-    assert "the source_quote is missing" in check.problem
+    assert "the source_quote is missing" in problem_with(raw_card, SECTION)

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from quiz.categories import has_timeline, known_categories
 from quiz.models import (
     ACTIVE_CARDS,
+    WEB_FACT_CARDS,
     Card,
     NoteSource,
     SourceStatus,
@@ -247,12 +248,9 @@ def has_active_timeline_cards(db: Session, topic_id: int) -> bool:
 
 def count_ai_chosen_cards(db: Session, topic_id: int) -> int:
     """The cards of "Generate 5 questions", also removed ones, so the difference between two moments is
-    exactly what is new. Not the timeline questions with a year from the internet, which are a part of the
-    timeline.
+    exactly what is new.
     """
-    query = select(func.count(Card.id)).where(
-        Card.topic_id == topic_id, Card.ai_chosen, Card.kind.not_in(TIMELINE_KINDS)
-    )
+    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, *WEB_FACT_CARDS)
     return db.scalar(query) or 0
 
 

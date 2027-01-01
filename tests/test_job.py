@@ -72,6 +72,15 @@ def kept_card(quote: str) -> list[dict]:
     return [cards_response(quote), GOOD_ANSWER, importance_answer("2"), NO_OTHER_ANSWERS]
 
 
+# A request for cards that goes wrong: the request itself, or an answer that has no list of cards. With what
+# the topic page then says.
+FAILED_REQUESTS = [
+    (LLMError("Ollama timed out"), "Ollama timed out"),
+    ({"something": "else"}, "The model's answer has no list of cards."),
+]
+FAILED_REQUEST_IDS = ["no answer", "no list"]
+
+
 def add_source(session_factory, text: str = TWO_SECTION_NOTES, title: str = "Meditations") -> int:
     """A new topic with these notes, for which no cards were made yet."""
     with session_factory() as db:
@@ -127,11 +136,12 @@ def test_new_cards_get_a_schedule_and_belong_to_the_source(session_factory):
         assert card.due is not None
 
 
-def test_one_failing_section_keeps_the_cards_of_the_others(session_factory):
+@pytest.mark.parametrize(("failure", "problem"), FAILED_REQUESTS, ids=FAILED_REQUEST_IDS)
+def test_one_failing_section_keeps_the_cards_of_the_others(session_factory, failure, problem):
     source_id = add_source(session_factory)
     provider = FakeProvider(
         [
-            LLMError("Ollama timed out"),
+            failure,
             NOTHING_SUITABLE,
             *kept_card("Virtue is the only good"),
             NOTHING_SUITABLE,
@@ -143,7 +153,7 @@ def test_one_failing_section_keeps_the_cards_of_the_others(session_factory):
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.DONE
     assert source.sections_done == 2
-    assert source.error == card_maker_problem_text("Ollama timed out")
+    assert source.error == card_maker_problem_text(problem)
     assert count_cards(session_factory) == 1
 
 
@@ -315,16 +325,15 @@ def test_a_failed_normal_request_does_not_stop_the_special_card(session_factory)
     assert count_cards(session_factory) == 1
 
 
-def test_a_failed_special_request_keeps_the_normal_cards(session_factory):
+@pytest.mark.parametrize(("failure", "problem"), FAILED_REQUESTS, ids=FAILED_REQUEST_IDS)
+def test_a_failed_special_request_keeps_the_normal_cards(session_factory, failure, problem):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    provider = FakeProvider(
-        [*kept_card("Things themselves do not touch the soul"), LLMError("Ollama timed out")]
-    )
+    provider = FakeProvider([*kept_card("Things themselves do not touch the soul"), failure])
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text("Ollama timed out"))
+    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text(problem))
     assert count_cards(session_factory) == 1
 
 
@@ -747,17 +756,16 @@ def test_nothing_worth_comparing_is_not_an_error(session_factory):
     assert comparisons(session_factory) == []
 
 
-def test_a_failed_comparison_keeps_the_other_cards(session_factory):
+@pytest.mark.parametrize(("failure", "problem"), FAILED_REQUESTS, ids=FAILED_REQUEST_IDS)
+def test_a_failed_comparison_keeps_the_other_cards(session_factory, failure, problem):
     add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     source_id = add_source(session_factory, text=STOIC_NOTES)
-    provider = FakeProvider(
-        [*kept_card("fortune cannot harm the sage"), NOTHING_SUITABLE, LLMError("Ollama timed out")]
-    )
+    provider = FakeProvider([*kept_card("fortune cannot harm the sage"), NOTHING_SUITABLE, failure])
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
     source = load_source(session_factory, source_id)
-    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text("Ollama timed out"))
+    assert (source.status, source.error) == (SourceStatus.DONE, card_maker_problem_text(problem))
     assert count_cards(session_factory) == 1
 
 

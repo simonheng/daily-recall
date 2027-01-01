@@ -17,8 +17,6 @@ from quiz.notes.texts import quote_is_in_section
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.kinds import Kind
 
-REQUEST_FOR_AN_ARGUMENT = "You have not made a case yet. Which point in your notes supports this view best?"
-
 DEFEND_VIEW_PROMPT = CardPrompt(
     instructions="""\
 Make one card with a view that the reader has to defend.
@@ -223,9 +221,6 @@ def notes_for_debate(card: Card) -> str:
 
 def raise_objection(provider: LLMProvider, view: str, notes: str, argument: str) -> str:
     """The LLM's objection to the reader's argument, a sentence and a question. Raises LLMError on failure."""
-    if not argument.strip():
-        return REQUEST_FOR_AN_ARGUMENT
-
     user_prompt = OBJECTION_USER_PROMPT.format(view=view, notes=notes, argument=argument)
     response = provider.complete_json(OBJECTION_SYSTEM_PROMPT, user_prompt, OBJECTION_SCHEMA)
     objection = response.get("objection")
@@ -244,11 +239,6 @@ def judge_debate(
     reply: str,
 ) -> Grade:
     """The verdict on the reader's argument and reply together. Raises LLMError on failure."""
-    if not argument.strip():
-        return Grade(verdict="wrong", feedback="You did not make a case for this view.")
-    if not reply.strip():
-        return Grade(verdict="wrong", feedback="You did not reply to the objection.")
-
     user_prompt = DEBATE_VERDICT_USER_PROMPT.format(
         view=view,
         notes=notes,

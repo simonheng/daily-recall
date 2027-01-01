@@ -82,6 +82,19 @@ def test_free_text_falls_back_to_self_rating_when_the_llm_fails(start_with, save
     assert [review.rating for review in saved_reviews()] == [Rating.GOOD]
 
 
+@pytest.mark.parametrize("kind", [Kind.FREE_TEXT, Kind.COMPARE_TOPICS])
+def test_a_blank_typed_answer_is_asked_for_again(start_with, saved_reviews, fake_provider, kind):
+    page = start_with(kind).tap("Check my answer", answer_text=" \n ")
+
+    assert "Type your answer first, or tap “I don't know”." in page.text
+    assert "Answer From our own judgements." not in page.text
+    assert fake_provider.calls == []
+    assert saved_reviews() == []
+
+    fake_provider.queue({"verdict": "correct", "feedback": "Well seen."})
+    assert "✓ Correct" in page.tap("Check my answer", answer_text="Judgements").text
+
+
 def test_next_without_a_rating_asks_for_one_and_keeps_the_answer(start_with, saved_reviews, fake_provider):
     fake_provider.queue(LLM_FAILURE)
     answer_page = start_with(Kind.FREE_TEXT).tap("Check my answer", answer_text="Judgements")

@@ -48,12 +48,3 @@ def test_missing_feedback_becomes_empty():
     provider = FakeProvider([{"verdict": "partial"}])
 
     assert grade(provider).feedback == ""
-
-
-def test_empty_answer_is_wrong_without_calling_llm():
-    provider = FakeProvider()
-
-    result = grade(provider, user_answer="   ")
-
-    assert result.verdict == "wrong"
-    assert provider.calls == []

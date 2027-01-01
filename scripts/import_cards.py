@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session, sessionmaker
 # Lets the script import the quiz package when run from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quiz.cards.checks import CardCheck, GeneratedCard, validate_generated_card  # noqa: E402
+from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_generated_card  # noqa: E402
 from quiz.config import get_settings  # noqa: E402
 from quiz.db import init_db, make_engine, make_session_factory, session_scope  # noqa: E402
 from quiz.generation.job import make_card  # noqa: E402
@@ -55,24 +55,25 @@ def import_cards(session_factory: sessionmaker[Session], source_id: int, raw_car
             raise CardImportError(f"There is no note source with id {source_id}.")
 
         for number, raw_card in enumerate(raw_cards, start=1):
-            check = check_card(raw_card, source.text)
-            if check.card is None:
-                result.dropped.append((number, check.problem))
+            try:
+                card = check_card(raw_card, source.text)
+            except InvalidCardError as problem:
+                result.dropped.append((number, str(problem)))
                 continue
-            db.add(make_card(source, check.card))
-            result.kept.append(check.card)
+            db.add(make_card(source, card))
+            result.kept.append(card)
 
         source.status = SourceStatus.DONE
         source.error = ""
     return result
 
 
-def check_card(raw_card: object, notes: str) -> CardCheck:
+def check_card(raw_card: object, notes: str) -> GeneratedCard:
+    """Raises InvalidCardError."""
     if isinstance(raw_card, dict) and raw_card.get("kind") == Kind.COMPARE_TOPICS:
-        problem = (
+        raise InvalidCardError(
             "compare_topics cards need the notes of two topics, so they can't be imported into one source"
         )
-        return CardCheck(card=None, problem=problem)
     return validate_generated_card(raw_card, notes)
 
 

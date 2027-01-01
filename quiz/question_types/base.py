@@ -93,7 +93,7 @@ class QuestionType(BaseModel):
         None when the card has an answer of its own."""
         return None
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         """Why can't a card from the LLM or a file be used? "" when it is fine.
         Match pairs: a match contains the name of an item."""
         return ""
@@ -157,6 +157,11 @@ class TypedQuestion(QuestionType):
 
 
 # --- Helpers for the fields -----------------------------------------------------------------------
+
+
+def items_with_quotes[Item: BaseModel](items: list[Item], quotes: list[str]) -> list[Item]:
+    """Copies of the items of a content, such as the events, each with its new quote."""
+    return [item.model_copy(update={"quote": quote}) for item, quote in zip(items, quotes, strict=True)]
 
 
 def clean_text(text: str) -> str:

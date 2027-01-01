@@ -7,7 +7,7 @@ places are 1 to 4, and the times come after the answer.
 
 from pydantic import BaseModel, Field, model_validator
 
-from quiz.question_types.base import CleanText, WebPage, require_all_different
+from quiz.question_types.base import CleanText, WebPage, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import PlacementQuestion
 
@@ -55,11 +55,7 @@ class TimelineOrder(PlacementQuestion):
         return [thing.quote for thing in self.things]
 
     def with_quotes(self, quotes: list[str]) -> "TimelineOrder":
-        things = [
-            thing.model_copy(update={"quote": quote})
-            for thing, quote in zip(self.things, quotes, strict=True)
-        ]
-        return TimelineOrder(things=things, shows_years=self.shows_years)
+        return self.model_copy(update={"things": items_with_quotes(self.things, quotes)})
 
     def editable_texts(self) -> dict[str, str]:
         texts = {}

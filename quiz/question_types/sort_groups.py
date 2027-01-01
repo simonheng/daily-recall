@@ -6,7 +6,7 @@ from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.notes.texts import contains_words
-from quiz.question_types.base import CleanText, require_all_different
+from quiz.question_types.base import CleanText, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import PlacementQuestion
 
@@ -123,11 +123,7 @@ class SortGroups(PlacementQuestion):
         return [statement.quote for statement in self.statements]
 
     def with_quotes(self, quotes: list[str]) -> "SortGroups":
-        statements = [
-            Statement(text=statement.text, group=statement.group, quote=quote)
-            for statement, quote in zip(self.statements, quotes, strict=True)
-        ]
-        return SortGroups(groups=self.groups, statements=statements)
+        return self.model_copy(update={"statements": items_with_quotes(self.statements, quotes)})
 
     def solution(self) -> str:
         """One line per group: "Stoics: Virtue is the only good; Public life is a duty"."""
@@ -137,7 +133,7 @@ class SortGroups(PlacementQuestion):
             lines.append(f"{group}: {'; '.join(texts)}")
         return "\n".join(lines)
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         # The name of any group, its own or another one, gives the answer away.
         for statement in self.statements:
             if any(contains_words(statement.text, group) for group in self.groups):

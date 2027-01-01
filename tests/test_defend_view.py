@@ -14,15 +14,15 @@ VIEW = "Assyria was the first empire in history."
 NOTES = "Assyria ruled many peoples through governors. Sargon of Akkad had done so long before."
 
 
-def judge(provider: FakeProvider, argument: str = "It had governors.", reply: str = "On a small scale."):
+def judge(provider: FakeProvider):
     return judge_debate(
         provider,
         view=VIEW,
         notes=NOTES,
         expected_argument="It ruled other peoples through governors.",
-        argument=argument,
+        argument="It had governors.",
         objection="Akkad came earlier, did it not?",
-        reply=reply,
+        reply="On a small scale.",
     )
 
 
@@ -42,13 +42,6 @@ def test_missing_objection_raises_llm_error(response):
         raise_objection(FakeProvider([response]), VIEW, NOTES, "It had governors.")
 
 
-def test_blank_argument_gets_a_request_to_make_a_case_without_calling_llm():
-    provider = FakeProvider()
-
-    assert "not made a case" in raise_objection(provider, VIEW, NOTES, "  \n")
-    assert provider.calls == []
-
-
 def test_verdict_looks_at_the_whole_debate():
     provider = FakeProvider([{"verdict": "partial", "feedback": "Good point about governors."}])
 
@@ -58,17 +51,6 @@ def test_verdict_looks_at_the_whole_debate():
     prompt = provider.calls[0].user
     everything_said = ["It had governors.", "Akkad came earlier, did it not?", "On a small scale."]
     assert all(text in prompt for text in [VIEW, NOTES, "ruled other peoples", *everything_said])
-
-
-@pytest.mark.parametrize("blank_message", [{"argument": " "}, {"reply": "\n"}])
-def test_a_blank_message_is_judged_wrong_without_calling_llm(blank_message):
-    provider = FakeProvider()
-
-    grade = judge(provider, **blank_message)
-
-    assert grade.verdict == "wrong"
-    assert grade.feedback
-    assert provider.calls == []
 
 
 def test_unknown_verdict_raises_llm_error():

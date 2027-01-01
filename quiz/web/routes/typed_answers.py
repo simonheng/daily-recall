@@ -13,13 +13,12 @@ and never calls the LLM. When the LLM fails, the page shows the answer and the u
 
 from typing import Annotated
 
-from fastapi import APIRouter, FastAPI, Form
+from fastapi import APIRouter, Form
 from fastapi.responses import Response
 
 from quiz.llm.base import LLMError
 from quiz.llm.grading import Grade, grade_answer
-from quiz.models import Card, Rating
-from quiz.notes.texts import simplified_text
+from quiz.models import Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.compare_topics import CompareTopics
 from quiz.question_types.defend_view import (
@@ -43,6 +42,7 @@ LLM_UNAVAILABLE_NOTICE = (
     "Couldn't reach the model that checks your answers, so rate yourself this time. "
     "The Settings page shows which model that is."
 )
+MISSING_ANSWER_NOTICE = "Type your answer first, or tap “I don't know”."
 MISSING_GUESS_NOTICE = "Type a guess first."
 MISSING_ARGUMENT_NOTICE = "Write down your case first, or tap “I don't know”."
 MISSING_REPLY_NOTICE = "Write down your reply first, or tap “I don't know”."
@@ -57,6 +57,9 @@ TypedText = Annotated[str, Form()]
 def grade_typed_answer(question: OpenedQuestion, answer_text: TypedText = "") -> Response:
     content = question.must_be(FreeText, CompareTopics)
     card = question.card
+    if not answer_text.strip():
+        return render_question(question, {"notice": MISSING_ANSWER_NOTICE})
+
     quotes = content.quotes_for_grading(card)
     try:
         provider = answer_checker_for(question.request.app)
@@ -85,7 +88,8 @@ def guess_who_am_i(
         return render_question(question, step)
 
     try:
-        is_right = is_right_answer(question.request.app, card, guess)
+        provider = answer_checker_for(question.request.app)
+        is_right = is_right_guess(provider, card.answer, guess)
     except LLMError:
         return render_answer_to_rate(question, guess, notice=LLM_UNAVAILABLE_NOTICE)
 
@@ -105,14 +109,6 @@ def show_next_clue(question: OpenedQuestion, clues_shown: Annotated[int, Form()]
     if clues_shown not in range(1, clue_count):
         raise refuse("There is no next clue.")
     return render_question(question, content.step(clues_shown + 1))
-
-
-def is_right_answer(app: FastAPI, card: Card, guess: str) -> bool:
-    """Raises LLMError when the guess is not literally the answer and the LLM can't judge it."""
-    if simplified_text(guess) == simplified_text(card.answer):
-        # Checked before anything else, so that an exact answer also counts when the LLM does not work.
-        return True
-    return is_right_guess(answer_checker_for(app), card.answer, guess)
 
 
 # --- Defend a view --------------------------------------------------------------------------------

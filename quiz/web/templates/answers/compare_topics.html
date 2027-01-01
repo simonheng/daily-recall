@@ -1,5 +1,1 @@
-{% from "macros.html" import labelled_text, source_quote %}
-{% if answer_text %}{{ labelled_text("Your answer", answer_text) }}{% endif %}
-{% include "partials/grading_result.html" %}
-{% include "partials/right_answer.html" %}
-{{ source_quote(content.other_quote, card.other_source.topic.title) }}
+{% include "answers/free_text.html" %}

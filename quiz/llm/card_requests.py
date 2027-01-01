@@ -12,8 +12,8 @@ import logging
 from collections.abc import Iterator
 from dataclasses import replace
 
-from quiz.cards.checks import GeneratedCard, validate_generated_card
-from quiz.llm.base import LLMProvider
+from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_generated_card
+from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_prompts import (
     GENERATION_PROMPT,
     SECTION_AFTER_ANOTHER_USER_PROMPT,
@@ -142,10 +142,13 @@ def _is_good_puzzle(provider: LLMProvider, card: GeneratedCard, section: str) ->
 
 
 def _raw_cards(response: dict, kind: str | None = None) -> list:
-    """The unchecked cards in the LLM's answer. Give the kind when the LLM was asked for just one kind."""
+    """The unchecked cards in the LLM's answer. Give the kind when the LLM was asked for just one kind.
+
+    Raises LLMError when the answer has no list of cards. An empty list is an answer: no cards.
+    """
     raw_cards = response.get("cards")
     if not isinstance(raw_cards, list):
-        return []
+        raise LLMError("The model's answer has no list of cards.")
     if kind is None:
         return raw_cards
     # As plain text, like the LLM writes it, so that the log of a dropped card stays readable.
@@ -157,9 +160,8 @@ def _raw_cards(response: dict, kind: str | None = None) -> list:
 def _valid_cards(raw_cards: list, section: str, other_section: str = "") -> list[GeneratedCard]:
     kept_cards = []
     for raw_card in raw_cards:
-        check = validate_generated_card(raw_card, section, other_section)
-        if check.card is None:
-            logger.info("Dropped card (%s): %r", check.problem, raw_card)
-        else:
-            kept_cards.append(check.card)
+        try:
+            kept_cards.append(validate_generated_card(raw_card, section, other_section))
+        except InvalidCardError as problem:
+            logger.info("Dropped card (%s): %r", problem, raw_card)
     return kept_cards

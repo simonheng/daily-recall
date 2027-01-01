@@ -7,7 +7,7 @@ from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.models import Card, Rating
 from quiz.notes.texts import contains_words, simplified_text
-from quiz.question_types.base import CleanText, TypedQuestion, require_all_different
+from quiz.question_types.base import CleanText, TypedQuestion, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 
 WHO_AM_I_PROMPT = CardPrompt(
@@ -109,10 +109,9 @@ class WhoAmI(TypedQuestion):
         return [clue.quote for clue in self.clues]
 
     def with_quotes(self, quotes: list[str]) -> "WhoAmI":
-        clues = [Clue(text=clue.text, quote=quote) for clue, quote in zip(self.clues, quotes, strict=True)]
-        return WhoAmI(clues=clues)
+        return self.model_copy(update={"clues": items_with_quotes(self.clues, quotes)})
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         return "a clue contains the answer" if self.reveals_answer(answer) else ""
 
     def editable_texts(self) -> dict[str, str]:

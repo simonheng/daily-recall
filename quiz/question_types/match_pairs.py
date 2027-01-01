@@ -6,7 +6,7 @@ from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.llm.schemas import TEXT, YES_OR_NO, list_of, object_with
 from quiz.notes.texts import contains_words
-from quiz.question_types.base import CleanText, require_all_different
+from quiz.question_types.base import CleanText, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.placement import PlacementQuestion
 
@@ -114,13 +114,9 @@ class MatchPairs(PlacementQuestion):
         return [pair.quote for pair in self.pairs]
 
     def with_quotes(self, quotes: list[str]) -> "MatchPairs":
-        pairs = [
-            Pair(left=pair.left, right=pair.right, quote=quote)
-            for pair, quote in zip(self.pairs, quotes, strict=True)
-        ]
-        return MatchPairs(pairs=pairs)
+        return self.model_copy(update={"pairs": items_with_quotes(self.pairs, quotes)})
 
-    def problem_in_new_card(self, answer: str, section: str, other_section: str) -> str:
+    def problem_in_new_card(self, answer: str, section: str) -> str:
         # Its own item gives the answer away, and another one does too: that one is not its item.
         if any(contains_words(pair.right, item.left) for pair in self.pairs for item in self.pairs):
             return "a match contains the name of an item"

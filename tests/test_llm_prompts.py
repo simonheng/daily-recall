@@ -82,20 +82,23 @@ BRACES = 'set {theory} and {} and {0} and {"cards": []}'
 def test_the_example_of_a_special_kind_is_a_valid_card(kind):
     prompt = TYPES_BY_KIND[kind].special_prompt
 
-    check = validate_generated_card(prompt.example_cards[0] | {"kind": kind}, prompt.example_notes)
+    card = validate_generated_card(prompt.example_cards[0] | {"kind": kind}, prompt.example_notes)
 
-    assert check.problem == ""
+    assert card.kind == kind
 
 
 def test_the_examples_of_plain_cards_are_valid():
     for example_card in GENERATION_PROMPT.example_cards:
-        assert validate_generated_card(example_card, GENERATION_PROMPT.example_notes).problem == ""
+        # Raises InvalidCardError, with the reason, for a card that can't be used.
+        validate_generated_card(example_card, GENERATION_PROMPT.example_notes)
 
 
 def test_the_example_comparison_is_valid():
     example_card = COMPARISON_PROMPT.example_cards[0] | {"kind": Kind.COMPARE_TOPICS}
 
-    assert validate_generated_card(example_card, EXAMPLE_FIRST_NOTES, EXAMPLE_SECOND_NOTES).problem == ""
+    card = validate_generated_card(example_card, EXAMPLE_FIRST_NOTES, EXAMPLE_SECOND_NOTES)
+
+    assert card.kind == Kind.COMPARE_TOPICS
 
 
 @pytest.mark.parametrize("prompt", ALL_CARD_PROMPTS)

@@ -13,23 +13,22 @@ import logging
 import threading
 from collections.abc import Callable
 
-from quiz.cards.checks import AiChosenCard
+from quiz.cards.checks import GeneratedCard
 from quiz.db import session_scope
 from quiz.generation.job import (
     NotesDeletedError,
     SessionFactory,
     find_source_key,
     get_source,
+    make_card,
     mark_failed,
     start_thread,
 )
 from quiz.library import SourceKey, known_questions
 from quiz.llm.ai_chosen import Suggestions, suggest_cards
 from quiz.llm.base import LLMError, WebSearcher
-from quiz.models import Card, NoteSource, SourceStatus
+from quiz.models import SourceStatus
 from quiz.notes.texts import simplified_text
-from quiz.question_types.kinds import Kind
-from quiz.scheduler import new_card_schedule
 
 logger = logging.getLogger(__name__)
 
@@ -92,13 +91,13 @@ def save_ai_questions(
 
         questions_now = known_questions(db, source.topic_id)
         new_cards = _without_known_and_repeated(suggestions.cards, questions_now)
-        db.add_all([_make_card(source, suggested_card) for suggested_card in new_cards])
+        db.add_all([make_card(source, suggested_card) for suggested_card in new_cards])
         source.nothing_left = (
             not new_cards and not suggestions.any_refused and questions_now == questions_sent
         )
 
 
-def _without_known_and_repeated(suggested: list[AiChosenCard], known: list[str]) -> list[AiChosenCard]:
+def _without_known_and_repeated(suggested: list[GeneratedCard], known: list[str]) -> list[GeneratedCard]:
     """Questions count as the same when only case and punctuation differ."""
     seen = {simplified_text(question) for question in known}
     new_cards = []
@@ -108,23 +107,3 @@ def _without_known_and_repeated(suggested: list[AiChosenCard], known: list[str])
             seen.add(question)
             new_cards.append(card)
     return new_cards
-
-
-def _make_card(source: NoteSource, suggested: AiChosenCard) -> Card:
-    """A new multiple-choice card, due right away like a card from notes."""
-    fsrs_state, due = new_card_schedule()
-    return Card(
-        topic_id=source.topic_id,
-        source_id=source.id,
-        kind=Kind.MULTIPLE_CHOICE,
-        question=suggested.question,
-        answer=suggested.answer,
-        choices=suggested.choices,
-        source_quote="",
-        ai_chosen=True,
-        explanation=suggested.explanation,
-        web_url=suggested.web_url,
-        web_title=suggested.web_title,
-        fsrs_state=fsrs_state,
-        due=due,
-    )

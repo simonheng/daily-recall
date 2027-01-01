@@ -461,7 +461,9 @@ What such a card is:
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage. Empty only for an AI-chosen card.
 - `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards". A timeline question
-  with a year from the internet has `ai_chosen` too, with the links in its `content`, and the other three empty.
+  with a year from the internet has `ai_chosen` too, with the links in its `content`, and the other three empty. So
+  `ai_chosen` is the mark on the page, and `Card.is_web_fact`, or `WEB_FACT_CARDS` for queries, means that the whole
+  fact is from the internet: only such a card has a `web_url`.
 - `TimelineEntry.web_url` and `web_title`: the page of years that are not from the notes. `TimelineEntry.looked_up`: its
   years were asked of a search. `Topic.years_error`: why the last search failed.
 - `NoteSource.ai_chosen`: the one source of a topic that holds its AI-chosen cards and is not notes, so `Topic.notes`
@@ -510,9 +512,10 @@ What a type holds and can do is in its file in `quiz/question_types/`, and what 
   [Multiple choice and free text](#multiple-choice-and-free-text)).
 - **One request makes one special card**, with a form for just that kind. Small local models do much better with short
   requests about one thing than with one form that covers everything.
-- **Nothing suitable in a section** is a normal answer, an empty list of cards, and not an error.
-- **Blank texts never go to the model.** An empty answer to a free-text or compare question is wrong. For a guess, a case or
-  a reply the page asks to type one first.
+- **Nothing suitable in a section** is a normal answer, an empty list of cards, and not an error. An answer without a
+  list of cards is a failed request, and the topic page says so.
+- **Blank texts never go to the model.** For an answer, a guess, a case or a reply of only spaces the page asks to type
+  one first, and nothing is saved.
 - **The form can't cheat.** It has no field that says it is the retry: it is one when a first try comes with it. Which places
   are locked is worked out from that try, so a form can't claim that something wrong was right.
 - **The demo answers every request** (`quiz/llm/mock.py`), so that the whole app can be tried without a model.

@@ -129,15 +129,24 @@ def test_drops_malformed_cards_without_failing():
     assert len(cards) == 1
 
 
-@pytest.mark.parametrize(
-    "response", [{"something": "else"}, {"cards": None}, {"cards": "none"}, {"cards": []}]
-)
-def test_no_usable_cards_key_gives_no_cards(response):
-    provider = FakeProvider([response, response, response])
+def test_an_empty_list_of_cards_gives_no_cards():
+    provider = FakeProvider([{"cards": []}] * 3)
 
     assert all_cards(provider, "Meditations", SECTION) == []
     assert generate_special_card(provider, Kind.ORDER_EVENTS, "Meditations", SECTION) is None
     assert generate_comparison(provider, "Meditations", SECTION, "Rome", OTHER_SECTION) is None
+
+
+@pytest.mark.parametrize("response", [{"something": "else"}, {"cards": None}, {"cards": "none"}])
+def test_an_answer_without_a_list_of_cards_is_an_error(response):
+    provider = FakeProvider([response] * 3)
+
+    with pytest.raises(LLMError, match="no list of cards"):
+        all_cards(provider, "Meditations", SECTION)
+    with pytest.raises(LLMError, match="no list of cards"):
+        generate_special_card(provider, Kind.ORDER_EVENTS, "Meditations", SECTION)
+    with pytest.raises(LLMError, match="no list of cards"):
+        generate_comparison(provider, "Meditations", SECTION, "Rome", OTHER_SECTION)
 
 
 def test_llm_error_is_passed_on():

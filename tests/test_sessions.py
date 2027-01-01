@@ -58,6 +58,7 @@ def add_card(
         suspended=suspended,
         created_at=created_at,
         ai_chosen=ai_chosen,
+        web_url="https://www.example.com/fact" if ai_chosen else "",
     )
     db.add(card)
     db.flush()

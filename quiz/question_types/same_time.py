@@ -8,7 +8,7 @@ are in `Card.choices`, and the answer is tapped like multiple choice.
 
 from pydantic import Field, model_validator
 
-from quiz.question_types.base import QuestionType, WebPage, require_all_different
+from quiz.question_types.base import QuestionType, WebPage, items_with_quotes, require_all_different
 from quiz.question_types.kinds import Kind
 from quiz.question_types.timeline_order import TimedThing
 
@@ -34,11 +34,7 @@ class SameTime(QuestionType):
         return [thing.quote for thing in self.things]
 
     def with_quotes(self, quotes: list[str]) -> "SameTime":
-        things = [
-            thing.model_copy(update={"quote": quote})
-            for thing, quote in zip(self.things, quotes, strict=True)
-        ]
-        return SameTime(things=things)
+        return self.model_copy(update={"things": items_with_quotes(self.things, quotes)})
 
     def solution(self) -> str:
         return self.things[1].name

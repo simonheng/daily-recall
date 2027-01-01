@@ -237,7 +237,7 @@ def test_a_type_without_content_loads_as_an_object_without_fields(kind, stored_c
 def test_a_new_card_of_a_type_without_content_saves_none(kind):
     raw_card = RAW_CARDS_WITHOUT_CONTENT[kind] | {"content": {"made up": "by the model"}}
 
-    assert validate_generated_card(raw_card, SECTION).card.content is None
+    assert validate_generated_card(raw_card, SECTION).content is None
 
 
 @pytest.mark.parametrize("kind", KINDS_WITHOUT_CONTENT)
@@ -315,7 +315,7 @@ def test_statement_names_a_group(statement, problem):
     content = sort_groups(["The Stoics", "Epicureans"], ["The Stoics", "Epicureans"] * 2)
     content.statements[2].text = statement
 
-    assert content.problem_in_new_card("", "", "") == problem
+    assert content.problem_in_new_card("", "") == problem
 
 
 @pytest.mark.parametrize(
@@ -329,7 +329,7 @@ def test_statement_names_a_group(statement, problem):
 def test_match_names_an_item(right, problem):
     content = match_pairs(("Sennacherib", "Nineveh"), ("Sargon II", right), ("Ashurnasirpal II", "Nimrud"))
 
-    assert content.problem_in_new_card("", "", "") == problem
+    assert content.problem_in_new_card("", "") == problem
 
 
 ORDER_NOTES = "Ashur was founded first. In 612 BC Nineveh fell. Two years later Harran fell too."
@@ -355,7 +355,7 @@ def test_when_the_events_happened(whens, problem):
         for number, when in enumerate(whens)
     ]
 
-    assert OrderEvents(events=events).problem_in_new_card("", ORDER_NOTES, "") == problem
+    assert OrderEvents(events=events).problem_in_new_card("", ORDER_NOTES) == problem
 
 
 @pytest.mark.parametrize(
@@ -384,7 +384,7 @@ def test_the_date_of_an_event(notes, whens, problem):
     whens = whens + [None] * (3 - len(whens))
     events = [{"when": when, "text": f"Event {number}", "quote": "q"} for number, when in enumerate(whens)]
 
-    assert OrderEvents(events=events).problem_in_new_card("", notes, "") == problem
+    assert OrderEvents(events=events).problem_in_new_card("", notes) == problem
 
 
 def test_when_an_event_happened_is_not_stored():

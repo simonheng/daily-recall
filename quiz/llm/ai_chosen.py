@@ -8,7 +8,7 @@ quiz/cards/, as fairness.py does.
 import logging
 from dataclasses import dataclass
 
-from quiz.cards.checks import AiChosenCard, InvalidCardError, validate_ai_chosen_card
+from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_ai_chosen_card
 from quiz.llm.base import MAX_SEARCHES, LLMError, WebSearcher
 from quiz.llm.schemas import TEXT, list_of, object_with
 from quiz.question_types.multiple_choice import MULTIPLE_CHOICE_COUNT
@@ -62,7 +62,7 @@ Make at most {count} cards."""
 
 @dataclass(frozen=True)
 class Suggestions:
-    cards: list[AiChosenCard]
+    cards: list[GeneratedCard]
     # Then what is left does not show that there is nothing more to find.
     any_refused: bool
 
@@ -100,7 +100,7 @@ def suggest_cards(
     return Suggestions(cards[:count], any_refused=len(cards) < len(raw_cards))
 
 
-def _complete_cards(raw_cards: list, page_titles: dict[str, str]) -> list[AiChosenCard]:
+def _complete_cards(raw_cards: list, page_titles: dict[str, str]) -> list[GeneratedCard]:
     cards = []
     for raw_card in raw_cards:
         try:

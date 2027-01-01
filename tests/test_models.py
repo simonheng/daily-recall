@@ -1,11 +1,20 @@
 from datetime import UTC, datetime
 
 import pytest
+from sqlalchemy import select
 
 from quiz.library import delete_note_source, delete_topic
-from quiz.models import Card, NoteSource, Rating, Review, SourceStatus, Topic
+from quiz.models import (
+    WEB_FACT_CARDS,
+    Card,
+    NoteSource,
+    Rating,
+    Review,
+    SourceStatus,
+    Topic,
+)
 from quiz.question_types.kinds import Kind
-from tests.factories import make_card, make_source, make_topic
+from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 
 
 def test_topic_with_source_and_card_round_trips(db):
@@ -42,6 +51,17 @@ def test_the_notes_of_a_topic_are_its_sources_without_the_one_of_the_ai_chosen_c
 
     assert [source.id for source in topic.notes] == [first.id, second.id]
     assert (first.ai_chosen, first.nothing_left) == (False, False)
+
+
+def test_only_a_card_with_a_page_of_its_own_is_a_web_fact(db):
+    source = make_source(db, make_topic(db))
+    from_notes = make_card(db, source)
+    # A timeline question with a looked-up year has the mark, but keeps its links in the content.
+    with_looked_up_year = make_card(db, source, kind=Kind.TIMELINE_ORDER, ai_chosen=True)
+    web_fact = make_ai_chosen_card(db, source)
+
+    assert [card.is_web_fact for card in [from_notes, with_looked_up_year, web_fact]] == [False, False, True]
+    assert list(db.scalars(select(Card).where(*WEB_FACT_CARDS))) == [web_fact]
 
 
 def test_rating_values_are_the_stored_ones():
