@@ -28,6 +28,9 @@ on the same day.
   or later than the last one makes no difference. A card is due at noon of the quiz day it comes back.
 - After **Again** ("Not at all") a card always comes back the next quiz day, also when FSRS would wait longer, as it does
   for a card that was known well for long. The rest of what FSRS remembers stays as it made it.
+- After **Good** ("Well") a card waits at least 2 quiz days, and after **Easy** ("Perfectly") at least 4. After a few
+  misses in a row FSRS would ask it again the next day, even after "Perfectly". When FSRS waits longer, its day counts.
+  After **Hard** ("Partly") there is no minimum, so that can still be the next day.
 - A card is due for the whole quiz day in which its due time falls. A card answered in the evening that comes back
   "tomorrow" is also in a quiz early the next morning.
 - A card answered on the current quiz day is never asked again that day, also not in an extra round.

@@ -187,8 +187,9 @@ day runs until 4 in the morning.
 The schedule is in whole days, because there is one quiz a day: a card that FSRS would show again after some minutes
 would only be seen the next day, and the ratings would seem to do the same. So the learning steps of minutes are off, and
 so is fuzzing, which moves due times a little at random. FSRS counts quiz days, not hours, so it does not matter at what
-time of day you do the quiz. A card you did not know at all comes back the next day. For the questions the app checks
-itself, the answer page says when the card comes back.
+time of day you do the quiz. A card you did not know at all comes back the next day. A card you knew well waits at least
+2 days, and one you knew perfectly at least 4, also when you missed it a few times before. For the questions the app
+checks itself, the answer page says when the card comes back.
 
 ## Architecture
 

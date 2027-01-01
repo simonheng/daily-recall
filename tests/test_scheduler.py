@@ -135,6 +135,15 @@ def state_after(*answers: tuple[Rating, datetime]) -> str:
     return state_json
 
 
+def what_fsrs_says(state_json: str, rating: Rating, now: datetime) -> fsrs.Card:
+    """The answer of FSRS alone, with none of our rules about the due day."""
+    scheduler = fsrs.Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
+    card, _review_log = scheduler.review_card(
+        fsrs.Card.from_json(state_json), fsrs.Rating(rating), review_datetime=now
+    )
+    return card
+
+
 def test_a_card_is_due_at_noon_of_a_later_quiz_day_in_every_time_zone(time_zone):
     state_json, _ = new_card_schedule()
     for now in [local_time(23, 4), local_time(23, 23), local_time(24, 1), local_time(24, 3, 59)]:
@@ -191,13 +200,67 @@ def test_not_at_all_comes_back_the_next_quiz_day_also_for_a_card_known_for_long(
         (Rating.EASY, local_time(1, 12) - timedelta(days=150)),
     )
     now = local_time(23, 12)
-    what_fsrs_says, _review_log = fsrs.Scheduler(
-        learning_steps=(), relearning_steps=(), enable_fuzzing=False
-    ).review_card(fsrs.Card.from_json(state_json), fsrs.Rating.Again, review_datetime=now)
-    assert what_fsrs_says.due - now > ONE_DAY
+    plain = what_fsrs_says(state_json, Rating.AGAIN, now)
+    assert plain.due - now > ONE_DAY
 
     stability, difficulty, due = memory_and_due(state_json, Rating.AGAIN, now)
 
     assert quiz_day_of(due) == quiz_day_of(now) + ONE_DAY
     # Only the day is ours: what FSRS remembers about the card stays.
-    assert (stability, difficulty) == (what_fsrs_says.stability, what_fsrs_says.difficulty)
+    assert (stability, difficulty) == (plain.stability, plain.difficulty)
+
+
+# --- minimum waits --------------------------------------------------------------------------------
+
+
+def waits_in_quiz_days(*ratings: Rating) -> list[int]:
+    """How long a new card waits after each answer, when each is given on the day the card is due."""
+    state_json, _ = new_card_schedule()
+    now = NOW
+    waits = []
+    for rating in ratings:
+        state_json, due = apply_rating(state_json, rating, now)
+        waits.append((quiz_day_of(due) - quiz_day_of(now)).days)
+        now = due
+    return waits
+
+
+@pytest.mark.parametrize(("rating", "wait"), [(Rating.HARD, 1), (Rating.GOOD, 2), (Rating.EASY, 4)])
+def test_the_shortest_wait_after_two_misses_depends_on_the_rating(rating, wait):
+    assert waits_in_quiz_days(Rating.AGAIN, Rating.AGAIN, rating) == [1, 1, wait]
+
+
+@pytest.mark.parametrize(
+    ("ratings", "waits"),
+    [([Rating.GOOD, Rating.GOOD], [2, 11]), ([Rating.EASY], [8])],
+    ids=["good-twice", "easy"],
+)
+def test_a_longer_wait_from_fsrs_is_not_changed(ratings, waits):
+    assert waits_in_quiz_days(*ratings) == waits
+
+
+@pytest.mark.parametrize(("rating", "wait"), [(Rating.GOOD, 2), (Rating.EASY, 4)])
+def test_a_minimum_wait_moves_only_the_due_day(time_zone, rating, wait):
+    state_json = state_after((Rating.AGAIN, local_time(21, 12)), (Rating.AGAIN, local_time(22, 12)))
+    now = local_time(23, 12)
+    plain = what_fsrs_says(state_json, rating, now)
+    assert plain.due - now == ONE_DAY
+
+    new_state_json, due = apply_rating(state_json, rating, now)
+    new_card = fsrs.Card.from_json(new_state_json)
+
+    assert quiz_day_of(due) == quiz_day_of(now) + timedelta(days=wait)
+    assert new_card.due == due
+    assert new_card.last_review == now
+    assert (new_card.stability, new_card.difficulty) == (plain.stability, plain.difficulty)
+
+
+@pytest.mark.parametrize(("rating", "wait"), [(Rating.GOOD, 2), (Rating.EASY, 4)])
+def test_a_minimum_wait_counts_from_the_evening_before_for_an_answer_at_night(time_zone, rating, wait):
+    state_json = state_after((Rating.AGAIN, local_time(21, 12)), (Rating.AGAIN, local_time(22, 12)))
+    at_one_at_night = local_time(24, 1)
+
+    _, due = apply_rating(state_json, rating, at_one_at_night)
+
+    assert_due_at_noon_of_a_later_quiz_day(due, at_one_at_night)
+    assert quiz_day_of(due) == quiz_day_of(local_time(23, 12)) + timedelta(days=wait)

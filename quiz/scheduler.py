@@ -24,6 +24,10 @@ from quiz.quiz_days import as_utc, noon_of_quiz_day, quiz_day_of
 # answer should always bring a card back on the same day, which the answer page of a tap question names.
 _scheduler = fsrs.Scheduler(learning_steps=(), relearning_steps=(), enable_fuzzing=False)
 
+# The fewest quiz days until a card comes back. After a few "Not at all" in a row FSRS thinks so little of a
+# card that even "Perfectly" would bring it back the next day.
+_MINIMUM_WAIT_DAYS = {Rating.GOOD: 2, Rating.EASY: 4}
+
 
 def new_card_schedule() -> tuple[str, datetime]:
     """State for a card that has never been reviewed. It is due right away."""
@@ -46,11 +50,18 @@ def apply_rating(state_json: str, rating: int, now: datetime) -> tuple[str, date
         card, fsrs.Rating(rating), review_datetime=_time_fsrs_sees(today)
     )
 
-    # "Not at all" is always asked again the next day, also when FSRS would wait longer.
-    due_day = today + timedelta(days=1) if rating == Rating.AGAIN else updated_card.due.date()
-    updated_card.due = noon_of_quiz_day(due_day)
+    updated_card.due = noon_of_quiz_day(_due_day(rating, today, updated_card.due.date()))
     updated_card.last_review = as_utc(now)
     return updated_card.to_json(), updated_card.due
+
+
+def _due_day(rating: int, today: date, fsrs_due_day: date) -> date:
+    """The day FSRS picked, unless our own rule for this rating says otherwise."""
+    # "Not at all" is always asked again the next day, also when FSRS would wait longer.
+    if rating == Rating.AGAIN:
+        return today + timedelta(days=1)
+    earliest_day = today + timedelta(days=_MINIMUM_WAIT_DAYS.get(rating, 0))
+    return max(fsrs_due_day, earliest_day)
 
 
 def _time_fsrs_sees(quiz_day: date) -> datetime:
