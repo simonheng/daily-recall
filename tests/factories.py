@@ -42,6 +42,20 @@ CONTENT_EXAMPLES = {
             },
         ]
     },
+    Kind.SAME_TIME: {
+        # The one asked about, the right choice and three wrong ones.
+        "things": [
+            {
+                "name": "Henry VIII",
+                "when": "from 1509 to 1547",
+                "quote": "Henry VIII ruled from 1509 to 1547.",
+            },
+            {"name": "Francis I", "when": "from 1515 to 1547", "quote": "Francis I ruled from 1515 to 1547."},
+            {"name": "Clovis", "when": "from 481 to 511", "quote": "Clovis ruled from 481 to 511."},
+            {"name": "Charlemagne", "when": "from 768 to 814", "quote": "Charlemagne ruled from 768 to 814."},
+            {"name": "Louis XIV", "when": "from 1643 to 1715", "quote": "Louis XIV ruled from 1643 to 1715."},
+        ],
+    },
     Kind.SORT_GROUPS: {
         "groups": ["Stoics", "Epicureans"],
         "statements": [
@@ -168,4 +182,13 @@ def make_example_card(db: Session, kind: str, topic: Topic | None = None) -> Car
     if answer is None:
         # A type with an answer of its own, such as "Who or what am I?".
         question, answer = content_model.standard_question or question, "Marcus Aurelius"
-    return make_card(db, source, kind, question, answer, content=content, source_quote=source_quote)
+    return make_card(
+        db,
+        source,
+        kind,
+        question,
+        answer,
+        choices=content_model.choices(),
+        content=content,
+        source_quote=source_quote,
+    )

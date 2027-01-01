@@ -7,10 +7,10 @@ Like quiz.sessions, these functions add and change rows but do not commit; the c
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, func, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session
 
-from quiz.categories import known_categories
+from quiz.categories import has_timeline, known_categories
 from quiz.models import (
     ACTIVE_CARDS,
     Card,
@@ -158,6 +158,12 @@ def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSour
     return source
 
 
+def other_timeline_topics(db: Session, topic: Topic) -> list[Topic]:
+    """The other topics that have a timeline, newest first."""
+    query = select(Topic).where(Topic.id != topic.id).order_by(Topic.created_at.desc(), Topic.id.desc())
+    return [other for other in db.scalars(query) if has_timeline(other)]
+
+
 def timeline_entries_of_topic(topic: Topic) -> list[TimelineEntry]:
     """What all its notes hold for the timeline, in the order it was read, not merged yet."""
     return [entry for notes in topic.notes for entry in notes.timeline_entries]
@@ -216,6 +222,18 @@ def count_timeline_cards(db: Session, topic_id: int) -> int:
     """Also removed ones, as for count_ai_chosen_cards."""
     query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.kind.in_(TIMELINE_KINDS))
     return db.scalar(query) or 0
+
+
+def timeline_cards_between_topics(db: Session, topic_id: int) -> list[Card]:
+    """The timeline questions about this topic and another one, whichever of the two they belong to, also the
+    removed ones.
+    """
+    query = (
+        select(Card)
+        .join(NoteSource, NoteSource.id == Card.other_source_id)
+        .where(Card.kind.in_(TIMELINE_KINDS), or_(Card.topic_id == topic_id, NoteSource.topic_id == topic_id))
+    )
+    return list(db.scalars(query))
 
 
 def has_active_timeline_cards(db: Session, topic_id: int) -> bool:
@@ -277,7 +295,7 @@ def reset_source_for_regeneration(db: Session, source: NoteSource) -> None:
 
 
 def topic_titles_of_card(card: Card) -> list[str]:
-    """The card's topic, and for a comparison also the other topic."""
+    """The card's topic, and for a card about two topics also the other one."""
     if card.other_source is None:
         return [card.topic.title]
     return [card.topic.title, card.other_source.topic.title]

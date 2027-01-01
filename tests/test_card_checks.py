@@ -1,7 +1,7 @@
 """Tests for quiz/cards/checks.py: which cards are kept, and why the others are not."""
 
 from collections.abc import Callable, Iterator
-from itertools import cycle
+from itertools import cycle, islice
 
 import pytest
 
@@ -14,6 +14,7 @@ from quiz.cards.checks import (
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import TYPES_BY_KIND, load_content
+from tests.factories import CONTENT_EXAMPLES
 from tests.raw_cards import (
     ASSYRIA,
     COMPARISON,
@@ -29,6 +30,13 @@ from tests.raw_cards import (
     multiple_choice,
     special_card,
 )
+
+# Made by the app from two timelines, so no prompt asks for it.
+SAME_TIME_CARD = {
+    "kind": Kind.SAME_TIME,
+    "question": "France: who ruled around the time of Henry VIII?",
+    "content": CONTENT_EXAMPLES[Kind.SAME_TIME],
+}
 
 
 def test_flashcards_are_gone():
@@ -84,6 +92,7 @@ def quoting_card(kind: str, change: Callable[[str], str]) -> tuple[object, list[
         Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
         Kind.COMPARE_TOPICS: COMPARISON | {"kind": kind},
         Kind.TIMELINE_ORDER: TIMELINE_CARD,
+        Kind.SAME_TIME: SAME_TIME_CARD,
     }
     raw_card = valid_cards.get(kind) or special_card(kind)
     sentences = LONG_NOTES.splitlines()
@@ -93,7 +102,7 @@ def quoting_card(kind: str, change: Callable[[str], str]) -> tuple[object, list[
         content[name] for name in ["events", "pairs", "things", "statements", "clues"] if name in content
     ]
     items = item_lists[0] if item_lists else []
-    return card, sentences[: len(items) or 1], LONG_OTHER_NOTES
+    return card, list(islice(cycle(sentences), len(items) or 1)), LONG_OTHER_NOTES
 
 
 @pytest.mark.parametrize("kind", QUOTING_KINDS)
@@ -335,6 +344,7 @@ def test_odd_llm_output_never_raises(kind, odd_value):
         Kind.MULTIPLE_CHOICE: multiple_choice(GOOD_CHOICES),
         Kind.COMPARE_TOPICS: COMPARISON | {"kind": kind},
         Kind.TIMELINE_ORDER: TIMELINE_CARD,
+        Kind.SAME_TIME: SAME_TIME_CARD,
     }
     raw_card = valid_cards.get(kind) or special_card(kind)
     needed_fields = ["kind"]

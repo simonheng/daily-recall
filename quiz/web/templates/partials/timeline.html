@@ -48,7 +48,7 @@
           {% endif %}
         </p>
       {% else %}
-        <p>Your timeline has questions that were not made yet.</p>
+        <p>Your timeline has more questions to make.</p>
       {% endif %}
       <button class="button" type="button" hx-post="/topics/{{ topic.id }}/timeline" hx-target="#timeline"
               hx-swap="outerHTML" hx-disabled-elt="this"
@@ -65,6 +65,9 @@
       {% endif %}
     {% elif not timeline.entries %}
       <p>No people or events were found in your notes.</p>
+    {% endif %}
+    {% if timeline.waits_for_second_timeline %}
+      <p class="hint">Questions about two topics come when a second one has a timeline.</p>
     {% endif %}
   {% endif %}
 </div>

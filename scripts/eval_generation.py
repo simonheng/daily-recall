@@ -89,6 +89,9 @@ def print_card(card: GeneratedCard) -> None:
 def print_content(content: dict) -> None:
     """Print the lists in a card's content (events, clues, ...) with one item per line."""
     for name, value in content.items():
+        # A switch such as "shows_years" says nothing about the card.
+        if isinstance(value, bool):
+            continue
         items = value if isinstance(value, list) else [value]
         print(f"      {name}:")
         for item in items:

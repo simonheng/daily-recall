@@ -3,7 +3,8 @@
 The cards are shown one at a time, swapped in place by HTMX. How a question is answered depends on its type
 (see docs/QUESTION-TYPES.md):
 
-- multiple choice: tap an option (/quiz/choose). Right or wrong decides the rating, which is saved at once.
+- multiple choice and "Around the same time": tap an option (/quiz/choose). Right or wrong decides the rating,
+  which is saved at once.
 - order, match, timeline, sort, spot the mistake: see routes/puzzles.py. Also saved at once, after at most
   one retry.
 - typed questions: see routes/typed_answers.py. They end with a choice of four ratings, the suggested one
@@ -26,6 +27,7 @@ from quiz.library import remove_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.multiple_choice import MultipleChoice
+from quiz.question_types.same_time import SameTime
 from quiz.sessions import StreakSummary, streak_summary
 from quiz.web.current_question import OpenedQuestion, refuse
 from quiz.web.helpers import (
@@ -94,8 +96,10 @@ def next_card(request: Request) -> Response:
 
 @router.post("/quiz/choose")
 def choose_option(question: OpenedQuestion, choice: Annotated[str, Form()]) -> Response:
-    """Multiple choice: the rating follows from the answer (right = Good, wrong = Again) and is saved now."""
-    question.must_be(MultipleChoice)
+    """A tap on one of four choices: the rating follows from the answer (right = Good, wrong = Again) and is
+    saved now.
+    """
+    question.must_be(MultipleChoice, SameTime)
     if choice not in (question.card.choices or []):
         raise refuse("This is not one of the choices.")
 

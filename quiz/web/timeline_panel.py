@@ -15,6 +15,7 @@ from quiz.library import (
     UNFINISHED_STATUSES,
     count_timeline_cards,
     has_active_timeline_cards,
+    other_timeline_topics,
     timeline_entries_of_topic,
 )
 from quiz.models import TimelineEntry, TimelineStatus, Topic
@@ -23,9 +24,7 @@ from quiz.question_types.kinds import Kind
 from quiz.timeline import merged_entries
 from quiz.web.ai_questions import CARDS_BEING_MADE_MESSAGE
 
-PLACE_IN_TIME_OFF_MESSAGE = (
-    'Timeline questions are "Place in time" questions, and those are switched off in Settings.'
-)
+PLACE_IN_TIME_OFF_MESSAGE = 'Switch on "Place in time" in Settings to make timeline questions.'
 
 
 @dataclass(frozen=True)
@@ -46,6 +45,8 @@ class TimelinePanel:
     # Questions that the timeline has and no card asks, with all notes read, such as after deleting the notes
     # that a question belonged to.
     has_unmade_questions: bool
+    # The topic has something on its timeline or questions from it, and no other topic has anything on one.
+    waits_for_second_timeline: bool
 
     @property
     def has_work(self) -> bool:
@@ -90,6 +91,8 @@ def timeline_panel(
         new_count = max(card_count - cards_before, 0)
     can_search = settings.can_search_the_web()
     preferences = load_preferences(db)
+    entries = merged_entries(timeline_entries_of_topic(topic))
+    has_questions = has_active_timeline_cards(db, topic.id)
     return TimelinePanel(
         is_busy=is_busy,
         why_grey=why_grey(preferences, topic),
@@ -99,12 +102,14 @@ def timeline_panel(
         unread_count=len(unread),
         missing_years_count=len(timeline_job.years_to_look_up(db, topic, can_search)),
         search_is_on=can_search and preferences.ai_chosen_on,
-        entries=merged_entries(timeline_entries_of_topic(topic)),
+        entries=entries,
         new_count=new_count,
         card_count=card_count,
-        has_questions=has_active_timeline_cards(db, topic.id),
+        has_questions=has_questions,
         # With unread notes the button is there anyway, and reading them makes every missing question.
         has_unmade_questions=not unread and bool(new_timeline_cards(db, topic)),
+        waits_for_second_timeline=bool(entries or has_questions)
+        and not any(timeline_entries_of_topic(other) for other in other_timeline_topics(db, topic)),
     )
 
 

@@ -43,7 +43,7 @@ on the same day.
 | Topic | Decision |
 |---|---|
 | Flashcards | Gone. Existing ones become free-text questions, keeping their review history |
-| Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, place in time, sort into groups, spot the mistake |
+| Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, place in time, around the same time, sort into groups, spot the mistake |
 | Typed types (graded by the LLM) | Free text, who or what am I, compare across topics, defend a view |
 | Interaction | Tap only, no drag and drop, no JavaScript beyond HTMX |
 | Mistakes in order / match / timeline / sort / spot | One retry. Right first time = Good, right on the retry = Hard, otherwise Again |
@@ -64,6 +64,7 @@ Kind names are the values of `Card.kind`.
 | `order_events` | 3-5 events in random order, to tap from first to last | One-retry rule, saved at once |
 | `match_pairs` | 3-5 items and their matches in random order, to tap in pairs: an item, then its match | One-retry rule, saved at once |
 | `timeline_order` | 3-5 times in order, and names in random order to tap to them: a time, then its name. "Place in time" on the pages; see "Timeline" | One-retry rule, saved at once |
+| `same_time` | "Persia: who ruled around the time of Pericles?" with 4 names from that topic. "Around the same time" on the pages; see "Questions about two topics" | Right = Good, wrong = Again. Saved at once, no retry |
 | `sort_groups` | 4-6 statements, each with a button for each of the 2-3 groups | One-retry rule, saved at once |
 | `spot_mistake` | A short passage from the notes with one fact changed, to tap the wrong word | One-retry rule, saved at once |
 | `free_text` | A question, with a box to type an answer | LLM verdict suggests a rating, the user can override |
@@ -225,7 +226,7 @@ No model writes these cards. The button "Make timeline questions" of a topic mar
 unread notes for the [timeline](ARCHITECTURE.md#the-timeline), looks up the [years that are
 missing](#years-that-the-notes-dont-have), and the app then makes the questions from what is on it
 ([generation/timeline.py](../quiz/generation/timeline.py)), also when not all notes could be read. With "Place in time"
-switched off in Settings, the button is grey and says so, and nothing is read or searched.
+switched off in Settings, the button is grey and says to switch it on, and nothing is read or searched.
 
 - **One kind per question**, and for people one group: a king and a battle never share one, as most battles fall inside a
   reign. The app writes the question: "<group>: who ruled when?", "who lived when?" or "who worked when?" for people, and
@@ -294,6 +295,57 @@ that they get questions too. Say the notes call Lady Jane Grey a queen and never
   AI-chosen card.
 - **Edited by hand:** a time that is changed loses its link, as the page does not say it, and a card with no link left
   is no longer AI-chosen. A changed name keeps the link.
+
+#### Questions about two topics
+
+When two topics are marked as History or Philosophy and have a timeline, the app also asks about both, without a model.
+Say one topic is about England and one about France. There are two sorts:
+
+- **"What came first?"** is a `timeline_order` card with two things of each topic. The places are 1 to 4, and each name
+  says which topic it is from: "Charlemagne (France)", "Alfred (England)". The times come after the answer. People,
+  events and empires may be mixed, because each must be clearly over before the next begins: at least 10 years before,
+  where "c." and a time before 1000 BC count 50 years wider on both sides, and a century whole. Of all such fours, the
+  one closest together in time is asked.
+- **"Around the same time"** (`same_time`) asks about one thing of one topic, with four choices of one kind from the
+  other, which the question names: "France: who ruled around the time of Henry VIII?", "Persia: what happened around the
+  time of “The Battle of Marathon”?", "Rome: which empire or age was there around the time of “The Han dynasty”?". It
+  does not have to be literally at the same time, and how far apart is still "around" grows the further back it is:
+  - **The right one** shares years with the thing asked about, or is at most 1 year away for every 50 years between the
+    start of that thing and the year 2000, and always 10: 10 years from 1500 on, 20 around 1000, 50 around 500 BC and 76
+    around 1800 BC. The year is fixed, so that the same notes give the same questions in any year. Of several, a year of
+    the notes is taken first, then the closest, which is the one that shares the most years.
+  - **A wrong one** is further away than the right one by at least 50 years, and also further away than a right one may
+    be at all, both counted as in "clearly over" above. So around 1500 with a right one that shares years it is 50 years
+    away, with one 40 years away it is 90, and around 700 BC, where 54 years are still "around", it is more than 54.
+  - **Anything in between** is never a choice, and neither is another one that shares years. "c." and years before 1000
+    BC are fine, a century can only be a wrong choice, and everything needs a last year. Without three wrong ones there
+    is no question.
+
+  After answering you see all five with their years, and the quotes of both topics. It plays like multiple choice.
+
+For both:
+
+- **Made** by the same button, after the questions within the topic, also when nothing has to be read: then it asks no
+  model. A tap makes at most two of each sort, with the newest other topic first, so a next tap can have more. The panel
+  of a topic with something on its timeline says that these come when a second topic has a timeline, until another one
+  has something on it. With "Around the same time" switched off in Settings, a tap makes none of those.
+- **Not used:** a thing without a last year (an event of one year has one), a decade, a name that says its own time,
+  such as "The crisis of the 14th century", or a century in which it starts or ends, such as "Crisis of the Third
+  Century", or a decade, such as "The famine of the 1840s", and a name that is on both timelines, whole or in part, such
+  as "Cyrus" and "Cyrus the Great". Such a name counts between two people, or two things that are not people. An event
+  or a period is also left out when its name has a word of at least 4 letters from the name of a person on the other
+  timeline, as "Xerxes burns Athens" has from "Xerxes I". The person stays. So that an event that lasted does not count
+  as over in its first year, its name says that it began when the notes give no more: "The Hundred Years' War begins".
+- **Years from the internet** can be used while AI-chosen questions are on, and mark the card. A year of the notes is
+  taken before one of them.
+- **Nothing twice:** two topics ask a name once in each sort, from either side, removed cards too. In "Around the same
+  time" that is the one asked about and the right one; a wrong one can come again. Within one "What came first?" no name
+  and no time is there twice. These cards don't count for "Nothing twice" within a topic.
+- **A card belongs** to the topic whose button was tapped, under "Timeline questions", marked "with" the other topic. It
+  belongs to the newest notes it quotes of each topic (`source_id` and `other_source_id`): "Delete notes" of either
+  deletes it, and so does deleting either topic, which the confirmations say. "Regenerate cards" leaves it. A topic whose
+  marks you remove gets no new questions with others; the ones there are stay.
+- The edit form has the names and times. Changing a name of "Around the same time" changes its choice too.
 
 ### Spot the mistake
 
@@ -392,12 +444,14 @@ What such a card is:
 `quiz/models.py`:
 
 - `Card.content`: JSON, null for `multiple_choice`, `free_text` and `defend_view`. Its shape depends on the kind.
-- `Card.other_source_id`: the second note source of a `compare_topics` card, null for all others.
+- `Card.other_source_id`: the second note source of a card about two topics, a comparison or a question between
+  timelines; null for all others.
 - `Card.set_aside`: true for a card that was left out while cards were made and not put back. It is not `suspended`,
   which is what **Remove** does. `Card.is_active`, and `ACTIVE_CARDS` for queries, mean neither of the two.
 - `Card.other_answer`: for a card left out because of its question, the answer that may be right too. It comes from the
   model's own knowledge. Empty for a small detail, so there is no column for the reason.
-- `Card.answer`: for the five item types (order, match, timeline, sort, spot) a readable solution made from `content`.
+- `Card.choices`: the four of `multiple_choice`, and of `same_time`, where they are the names in its content.
+- `Card.answer`: for the six item types (order, match, timeline, same time, sort, spot) a readable solution made from `content`.
 - `Card.source_quote`: for types with several items, their quotes joined by line breaks. For spot the mistake, the
   passage. Empty only for an AI-chosen card.
 - `Card.ai_chosen`, `Card.explanation`, `Card.web_url` and `Card.web_title`: see "AI-chosen cards". A timeline question
@@ -469,8 +523,14 @@ class OrderEvents(PlacementQuestion): events: list[Event]      # 3-5, in the rig
 class Pair(BaseModel): left: str; right: str; quote: str
 class MatchPairs(PlacementQuestion): pairs: list[Pair]         # 3-5, no text used twice on a side
 
-class TimedThing(BaseModel): name: str; when: str; quote: str; web_url: str = ""; web_title: str = ""
-class TimelineOrder(PlacementQuestion): things: list[TimedThing]  # 3-5, in order of time, names and whens all differ
+class TimedThing(BaseModel):
+    name: str; when: str; quote: str; web_url: str = ""; web_title: str = ""
+    topic_title: str = ""                                      # only in a card about two topics
+class TimelineOrder(PlacementQuestion):
+    things: list[TimedThing]                                   # 3-5, in order of time, names and whens all differ
+    shows_years: bool = True                                   # False for "What came first?": the places are 1 to 4
+class SameTime(QuestionType):                                  # the four choices differ
+    asked: TimedThing; right: TimedThing; wrong: list[TimedThing]  # 3
 
 class Statement(BaseModel): text: str; group: str; quote: str
 class SortGroups(PlacementQuestion):
@@ -519,6 +579,9 @@ class QuestionType(BaseModel):
     def puzzle_text(self, answer: str) -> str                  # the card without its question, for puzzle_check
     def web_sources(self) -> dict[str, WebPage]                # by their text, the parts of the answer that are from
                                                                # the internet: timeline, a time
+    def choices(self) -> list[str] | None                      # for Card.choices, when the content gives them:
+                                                               # same_time
+    def dated_lines(self) -> list[str]                         # shown after answering: same_time, when all five were
     def editable_texts(self) -> dict[str, str]                 # field label -> text, for the edit form
     def with_texts(self, texts: dict[str, str]) -> Self        # a copy with these texts, one for every label
     def fixed_texts(self) -> dict[str, str]                    # label -> text the edit form only shows
@@ -543,7 +606,7 @@ QUESTION_TYPES: list[type[QuestionType]]
 TYPES_BY_KIND: dict[str, type[QuestionType]]
 KIND_LABELS: dict[str, str]
 LONG_KINDS = [compare_topics, defend_view]
-TIMELINE_KINDS = [timeline_order]                              # the types with from_timeline
+TIMELINE_KINDS = [timeline_order, same_time]                   # the types with from_timeline
 SPECIAL_PROMPTS: dict[str, CardPrompt]                         # only the types with a special_prompt: order_events,
                                                                # match_pairs, sort_groups, spot_mistake, who_am_i,
                                                                # defend_view; the order in which sections get them
@@ -561,7 +624,7 @@ What is checked later, because it needs the notes or the answer, or only holds f
 | `who_am_i` | a clue contains the answer | the same |
 | `sort_groups` | a statement contains the name of a group | - |
 | `match_pairs` | a match contains the name of an item, its own or another one | - |
-| `timeline_order` | -, as the app makes them from the timeline | - |
+| `timeline_order`, `same_time` | -, as the app makes them from the timeline | - |
 | `order_events` | the notes don't say a `when`, or two events have the same date (both explained under "Which puzzles are kept") | - |
 
 In the edit form the user may write anything, except a clue with the answer. `WhoAmI.reveals_answer(answer)` says whether
@@ -597,6 +660,7 @@ class PlacementQuestion(QuestionType):
 
     choices_can_repeat: ClassVar[bool] = False                 # sort: True, and the places are shuffled instead
     emptied_place_is_next: ClassVar[bool] = False              # match and timeline: True
+    def web_page_of_place(self, place: int) -> WebPage | None  # timeline: the page of a time from the internet
     def answer_line(self, place: str, choice: str) -> str      # "Ashur → the first capital"; order has its own
     def solution(self) -> str                                  # one answer_line per place; sort has its own
     def answer_text(self, placements: list[int]) -> str        # the given answer, to save with the review
@@ -676,7 +740,7 @@ def looked_up_years(thing: dict, kind: str) -> Years           # as a search fou
 def copy_lookups(entries, looked_up) -> None                   # what was looked up for a thing, onto its other entries
 def uses_common_era(entries) -> bool                           # a time of the notes says "BCE" or "CE"
 def comes_before(first, second) -> bool                        # clearly: neither is inside the other
-def is_clearly_over_before(first, second, both_are_about=False) -> bool   # also across two datings, as of two books
+def is_clearly_over_before(first, second, both_are_about=False, years_between=10) -> bool   # also across two books
 def in_clear_order(entries) -> list[TimelineEntry]             # those of which every two have a clear order
 def groups_of(entries) -> list[list[TimelineEntry]]            # the things of each question, of those that can be asked
 
@@ -695,10 +759,21 @@ def first_and_last_year(number, sign, precision) -> tuple[int, int]
 
 `entries` of `things_to_look_up`, `in_clear_order` and `groups_of` are in the order they were read.
 
+### `quiz/timeline_between_topics.py` (core)
+
+The rules of the questions about two topics, without database or model:
+
+```python
+def things_for_both(entries, entries_of_other) -> list[TimelineEntry]   # of `entries`, those that can be asked with them
+def closest_four(things, other_things) -> list[TimelineEntry]           # for "What came first?", or []
+def same_time_choices(asked, may_be_right, others) -> list[TimelineEntry]  # the right one, then three wrong ones, or []
+```
+
 ### `quiz/generation/timeline.py` (core)
 
 ```python
-def new_timeline_cards(db, topic) -> list[tuple[NoteSource, GeneratedCard]]   # with the notes each belongs to
+class NewTimelineCard: notes: NoteSource; card: GeneratedCard; other_notes: NoteSource | None
+def new_timeline_cards(db, topic) -> list[NewTimelineCard]     # within the topic, then about it and another one
 def questions_about(topic_title, entries, cards, ai_chosen_on=True) -> list[tuple[list[TimelineEntry], GeneratedCard]]
                                                                # those that `cards` don't ask yet, no database;
                                                                # also for scripts/eval_generation.py --timeline
@@ -926,7 +1001,7 @@ with sections from other topics.
 - `cards_are_being_made()` says whether such a thread is running, also for notes that were deleted meanwhile. A backup is
   not restored then. `thread_is_running(key)` asks for one of them.
 - `add_timeline_cards(session_factory, topic_id) -> int` saves the new [timeline](#timeline) questions of a topic, under
-  a lock so that two calls don't make the same one. `timeline_job.py` calls it at the end of every run.
+  one lock for all topics, so that two calls don't make the same one. `timeline_job.py` calls it at the end of every run.
 - `check_typed_questions` saves what came of each card right away, with `save_question_check`: it looks whether the notes
   are still there, whether the card is untouched (`is_untouched` in `quiz/library.py`) and not being asked, and writes, all
   in one transaction. No database session is open during a request.

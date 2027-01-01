@@ -104,6 +104,7 @@ def test_what_a_question_holds(db, session_factory):
         "quote": "Henry VII: from 1485 to 1509.",
         "web_url": "",
         "web_title": "",
+        "topic_title": "",
     }
     assert card.source_id == topic.notes[0].id
     assert (card.ai_chosen, card.review_count, card.is_active) == (False, 0, True)

@@ -11,6 +11,7 @@ from quiz.question_types.kinds import Kind
 from quiz.question_types.match_pairs import MatchPairs
 from quiz.question_types.multiple_choice import MultipleChoice
 from quiz.question_types.order_events import OrderEvents
+from quiz.question_types.same_time import SameTime
 from quiz.question_types.sort_groups import SortGroups
 from quiz.question_types.spot_mistake import SpotMistake
 from quiz.question_types.timeline_order import TimelineOrder
@@ -22,6 +23,7 @@ QUESTION_TYPES: list[type[QuestionType]] = [
     OrderEvents,
     MatchPairs,
     TimelineOrder,
+    SameTime,
     SortGroups,
     SpotMistake,
     FreeText,

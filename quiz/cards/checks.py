@@ -87,7 +87,7 @@ def _checked_card(raw_card: object, section: str, other_section: str) -> Generat
     answer = content.solution() or _required_text(raw_card, "answer")
     quotes = content.quotes() or [_required_text(raw_card, "source_quote")]
 
-    choices = None
+    choices = content.choices()
     if kind == Kind.MULTIPLE_CHOICE:
         choices = _checked_choices(raw_card.get("choices"))
         answer = _choice_meant(answer, choices)

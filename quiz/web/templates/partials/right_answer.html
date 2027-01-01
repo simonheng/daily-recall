@@ -1,13 +1,21 @@
 {% from "macros.html" import labelled_text, searched_years_hint, source_quote, web_link %}
 {{ labelled_text("Answer", card.answer) }}
+{% set content = load_content(card) %}
+{% if content.dated_lines() %}{{ labelled_text("When they were", content.dated_lines() | join("\n")) }}{% endif %}
+{# A comparison shows the other topic's quote apart. A question between timelines has the quotes of both topics
+   in one. #}
+{% set quoted_topics = [card.topic.title] %}
+{% if card.other_source and not content.other_quotes() %}
+  {% set quoted_topics = [card.topic.title, card.other_source.topic.title] %}
+{% endif %}
 {# Years that were looked up, on a timeline question. #}
-{% set web_sources = load_content(card).web_sources() %}
+{% set web_sources = content.web_sources() %}
 {% if card.ai_chosen and not web_sources %}
   <p>{{ card.explanation }}</p>
   <p>Source: {{ web_link(card.web_url, card.web_title) }}</p>
   <p class="hint">* AI-chosen. This is not from your notes: the model found it on the internet. It can be wrong.</p>
 {% else %}
-  {{ source_quote(card.source_quote, card.topic.title) }}
+  {{ source_quote(card.source_quote, quoted_topics | join(" and ")) }}
   {% if web_sources %}
     {% for text, page in web_sources.items() %}
       <p>{{ text }}: {{ web_link(page.url, page.title) }}</p>

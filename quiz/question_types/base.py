@@ -103,6 +103,16 @@ class QuestionType(BaseModel):
         Timeline: a time that the notes don't have."""
         return {}
 
+    def choices(self) -> list[str] | None:
+        """Which choices does the content give the card, for `Card.choices`? Around the same time: four names.
+        None when the card has choices of its own, or none."""
+        return None
+
+    def dated_lines(self) -> list[str]:
+        """Which lines say after answering when things were, where the answer does not? Around the same time:
+        everything it names."""
+        return []
+
     # --- Editing a card ---
 
     def editable_texts(self) -> dict[str, str]:

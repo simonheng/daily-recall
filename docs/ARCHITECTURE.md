@@ -149,7 +149,8 @@ rules are in [QUESTION-TYPES.md](QUESTION-TYPES.md#years-that-the-notes-dont-hav
 model ([generation/timeline.py](../quiz/generation/timeline.py)): it compares the years. Which things go in one
 question, and when nothing is asked twice, is in [QUESTION-TYPES.md](QUESTION-TYPES.md#timeline). While AI-chosen
 questions are off, they are made from the years of the notes alone. Each question holds its own names, times and quotes,
-so nothing that happens to the list changes it. The panel says how many are new, and waits until they are saved. After
+so nothing that happens to the list changes it. When another topic has a timeline too, a few [questions about both of
+them](QUESTION-TYPES.md#questions-about-two-topics) are made as well. The panel says how many are new, and waits until they are saved. After
 that it says that they are in "Timeline questions". With all notes read, all years looked up and no question, it says
 that one takes at least three people, or three events, whose years give a clear order.
 
@@ -296,6 +297,7 @@ nothing extra, so [FreeText](../quiz/question_types/free_text.py) is almost empt
 ```
 QuestionType              a normal card
 ├── MultipleChoice
+├── SameTime
 ├── SpotMistake
 ├── PlacementQuestion     things are put in places, with a second try
 │   ├── OrderEvents
@@ -396,10 +398,11 @@ together or nothing at all ([db.py](../quiz/db.py)). So a rating is never saved 
 start, [migrations.py](../quiz/migrations.py) brings a database from an older version of the app up to date.
 
 The database has a number, `DATABASE_VERSION`, which SQLite keeps in the file (`PRAGMA user_version`). It is 0 in a
-database from before the numbers, and every change to the tables, or to rows that are there, raises it. A database with
-tables and a lower number is copied before it is updated. The copy, the missing tables and columns and the new number all
-happen under one write lock: all of it, or nothing, and then the app does not start. A database from a newer version starts
-and keeps its number. The update steps look at what is missing, not at the number.
+database from before the numbers, and every change to the tables, or to rows that are there, raises it, as does a new
+kind of card, which an older app can't read. A database with tables and a lower number is copied before it is updated.
+The copy, the missing tables and columns and the new number all happen under one write lock: all of it, or nothing, and
+then the app does not start. A database from a newer version starts and keeps its number. The update steps look at what
+is missing, not at the number.
 
 A copy made before an update or a restore is next to the database, with the local time in its name
 (`daily_recall.before-update-2026-12-30-141205.db`, or `before-restore`). The newest three of each stay. People keep files
@@ -453,6 +456,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [models.py](../quiz/models.py) | The database tables |
 | [categories.py](../quiz/categories.py) | The categories a topic can be marked with |
 | [timeline.py](../quiz/timeline.py) | The rules of the timeline: which things a model read in notes are kept, how they are listed, whose years are looked up, and which of them a question puts in order |
+| [timeline_between_topics.py](../quiz/timeline_between_topics.py) | Which things of two timelines can be in one question, and which it asks |
 | [time_words.py](../quiz/time_words.py) | What the words of a time mean: numbers, ordinals, eras and the years they cover |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
@@ -486,7 +490,8 @@ The question types, in `quiz/question_types/`:
 | [one_retry.py](../quiz/question_types/one_retry.py) | The rating of order, match, timeline, sort and spot the mistake: Good, Hard or Again after one or two tries |
 | [multiple_choice.py](../quiz/question_types/multiple_choice.py), [free_text.py](../quiz/question_types/free_text.py) | Multiple choice, free text |
 | [order_events.py](../quiz/question_types/order_events.py), [match_pairs.py](../quiz/question_types/match_pairs.py), [sort_groups.py](../quiz/question_types/sort_groups.py) | Order events, match pairs, sort into groups |
-| [timeline_order.py](../quiz/question_types/timeline_order.py) | Place in time: names to tap to their times, from the timeline |
+| [timeline_order.py](../quiz/question_types/timeline_order.py) | Place in time: names to tap to their times, from the timeline. Also "What came first?", about two topics |
+| [same_time.py](../quiz/question_types/same_time.py) | Around the same time: who or what of another topic was there then, from two timelines |
 | [spot_mistake.py](../quiz/question_types/spot_mistake.py), [who_am_i.py](../quiz/question_types/who_am_i.py) | Spot the mistake, who or what am I |
 | [compare_topics.py](../quiz/question_types/compare_topics.py), [defend_view.py](../quiz/question_types/defend_view.py) | Compare across topics, defend a view |
 

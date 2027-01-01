@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from quiz.models import Card, NoteSource, Review, SourceStatus, StudyDay, Topic
 from quiz.question_types.kinds import Kind
-from quiz.question_types.registry import KIND_LABELS
+from quiz.question_types.registry import KIND_LABELS, TIMELINE_KINDS
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.progress_page import (
@@ -59,7 +59,8 @@ def test_the_topic_page_speaks_of_topics(client, web_db):
 
     assert "Edit topic" in page
     assert "Delete topic" in page
-    assert page.count("with comparisons to other topics") == 2
+    assert page.count("with comparisons to other topics") == 1
+    assert page.count("also those about two topics?") == 2
     assert "Author (optional)" in client.get(f"/topics/{topic.id}/edit").text
 
 
@@ -72,11 +73,11 @@ def test_every_question_before_deleting_cards_says_that_their_answers_leave_the_
 
     questions = [html.unescape(question) for question in re.findall(r'hx-confirm="([^"]*)"', page)]
     assert questions == [
-        'Delete "Meditations" with all its notes and cards? '
+        'Delete "Meditations" with all its notes and cards, also those about two topics? '
         "Your answers to those cards also leave the history. This can't be undone.",
         "Delete the cards of these notes, with comparisons to other topics, and make new ones? "
         "Your answers to those cards also leave the history.",
-        "Delete these notes and all their cards, with comparisons to other topics? "
+        "Delete these notes and all their cards, also those about two topics? "
         "Your answers to those cards also leave the history.",
     ]
 
@@ -391,8 +392,8 @@ def test_topic_page_names_every_type(client, web_db):
     for label in KIND_LABELS.values():
         assert label in page
     assert "with The Republic" in page
-    assert f"Cards from your notes ({len(KIND_LABELS) - 1})" in page
-    assert "Timeline questions (1)" in page
+    assert f"Cards from your notes ({len(KIND_LABELS) - len(TIMELINE_KINDS)})" in page
+    assert f"Timeline questions ({len(TIMELINE_KINDS)})" in page
 
 
 # --- While cards are being made --------------------------------------------------------------------

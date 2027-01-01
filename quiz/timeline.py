@@ -363,16 +363,29 @@ def _starts_and_ends_earlier(first: TimelineEntry, second: TimelineEntry) -> boo
     return first.end_year is None or second.end_year is None or first.end_year < second.end_year
 
 
-def is_clearly_over_before(first: TimelineEntry, second: TimelineEntry, both_are_about: bool = False) -> bool:
+def is_clearly_over_before(
+    first: TimelineEntry,
+    second: TimelineEntry,
+    both_are_about: bool = False,
+    years_between: int = YEARS_BETWEEN,
+) -> bool:
     """Is `first` over well before `second` starts, also when the two are dated in different ways? Both have a
     start year. A time that is "about" or starts before 1000 BC is taken wide, and with `both_are_about` both
     are. A century counts whole. Without a known end it can't be told.
     """
     if first.end_year is None:
         return False
-    latest_end = first.end_year + _years_of_doubt(first, both_are_about)
-    earliest_start = second.start_year - _years_of_doubt(second, both_are_about)
-    return earliest_start - latest_end >= YEARS_BETWEEN
+    return earliest_start(second, both_are_about) - latest_end(first, both_are_about) >= years_between
+
+
+def earliest_start(entry: TimelineEntry, is_about: bool = False) -> int:
+    """The year it may have started, at the earliest."""
+    return entry.start_year - _years_of_doubt(entry, is_about)
+
+
+def latest_end(entry: TimelineEntry, is_about: bool = False) -> int:
+    """The year it may have been over, at the latest. It has an end."""
+    return entry.end_year + _years_of_doubt(entry, is_about)
 
 
 def _years_of_doubt(entry: TimelineEntry, is_about: bool) -> int:
@@ -388,12 +401,12 @@ def groups_of(entries: list[TimelineEntry]) -> list[list[TimelineEntry]]:
     """
     alike: defaultdict[tuple[str, str], list[TimelineEntry]] = defaultdict(list)
     for entry in entries:
-        if _can_be_asked(entry):
+        if can_be_asked(entry):
             alike[entry.kind, simplified_text(entry.group_name)].append(entry)
     return [group for same in alike.values() for group in _cut_into_groups(in_clear_order(same))]
 
 
-def _can_be_asked(entry: TimelineEntry) -> bool:
+def can_be_asked(entry: TimelineEntry) -> bool:
     """Can a question show the words of the notes for when this was? Not when they hold its name, which is the
     answer, and not for a decade, which counts as its first year while its other years are just as right.
     """

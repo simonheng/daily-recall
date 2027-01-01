@@ -21,9 +21,10 @@ from sqlalchemy import Connection, Engine, inspect, text
 from quiz.copies import CopyReason, delete_old_copies, make_copy
 from quiz.models import Base
 
-# The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there.
+# The number of the tables of now. Raise it by 1 with every change to the tables, or to rows that are there,
+# and with a new kind of card, which an older app can't read.
 # SQLite keeps it in the file (PRAGMA user_version). 0 is a database from before the numbers.
-DATABASE_VERSION = 5
+DATABASE_VERSION = 6
 
 # Columns added to `topics` after the first version, with the statement that adds each one.
 ADD_TOPIC_COLUMN_STATEMENTS = {

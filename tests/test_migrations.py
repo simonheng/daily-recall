@@ -321,7 +321,7 @@ def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
 # --- The version number and the copy before an update ----------------------------------------------------
 
 # Change both together: the number of quiz/migrations.py and a fingerprint of the tables it stands for.
-VERSION_AND_TABLES = (5, "c1eb2eac425f")
+VERSION_AND_TABLES = (6, "c1eb2eac425f")
 
 
 def run_sql(database_file: Path, *statements: str) -> None:
@@ -368,7 +368,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
     start(old_database)
 
     number, definitions, rows = contents(old_database)
-    assert number == DATABASE_VERSION == 5
+    assert number == DATABASE_VERSION == 6
     assert "daily_quizzes" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()

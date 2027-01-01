@@ -54,6 +54,8 @@ what the notes say.
 - "the 1840s" or "the 1800s" is not a century: it is "about", with "1840" or "1800" as "start" and "" as "end".
 - "era": "BC", "AD", or "BC to AD" for what starts before Christ and ends after.
 - A person or an empire without a year is listed too, with "" for "when", "start" and "end". An event without a year is not.
+- For an event that lasted, of which the notes only give the first year, the name says that it began, such as
+  "The Hundred Years' War begins".
 - Leave out a person of whom the notes only say when they died.
 - Do not list what the notes as a whole are about when they give it no year.
 - When the notes have nothing of this, answer {"things": []}. That is a normal answer.

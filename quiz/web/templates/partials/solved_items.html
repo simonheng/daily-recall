@@ -20,5 +20,5 @@
     </li>
   {% endfor %}
 </ul>
-<p class="hint">Quotes from your notes on {{ card.topic.title }}</p>
+<p class="hint">Quotes from your notes on {{ topic_titles | join(" and ") }}</p>
 {% if card.ai_chosen %}{{ searched_years_hint() }}{% endif %}

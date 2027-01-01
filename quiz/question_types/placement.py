@@ -53,6 +53,10 @@ class PlacementQuestion(QuestionType):
     def right_placements(self) -> list[int]:
         """For each place: the index of the right choice."""
 
+    def web_page_of_place(self, place: int) -> WebPage | None:
+        """The page on the internet that says what is at this place, or None when it is from the notes."""
+        return None
+
     def answer_line(self, place: str, choice: str) -> str:
         """One line of an answer, such as "Ashur → the first capital"."""
         return f"{place} → {choice}"
@@ -210,7 +214,6 @@ def solved_items(puzzle: PuzzleState) -> list[SolvedItem]:
     solution = question.right_placements()
     results = question.check_placements(puzzle.placements)
     first_results = question.check_placements(puzzle.first_try or puzzle.placements)
-    web_sources = question.web_sources()
 
     return [
         SolvedItem(
@@ -219,7 +222,7 @@ def solved_items(puzzle: PuzzleState) -> list[SolvedItem]:
             is_right=results[index],
             was_right_first_time=first_results[index],
             given_choice=choices[puzzle.placements[index]],
-            web_page=web_sources.get(places[index]),
+            web_page=question.web_page_of_place(index),
         )
         for index in range(len(places))
     ]

@@ -88,8 +88,8 @@ class NoteSource(Base):
     cards: Mapped[list["Card"]] = relationship(
         back_populates="source", foreign_keys="Card.source_id", cascade="all, delete-orphan"
     )
-    # compare_topics cards made from another topic, with these notes as their second source. Deleting either
-    # source deletes the card.
+    # Cards about two topics, made for another one, with these notes as their second source: comparisons and
+    # questions between timelines. Deleting either source deletes the card.
     comparison_cards: Mapped[list["Card"]] = relationship(
         back_populates="other_source", foreign_keys="Card.other_source_id", cascade="all"
     )
@@ -149,7 +149,8 @@ class Card(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     topic_id: Mapped[int] = mapped_column(ForeignKey("topics.id"))
     source_id: Mapped[int] = mapped_column(ForeignKey("note_sources.id"))
-    # Only for compare_topics: the notes of the other topic. Null for all other kinds.
+    # Only for a card about two topics, a comparison or a question between timelines: the notes of the other
+    # one. Null for all other cards.
     other_source_id: Mapped[int | None] = mapped_column(ForeignKey("note_sources.id"), default=None)
     # A value of quiz.question_types.kinds.Kind.
     kind: Mapped[str] = mapped_column(String(20))

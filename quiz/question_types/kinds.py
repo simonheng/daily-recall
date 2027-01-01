@@ -16,6 +16,7 @@ class Kind(StrEnum):
     ORDER_EVENTS = "order_events"
     MATCH_PAIRS = "match_pairs"
     TIMELINE_ORDER = "timeline_order"
+    SAME_TIME = "same_time"
     SORT_GROUPS = "sort_groups"
     SPOT_MISTAKE = "spot_mistake"
     FREE_TEXT = "free_text"

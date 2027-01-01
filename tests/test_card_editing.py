@@ -9,7 +9,7 @@ from tests.card_contents import match_pairs, order_events, sort_groups, spot_mis
 from tests.factories import CONTENT_EXAMPLES
 
 # Words that occur once in the passage of the spot example, so that they also do as its right phrase.
-NEW_TEXTS = ["Things", "themselves", "do", "not", "touch", "the", "soul"]
+NEW_TEXTS = ["Things", "themselves", "do", "not", "touch", "the", "soul", "in", "any", "way"]
 
 
 @pytest.mark.parametrize(

@@ -73,7 +73,8 @@ THREAD_NAME_PREFIX = "generate-cards-"
 # Comparisons are long questions of which one a day is asked, so a few per upload are plenty.
 MAX_COMPARISONS = 2
 
-# Held from looking at what a topic's cards ask until the new timeline questions are saved.
+# Held from looking at what cards ask until the new timeline questions are saved. One lock for all topics, as
+# a question can be about two of them.
 _timeline_cards_lock = threading.Lock()
 
 
@@ -338,7 +339,7 @@ def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> list
 def make_card(source: NoteSource, generated_card: GeneratedCard, other_source_id: int | None = None) -> Card:
     """A new card from the LLM's output, due right away so it can appear in the next quiz.
 
-    `other_source_id` is only for comparisons: the notes of the second topic.
+    `other_source_id` is only for a card about two topics: the notes of the second one.
     """
     fsrs_state, due = new_card_schedule()
     return Card(
@@ -402,8 +403,9 @@ def make_comparison(job: GenerationJob, section: str, other: OtherSection) -> No
 
 
 def add_timeline_cards(session_factory: SessionFactory, topic_id: int) -> int:
-    """Save the questions that the topic's timeline has and its cards don't ask yet, and return how many. No
-    model is asked. 0 for a topic that is gone or has no timeline any more.
+    """Save the questions that the topic's timeline has and no card asks yet, some of them about it and
+    another topic, and return how many. No model is asked. 0 for a topic that is gone or has no timeline any
+    more.
     """
     # The lock is let go after the database has saved the cards, or two calls could make the same question.
     with _timeline_cards_lock, session_scope(session_factory) as db:
@@ -411,7 +413,10 @@ def add_timeline_cards(session_factory: SessionFactory, topic_id: int) -> int:
         if topic is None or not has_timeline(topic):
             return 0
         new_cards = new_timeline_cards(db, topic)
-        db.add_all(make_card(notes, generated_card) for notes, generated_card in new_cards)
+        db.add_all(
+            make_card(new.notes, new.card, other_source_id=new.other_notes and new.other_notes.id)
+            for new in new_cards
+        )
         if new_cards:
             allow_ai_questions_again(topic)
     return len(new_cards)

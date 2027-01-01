@@ -1,5 +1,12 @@
-{% set hint = "Tap a time, then who or what belongs to it. Tap a filled time to empty it." %}
-{% set choose_note = "Choose who or what below" %}
+{% if puzzle.question.shows_years %}
+  {% set hint = "Tap a time, then who or what belongs to it. Tap a filled time to empty it." %}
+  {% set choose_note = "Choose who or what below" %}
+  {% set choices_label = "Who or what:" %}
+{% else %}
+  {# "What came first?": the places are numbers in the order of time. #}
+  {% set hint = "1 is what came first. Tap a number, then who or what belongs there. Tap a filled number to empty it." %}
+  {% set choose_note = "Choose below" %}
+  {% set choices_label = "Which is number" %}
+{% endif %}
 {% set empty_note = "Nothing yet" %}
-{% set choices_label = "Who or what:" %}
 {% include "partials/match_places.html" %}

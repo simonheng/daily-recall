@@ -430,7 +430,10 @@ def test_a_timeline_question_is_called_place_in_time():
 
 
 def test_only_timeline_questions_come_from_the_timeline():
-    assert [each.kind for each in QUESTION_TYPES if each.from_timeline] == [Kind.TIMELINE_ORDER]
+    assert [each.kind for each in QUESTION_TYPES if each.from_timeline] == [
+        Kind.TIMELINE_ORDER,
+        Kind.SAME_TIME,
+    ]
 
 
 # --- Asking the question --------------------------------------------------------------------------
