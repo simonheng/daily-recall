@@ -388,6 +388,15 @@ def claude_message(
     return SimpleNamespace(content=list(blocks), stop_reason=stop_reason, usage=usage or claude_usage())
 
 
+def test_anthropic_gives_up_connecting_quickly_and_waits_as_long_as_the_others_for_an_answer():
+    client = AnthropicProvider(api_key="test-key", model="claude-haiku-5-5").client
+
+    assert client.timeout.connect == 5
+    assert client.timeout.read == 300
+    # The package still tries a normal request again.
+    assert client.max_retries == anthropic.DEFAULT_MAX_RETRIES
+
+
 def test_anthropic_asks_for_an_answer_in_a_fixed_form():
     provider, messages = anthropic_with(claude_message(text_block('{"verdict": "wrong"}')))
 
@@ -699,6 +708,24 @@ def test_anthropic_searches_at_most_three_times_for_one_request_with_a_fixed_for
     }
 
 
+def test_anthropic_waits_longer_for_a_search_than_for_another_answer():
+    waits = []
+
+    def handler(request: httpx2.Request) -> httpx2.Response:
+        waits.append(request.extensions["timeout"]["read"])
+        return claude_reply(found(1, TOMATO), written(NO_CARDS))
+
+    provider = AnthropicProvider(api_key=SEARCH_KEY, model="claude-haiku-5-5")
+    # The client that the provider made, answered here instead of by Anthropic.
+    http_client = httpx2.Client(transport=httpx2.MockTransport(handler))
+    provider.client = provider.client.with_options(http_client=http_client)
+
+    provider.complete_json("system text", "user text", SCHEMA)
+    search(provider)
+
+    assert waits == [300, 600]
+
+
 @pytest.mark.parametrize(
     "failure",
     [
@@ -739,6 +766,26 @@ def test_anthropic_says_that_a_search_that_broke_off_may_have_cost_money(failure
 
     with pytest.raises(LLMError) as problem:
         search(provider)
+
+    assert str(problem.value) == message
+
+
+@pytest.mark.parametrize(
+    "failure, message",
+    [
+        (httpx2.ReadTimeout("slow"), "Claude did not answer in time."),
+        (httpx2.WriteTimeout("slow"), "Claude did not answer in time."),
+        (httpx2.ConnectTimeout("asleep"), NOT_REACHED),
+    ],
+    ids=["too slow", "too slow to send", "no connection in time"],
+)
+def test_anthropic_says_when_another_request_took_too_long(failure, message):
+    provider, _ = searching_claude(failure)
+    # Without the package's retries, which wait in between.
+    provider.client = provider.client.with_options(max_retries=0)
+
+    with pytest.raises(LLMError) as problem:
+        provider.complete_json("system text", "user text", SCHEMA)
 
     assert str(problem.value) == message
 

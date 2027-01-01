@@ -63,6 +63,13 @@ class TimelinePanel:
         return self.search_is_on and (self.unread_count > 0 or self.missing_years_count > 0)
 
     @property
+    def making_questions_failed(self) -> bool:
+        """The button's work is just over and made no question, though the timeline has some to make. A tap
+        that leaves some for the next one has made others, so only a failure ends like this.
+        """
+        return self.new_count == 0 and self.has_unmade_questions
+
+    @property
     def gave_no_questions(self) -> bool:
         """All notes are read and all years looked up, and what was found made no question."""
         return bool(self.entries) and not self.card_count and not self.has_work

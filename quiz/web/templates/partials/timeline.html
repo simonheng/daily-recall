@@ -16,7 +16,9 @@
       <p>No questions yet. One takes at least three people, or three events, whose years give a clear order.</p>
     {% else %}
       {# Without any entries, that nothing was found says it all. #}
-      {% if timeline.new_count == 0 and timeline.entries and not (timeline.error or timeline.years_error) %}
+      {% if timeline.making_questions_failed %}
+        <p class="error">The questions could not be made. Try again, or look in the log of the app.</p>
+      {% elif timeline.new_count == 0 and timeline.entries and not (timeline.error or timeline.years_error) %}
         <p>No new questions.</p>
       {% endif %}
       {% if timeline.has_questions %}

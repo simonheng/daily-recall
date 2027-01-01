@@ -1,3 +1,4 @@
+import html
 import json
 import re
 from datetime import date
@@ -251,9 +252,14 @@ CLAUDE_LINE = "Claude, with the model claude-haiku-5-5."
 MOCK_LINE = "No LLM, only simple rules to try out the app."
 OPENAI_LINE = "OpenAI, with the model gpt-6-luna."
 
-ALL_TOPICS = "This can include notes of all your topics."
-# Only with Claude as card maker, as only then the button searches the internet.
+ALL_TOPICS = (
+    'This can include notes of all your topics. When you tap "Make timeline questions", the notes of that '
+    "topic that were not read for the timeline yet are sent once more."
+)
+# Only with Claude as card maker, as only then the buttons search the internet.
 TAP_SENT = (
+    " Then the title of the topic and the names of people and periods without a year, with their kind and "
+    "group, are sent to Anthropic, which searches the internet for the years."
     ' When you tap "Generate 5 questions", the title and the questions of that topic are sent to Anthropic '
     "too, which searches the internet with them."
 )
@@ -362,7 +368,7 @@ def test_the_page_shows_both_models_and_what_is_sent_but_no_key(tmp_path):
 
     sent = f"{NOTES_SENT.format(**OPENAI_TEXTS)} {ANSWERS_SENT.format(**ANTHROPIC_TEXTS)}"
     for text in [f"Makes the cards: {OPENAI_LINE}", f"Checks your answers: {CLAUDE_LINE}", sent]:
-        assert f"<p>{text}</p>" in page
+        assert f"<p>{text}</p>" in html.unescape(page)
     assert "secret-key" not in page
 
 

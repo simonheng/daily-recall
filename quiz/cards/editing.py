@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 from quiz.models import Card
 from quiz.question_types.base import QuestionType, first_problem
 from quiz.question_types.kinds import Kind
-from quiz.question_types.multiple_choice import MULTIPLE_CHOICE_COUNT
+from quiz.question_types.multiple_choice import are_four_different_choices
 from quiz.question_types.registry import load_content
 
 
@@ -103,7 +103,7 @@ def with_edited_texts(content: QuestionType, texts: dict[str, str]) -> QuestionT
 
 
 def require_valid_choices(choices: list[str], answer: str) -> None:
-    if len(choices) != MULTIPLE_CHOICE_COUNT or "" in choices:
-        raise CardEditError("A multiple-choice card needs four filled-in choices.")
+    if not are_four_different_choices(choices):
+        raise CardEditError("A multiple-choice card needs four different choices, all filled in.")
     if answer not in choices:
         raise CardEditError("The answer must be exactly one of the four choices.")

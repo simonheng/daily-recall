@@ -26,7 +26,8 @@ from quiz.timeline import (
 
 logger = logging.getLogger(__name__)
 
-# The most notes of one request. It fits, with the prompt and the answer, in what Ollama reads by default.
+# The most notes of one request. It fits, with the prompt and the answer, in CONTEXT_TOKENS of
+# quiz/llm/ollama.py, which the app sets itself.
 PIECE_CHARS = 10_000
 # The most things of one request.
 MAX_THINGS = 15

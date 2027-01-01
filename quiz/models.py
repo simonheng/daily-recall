@@ -156,7 +156,7 @@ class Card(Base):
     kind: Mapped[str] = mapped_column(String(20))
     question: Mapped[str] = mapped_column(Text)
     answer: Mapped[str] = mapped_column(Text)
-    # Only for multiple choice: four options, one of which equals `answer`.
+    # Only for multiple choice and same_time: four options, one of which equals `answer`.
     choices: Mapped[list[str] | None] = mapped_column(JSON, default=None)
     # What the kind needs besides question and answer; read it with load_content() in quiz/question_types/.
     # Null for multiple_choice, free_text and defend_view.

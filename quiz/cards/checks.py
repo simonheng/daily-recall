@@ -19,7 +19,11 @@ from pydantic import ValidationError
 from quiz.notes.texts import passage_quoted
 from quiz.question_types.base import QuestionType, first_problem
 from quiz.question_types.kinds import Kind
-from quiz.question_types.multiple_choice import MULTIPLE_CHOICE_COUNT
+from quiz.question_types.multiple_choice import (
+    MULTIPLE_CHOICE_COUNT,
+    are_four_different_choices,
+    comparable_choice,
+)
 from quiz.question_types.registry import TYPES_BY_KIND
 
 
@@ -180,8 +184,7 @@ def _problem_with_place(error: ValidationError) -> str:
 
 def _checked_choices(raw_choices: object) -> list[str]:
     choices = [_clean_text(choice) for choice in raw_choices] if isinstance(raw_choices, list) else []
-    different_choices = {_comparable_choice(choice) for choice in choices} - {""}
-    if len(choices) != MULTIPLE_CHOICE_COUNT or len(different_choices) != MULTIPLE_CHOICE_COUNT:
+    if not are_four_different_choices(choices):
         raise InvalidCardError(f"multiple choice needs exactly {MULTIPLE_CHOICE_COUNT} different choices")
     return choices
 
@@ -189,14 +192,9 @@ def _checked_choices(raw_choices: object) -> list[str]:
 def _choice_meant(answer: str, choices: list[str]) -> str:
     """The choice that is the answer, in its own words: the app compares the tapped choice with the answer."""
     for choice in choices:
-        if _comparable_choice(choice) == _comparable_choice(answer):
+        if comparable_choice(choice) == comparable_choice(answer):
             return choice
     raise InvalidCardError("the answer is not one of the choices")
-
-
-def _comparable_choice(choice: str) -> str:
-    """Models often end the answer with a full stop and not the choice, or the other way round."""
-    return choice.casefold().removesuffix(".").strip()
 
 
 def _required_text(raw_card: dict, field: str) -> str:

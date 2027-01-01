@@ -346,8 +346,9 @@ def delete_source(request: Request, source_id: int) -> Response:
 
 @router.post("/sources/{source_id}/regenerate")
 def regenerate_source(request: Request, source_id: int) -> Response:
-    """Throw away the source's cards and generate new ones."""
-    with open_db(request) as db:
+    """Throw away the source's cards and generate new ones. Of two taps at once only the first one starts."""
+    # The lock is let go after the database has saved that cards are to be made from the notes.
+    with request.app.state.start_lock, open_db(request) as db:
         source = get_notes_or_404(db, source_id)
         url = added_notes_url(source.topic_id, source.id)
         is_already_generating = source.status in UNFINISHED_STATUSES

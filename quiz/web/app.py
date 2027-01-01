@@ -61,8 +61,8 @@ def create_app(
     # The backup that is checked and waits for "Replace everything", and what keeps two restores apart.
     app.state.checked_backup = None
     app.state.restore_lock = threading.Lock()
-    # So that a double tap, or two devices, start only one search for AI-chosen questions, or one reading of
-    # notes for a timeline. Both can cost money.
+    # So that a double tap, or two devices, start only one search for AI-chosen questions, one reading of
+    # notes for a timeline, or one "Regenerate cards". A second job would cost money or make the cards twice.
     app.state.start_lock = threading.Lock()
     app.state.answer_checker = provider
     app.state.card_maker = card_maker or provider

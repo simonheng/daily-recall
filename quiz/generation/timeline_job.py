@@ -70,7 +70,11 @@ def run_timeline(
     all_read = read_marked_notes(session_factory, make_card_maker, topic_id)
     # Not right after a failure: a search costs money, and the next tap reads the rest first.
     look_up_missing_years(session_factory, make_card_maker, topic_id, can_search and all_read)
-    add_timeline_cards(session_factory, topic_id)
+    try:
+        add_timeline_cards(session_factory, topic_id)
+    except Exception:
+        # Nothing is saved about it: the panel sees that questions are still missing.
+        logger.exception("Making the timeline questions of topic %s crashed", topic_id)
 
 
 def read_marked_notes(

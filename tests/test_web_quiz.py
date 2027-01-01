@@ -103,6 +103,30 @@ def test_home_without_notes_in_the_making_has_no_such_line(client, web_db):
     assert update_urls(page) == []
 
 
+def test_home_says_nothing_about_a_search_for_ai_chosen_questions(client, web_db):
+    topic = make_topic(web_db, title="Meditations")
+    make_source(web_db, topic, text="", ai_chosen=True, status=SourceStatus.GENERATING)
+    web_db.commit()
+
+    page = client.get("/").text
+
+    assert "Making cards" not in page
+    assert "spinner" not in page
+    assert update_urls(page) == []
+    assert "Nothing to review" in page
+
+
+def test_home_names_only_the_topic_with_notes_in_progress_during_a_search(client, web_db):
+    searched = make_topic(web_db, title="Meditations")
+    make_source(web_db, searched, text="", ai_chosen=True, status=SourceStatus.GENERATING)
+    make_cards_for(web_db, "Enchiridion")
+
+    page = client.get("/").text
+
+    assert "Making cards from Enchiridion…" in visible_text(page).replace(" …", "…")
+    assert "Meditations" not in page
+
+
 def test_the_line_is_under_the_quiz_button(client, web_db):
     add_cards(web_db, Kind.FREE_TEXT)
     make_cards_for(web_db, "Enchiridion")

@@ -6,6 +6,7 @@ import threading
 import pytest
 from sqlalchemy import select
 
+from quiz.generation import job as generation_job
 from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
 from quiz.generation.timeline_job import is_running, run_timeline, start_timeline
 from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
@@ -113,6 +114,23 @@ def test_a_card_maker_that_cannot_be_made_is_shown(session_factory):
     run_timeline(session_factory, fail, topic_id)
 
     assert notes_of(session_factory) == [("", "Something went wrong: no key")]
+
+
+def test_a_crash_while_the_questions_are_saved_is_logged(session_factory, monkeypatch, caplog):
+    topic_id = add_topic(session_factory, THREE_NOTES)
+
+    def crash(*args, **kwargs):
+        raise RuntimeError("the disk is full")
+
+    monkeypatch.setattr(generation_job, "make_card", crash)
+
+    read(session_factory, topic_id, THREE)
+
+    assert notes_of(session_factory) == [(TimelineStatus.READ, "")]
+    assert question_count(session_factory) == 0
+    (record,) = [record for record in caplog.records if record.levelname == "ERROR"]
+    assert record.getMessage() == f"Making the timeline questions of topic {topic_id} crashed"
+    assert str(record.exc_info[1]) == "the disk is full"
 
 
 class DuringTheFirstRequest(FakeProvider):

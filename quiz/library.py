@@ -7,7 +7,7 @@ Like quiz.sessions, these functions add and change rows but do not commit; the c
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, func, or_, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from quiz.categories import has_timeline, known_categories
@@ -111,7 +111,10 @@ def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
 
 def topics_in_progress(db: Session) -> list[Topic]:
     """The topics that cards are still being made for."""
-    has_unfinished_notes = Topic.sources.any(NoteSource.status.in_(UNFINISHED_STATUSES))
+    # Not for the special source of the AI-chosen cards: a search for them makes no cards from notes.
+    has_unfinished_notes = Topic.sources.any(
+        and_(NoteSource.status.in_(UNFINISHED_STATUSES), NoteSource.ai_chosen.is_(False))
+    )
     return list(db.scalars(select(Topic).where(has_unfinished_notes).order_by(Topic.id)))
 
 

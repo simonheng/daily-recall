@@ -1,7 +1,8 @@
 """Ask the card maker for a few cards with facts from the internet, which are not in the notes.
 
-The one request that searches the web. These cards have no section and no quote, so this is not part of
-card_requests.py. Not next to a question type either, because it needs quiz/cards/, as fairness.py does.
+It searches the web, as the request for missing years in timeline.py does. These cards have no section and no
+quote, so this is not part of card_requests.py. Not next to a question type either, because it needs
+quiz/cards/, as fairness.py does.
 """
 
 import logging

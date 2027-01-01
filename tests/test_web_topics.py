@@ -1,5 +1,7 @@
 import html
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
@@ -368,6 +370,32 @@ def test_regenerate_is_ignored_while_generating(client, web_db, fake_provider):
     assert fake_provider.calls == []
     web_db.expire_all()
     assert len(web_db.scalars(select(Card)).all()) == 1
+
+
+def test_two_taps_on_regenerate_at_once_start_one_job(client, web_db, monkeypatch):
+    topic = make_topic(web_db)
+    source = make_source(web_db, topic)
+    make_card(web_db, source)
+    web_db.commit()
+    url = f"/sources/{source.id}/regenerate"
+    started = []
+    monkeypatch.setattr(
+        topic_routes, "start_card_generation", lambda request, source_id: started.append(source_id)
+    )
+    reset = topic_routes.reset_source_for_regeneration
+
+    def reset_slowly(db, notes):
+        # Long enough for the other tap to look at the state too, if nothing holds it back.
+        time.sleep(0.2)
+        reset(db, notes)
+
+    monkeypatch.setattr(topic_routes, "reset_source_for_regeneration", reset_slowly)
+
+    with ThreadPoolExecutor(2) as pool:
+        responses = list(pool.map(lambda _: client.post(url), range(2)))
+
+    assert started == [source.id]
+    assert [response.status_code for response in responses] == [200, 200]
 
 
 def test_regenerate_also_replaces_comparisons_made_from_the_other_side(client, web_db, fake_provider):

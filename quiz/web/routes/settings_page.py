@@ -152,17 +152,23 @@ def what_leaves_the_home(settings: Settings) -> str:
     cards_company = COMPANIES.get(settings.card_maker().provider)
     answers_company = COMPANIES.get(settings.answer_checker().provider)
     # Comparisons send pieces of other topics to the card maker, so the notes are never just the new ones.
-    all_topics = "This can include notes of all your topics."
-    # Only Claude can search the internet for AI-chosen questions.
+    # Reading notes for a timeline sends them to the card maker again.
+    more_about_notes = (
+        'This can include notes of all your topics. When you tap "Make timeline questions", the notes of '
+        "that topic that were not read for the timeline yet are sent once more."
+    )
+    # Only Claude can search the internet, for missing years and for AI-chosen questions.
     if settings.card_maker().provider == "anthropic":
-        all_topics += (
+        more_about_notes += (
+            " Then the title of the topic and the names of people and periods without a year, with their "
+            "kind and group, are sent to Anthropic, which searches the internet for the years."
             ' When you tap "Generate 5 questions", the title and the questions of that topic are sent to '
             "Anthropic too, which searches the internet with them."
         )
     if cards_company and cards_company == answers_company:
-        return f"Your notes and the answers you type are sent to {cards_company}. {all_topics}"
+        return f"Your notes and the answers you type are sent to {cards_company}. {more_about_notes}"
 
-    notes_sent = f"Your notes are sent to {cards_company} to make the cards. {all_topics}"
+    notes_sent = f"Your notes are sent to {cards_company} to make the cards. {more_about_notes}"
     # A debate is about the whole section the card was made from, not only about its quote.
     answers_sent = (
         f"The answers you type are sent to {answers_company}, each with its card and the piece of your notes "

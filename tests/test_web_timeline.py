@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import select
 
+from quiz.generation import job as generation_job
 from quiz.generation import timeline_job
 from quiz.generation.job import cards_are_being_made
 from quiz.generation.timeline_job import run_timeline
@@ -53,6 +54,7 @@ NO_QUESTIONS_YET = (
 NO_NEW_QUESTIONS = "No new questions."
 QUESTIONS_BELOW = 'Your questions are in "Timeline questions" below, the newest first.'
 NOT_MADE_YET = "Your timeline has more questions to make."
+QUESTIONS_NOT_MADE = "The questions could not be made. Try again, or look in the log of the app."
 NOTHING_FOUND = "No people or events were found in your notes."
 TIMELINE_QUESTIONS_STAY = "The timeline questions stay."
 SECOND_TIMELINE_LATER = "Questions about two topics come when a second one has a timeline."
@@ -622,6 +624,30 @@ def test_a_failure_without_new_questions_does_not_speak_of_them(client, topic, f
     assert panel_text(update).startswith("Not all your notes were read.")
     assert NO_QUESTIONS_YET not in panel_text(update)
     assert "new question" not in panel_text(update)
+
+
+def test_questions_that_could_not_be_saved_are_said_to_have_failed(
+    client, web_db, three_kings, fake_provider, monkeypatch
+):
+    def crash(*args, **kwargs):
+        raise RuntimeError("the disk is full")
+
+    monkeypatch.setattr(generation_job, "make_card", crash)
+    fake_provider.queue(THREE)
+
+    update = read_notes(client, three_kings)
+
+    assert panel_text(update) == alone(f"{QUESTIONS_NOT_MADE} {NOT_MADE_YET} {BUTTON}")
+    assert f'<p class="error">{QUESTIONS_NOT_MADE}</p>' in panel_of(update)
+    assert questions_of(web_db) == []
+    # After a reload nothing tells the failure apart from questions that are still to be made.
+    assert panel_text(topic_page(client, three_kings)) == alone(f"{NOT_MADE_YET} {BUTTON}")
+
+    monkeypatch.undo()
+
+    update = read_notes(client, three_kings)
+
+    assert panel_text(update) == alone('1 new question, first in "Timeline questions" below.')
 
 
 def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):

@@ -28,7 +28,7 @@ from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
 from quiz.timeline_between_topics import closest_four, same_time_choices, things_for_both
 from tests.factories import make_card, make_source, make_topic
-from tests.progress_page import visible_text
+from tests.progress_page import ask_for_update, visible_text
 from tests.quiz_page import start_quiz
 
 PAGE = "https://example.com/kings"
@@ -1025,6 +1025,25 @@ def test_the_button_is_there_when_only_questions_between_topics_are_missing(
     assert [card.question for card in cards(web_db)] == ["What came first?"]
     assert fake_provider.calls == []
     assert "Make timeline questions" not in client.get(f"/topics/{england.id}").text
+
+
+def test_a_tap_that_leaves_questions_for_the_next_one_does_not_say_that_it_failed(client, web_db):
+    def kings(prefix: str, offset: int) -> list[TimelineEntry]:
+        return [thing(f"{prefix} {n}", 200 * n + offset, 200 * n + offset + 50) for n in range(8)]
+
+    england = add_topic(web_db, "England", *kings("Edward", 0))
+    add_topic(web_db, "France", *kings("Louis", 20))
+    for notes in web_db.scalars(select(NoteSource)):
+        notes.timeline_status = "read"
+    web_db.commit()
+    page = client.get(f"/topics/{england.id}").text
+
+    tapped = client.post(f"/topics/{england.id}/timeline", headers={"HX-Request": "true"}).text
+    update = visible_text(ask_for_update(client, page, tapped).text)
+
+    assert "new questions, first in" in update
+    assert "Your timeline has more questions to make." in update
+    assert "could not be made" not in update
 
 
 def test_the_demo_shows_both_sorts(db, session_factory):

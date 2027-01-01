@@ -15,6 +15,12 @@ from quiz.llm.base import (
 
 # The most the model may write, its thinking included. Above 21,333 the package only allows streaming.
 MAX_OUTPUT_TOKENS = 16_000
+CONNECT_TIMEOUT_SECONDS = 5.0
+# The answer comes in one piece, after all the thinking.
+ANSWER_TIMEOUT_SECONDS = 300.0
+# A search can take minutes, and one that is broken off can have cost money, so it keeps the package's 10
+# minutes.
+SEARCH_TIMEOUT = anthropic.DEFAULT_TIMEOUT
 
 # Claude counts the searches over all parts of a paused answer.
 WEB_SEARCH_TOOL = {"type": "web_search_20250305", "name": "web_search", "max_uses": MAX_SEARCHES}
@@ -49,7 +55,8 @@ class AnthropicProvider:
     ):
         self.api_key = api_key
         self.model = model
-        self.client = client or anthropic.Anthropic(api_key=api_key)
+        timeout = httpx2.Timeout(ANSWER_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+        self.client = client or anthropic.Anthropic(api_key=api_key, timeout=timeout)
         self.count_tokens = count_tokens
 
     def complete_json(self, system: str, user: str, schema: dict) -> dict:
@@ -59,7 +66,7 @@ class AnthropicProvider:
 
     def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
         # The package would try twice more, but a request that broke off can have cost money.
-        client = self.client.with_options(max_retries=0)
+        client = self.client.with_options(max_retries=0, timeout=SEARCH_TIMEOUT)
         messages = [{"role": "user", "content": user}]
         blocks = []
         for _ in range(1 + MAX_CONTINUATIONS):
@@ -112,7 +119,7 @@ class AnthropicProvider:
                 "Check the settings CARD_LLM_MODEL and ANSWER_LLM_MODEL."
             ) from error
         except anthropic.APIConnectionError as error:
-            raise LLMError("Could not reach the Claude API. Is this computer online?") from error
+            raise LLMError(_connection_problem(error)) from error
         except anthropic.AnthropicError as error:
             # "from None", because a traceback would show the original message, which may hold the key.
             raise LLMError(self._failure_message(error)) from None
@@ -133,6 +140,14 @@ class AnthropicProvider:
 
     def _without_api_key(self, message: str) -> str:
         return message.replace(self.api_key, "[API key]")
+
+
+def _connection_problem(error: anthropic.APIConnectionError) -> str:
+    # For the package it is a timeout too when it could not connect in time.
+    took_too_long = isinstance(error, anthropic.APITimeoutError)
+    if took_too_long and not isinstance(error.__cause__, NEVER_CONNECTED):
+        return "Claude did not answer in time."
+    return "Could not reach the Claude API. Is this computer online?"
 
 
 def _broke_off(error: BaseException | None, is_continuation: bool) -> bool:

@@ -66,8 +66,13 @@ class QuestionType(BaseModel):
     # --- Making a card ---
 
     def quotes(self) -> list[str]:
-        """Which quotes must be in the card's own notes? Order events: one per event.
-        Empty when the only one is `Card.source_quote`."""
+        """Which quotes of the notes does the content hold? Order events: one per event. Empty when the only
+        one is `Card.source_quote`.
+
+        A new card must find them in its own notes. A question about two topics made from timelines has the
+        quotes of both topics here, each checked when its notes were read for the timeline. Use
+        `other_quotes()` only for quotes that a new card must find in the second topic's notes, as compare
+        across topics does."""
         return []
 
     def with_quotes(self, quotes: list[str]) -> Self:

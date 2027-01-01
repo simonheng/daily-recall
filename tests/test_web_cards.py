@@ -71,6 +71,30 @@ def test_multiple_choice_answer_must_be_one_of_the_choices(client, web_db):
     assert reload(web_db, card.id).answer == "Our judgements"
 
 
+@pytest.mark.parametrize(
+    "choices",
+    [
+        ["Our judgements"] * 4,
+        ["Our judgements", "Fate", "fate", "The gods"],
+        ["Our judgements", "Fate", "Fate.", "The gods"],
+        ["Our judgements", "Fate", "", "The gods"],
+        ["Our judgements", "Fate", ".", "The gods"],
+        ["Our judgements", "Fate", "The gods"],
+    ],
+    ids=["all the same", "other case", "with a full stop", "empty", "only a full stop", "three"],
+)
+def test_multiple_choice_needs_four_different_choices(client, web_db, choices):
+    card = add_card(web_db, kind=Kind.MULTIPLE_CHOICE, answer="Our judgements", choices=CHOICES)
+
+    response = client.post(
+        f"/cards/{card.id}",
+        data={"question": "What disturbs us?", "answer": "Our judgements", "choices": choices},
+    )
+
+    assert "A multiple-choice card needs four different choices, all filled in." in response.text
+    assert reload(web_db, card.id).choices == CHOICES
+
+
 def test_multiple_choice_choices_can_be_edited(client, web_db):
     card = add_card(web_db, kind=Kind.MULTIPLE_CHOICE, answer="Our judgements", choices=CHOICES)
     new_choices = ["Our judgements", "Fate", "Bad luck", "The gods"]
