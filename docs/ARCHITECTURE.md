@@ -173,7 +173,8 @@ and a card already answered today is not chosen again.
 
 The chosen cards are saved as today's quiz ([daily_quiz.py](../quiz/daily_quiz.py)). All devices share it, so a quiz started
 on the phone goes on at the same card on a computer. The list stays the same until the quiz is done, also when new cards
-are made meanwhile. After it, you can do an extra round with other cards.
+are made meanwhile. A card that was removed, left out or deleted since is skipped. After it, you can do an extra round
+with other cards.
 
 Tap questions are checked by the app itself. A typed answer goes to the answer checker
 ([grading.py](../quiz/llm/grading.py)), which suggests a rating: how well you knew it, from "Not at all" through
@@ -333,9 +334,13 @@ Every route that answers a card gets the current question as a ready-made object
 1. `open_question()` opens the database and finds the card the quiz is on.
 2. If the form is about another card, the route does not run and the current card is shown. So a double tap, an old tab or
    a second device does no harm.
-3. The route runs. It gets the content of the card and works out what comes next.
+3. The route runs. With `must_be` it names the question types that can send its form, and gets the content of the card. Then
+   it works out what comes next. An answer that is finished is saved with `save()`, which also moves the quiz on.
 4. Everything the route changed is saved, or undone when it failed.
 5. The page is sent. Because saving comes first, "This card comes back in 2 days." on the page is always true.
+
+A form can hold anything. A value that can't come from the page, or a form of another question type, is refused with
+status 422, and nothing is saved.
 
 ### Language model
 
@@ -398,6 +403,9 @@ The core changes rows but does not save them by itself. The code that opened the
 together or nothing at all ([db.py](../quiz/db.py)). So a rating is never saved without the step to the next card. At every
 start, [migrations.py](../quiz/migrations.py) brings a database from an older version of the app up to date.
 
+A job in the background has no database session open while it waits for a model, which can take minutes. Afterwards it looks
+again whether what it wants to change is still there: notes can be deleted meanwhile, and cards answered or edited.
+
 The database has a number, `DATABASE_VERSION`, which SQLite keeps in the file (`PRAGMA user_version`). It is 0 in a
 database from before the numbers, and every change to the tables, or to rows that are there, raises it, as does a new
 kind of card, which an older app can't read. A database with tables and a lower number is copied before it is updated.
@@ -438,7 +446,7 @@ quiz/notes/           from a file to clean pieces of text
 quiz/question_types/  one file per question type
 quiz/cards/           what holds for every card
 quiz/generation/      from notes to saved cards
-quiz/llm/             what all requests to a language model share
+quiz/llm/             the language models, and the requests to them that are not about one question type
 quiz/web/             pages, forms and what they do
 samples/              two example notes, to try it with
 scripts/              small tools to run by hand
@@ -542,7 +550,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [app.py](../quiz/web/app.py) | Puts the app together |
 | [other_websites.py](../quiz/web/other_websites.py) | Refuses changes that another website asks for |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
-| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and multiple choice), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and the types with four choices: multiple choice and around the same time), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [timeline_panel.py](../quiz/web/timeline_panel.py) | What the panel "Timeline" on the topic page shows: the button, or that its work goes on, how many questions are new, and the list |
