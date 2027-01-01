@@ -9,9 +9,9 @@ The JSON file holds a list of cards:
      {"kind": "order_events", "question": "...",
       "content": {"events": [{"text": "...", "quote": "..."}, ...]}}]
 
-docs/QUESTION-TYPES.md describes the fields of every kind. Kinds with several items have them in "content", in
-the shape of their class in quiz/question_types/. compare_topics cards can't be imported, because they need
-the notes of two topics.
+docs/QUESTION-TYPES.md says under "The JSON of a card" what each kind needs and may leave out. Kinds with
+several items have them in "content", with the fields of their class in quiz/question_types/. compare_topics
+cards can't be imported, because they need the notes of two topics.
 
 Each card is checked like a generated one: it must be complete, and all its quotes must be copied from the
 source's notes. Invalid cards are skipped and reported.

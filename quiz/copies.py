@@ -59,21 +59,20 @@ def unused_copy_file(database_file: Path, label: str) -> Path:
     return copy_file
 
 
-def make_copy(database_file: Path, label: str, made_at: datetime | None = None) -> Path:
+def make_copy(database_file: Path, reason: CopyReason, made_at: datetime) -> Path:
     """Copy the database next to itself and return the copy, which gets its name only when it is complete.
-    With `made_at` the name also says when.
+    The name says why and when it was made.
 
     Call it while holding the write lock, so that no other start is making a copy at the same time.
     """
     unfinished_file = database_file.with_name(
-        f"{database_file.stem}.{label}-unfinished{database_file.suffix}"
+        f"{database_file.stem}.{reason}-unfinished{database_file.suffix}"
     )
     # Left behind when a start was killed during the copy.
     remove_database_file(unfinished_file)
     try:
         copy_database(database_file, unfinished_file)
-        if made_at is not None:
-            label = f"{label}-{made_at.strftime(TIME_IN_NAME)}"
+        label = f"{reason}-{made_at.strftime(TIME_IN_NAME)}"
         # Chosen only now, and under the lock no other start can take it: the rename overwrites nothing.
         copy_file = unused_copy_file(database_file, label)
         unfinished_file.rename(copy_file)

@@ -38,10 +38,8 @@ from tests.old_databases import (
     BACK_TO_VERSION_3,
     BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
-    BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
     FIRST_VERSION_TABLES,
-    before_topics_rows,
 )
 
 ANSWERED_AT = datetime(2026, 12, 3, 8, 0)
@@ -207,7 +205,7 @@ def test_only_the_newest_three_copies_from_before_a_restore_stay(database_file, 
 
 
 def test_a_backup_of_the_first_version_is_brought_up_to_date(database_file, tmp_path):
-    first_version_file = tmp_path / "book_recall.db"
+    first_version_file = tmp_path / "first version.db"
     run_sql(first_version_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
     original = first_version_file.read_bytes()
 
@@ -218,11 +216,12 @@ def test_a_backup_of_the_first_version_is_brought_up_to_date(database_file, tmp_
     engine = make_engine(f"sqlite:///{database_file}")
     with make_session_factory(engine)() as db:
         assert db.scalars(select(Topic.title)).all() == ["Assyria"]
-        assert db.scalar(select(Preferences)) is None
+        preferences = db.scalars(select(Preferences)).one()
+        assert (preferences.questions_per_day, preferences.color_scheme) == (5, "violet")
         assert db.scalars(select(Review.feedback)).all() == ["", "", ""]
     engine.dispose()
     assert first_version_file.read_bytes() == original
-    assert files_in(first_version_file.parent).count("book_recall.db") == 1
+    assert files_in(first_version_file.parent).count("first version.db") == 1
     assert not list(first_version_file.parent.glob("*before-*"))
 
 
@@ -425,21 +424,6 @@ def test_a_session_that_was_open_reads_the_new_rows(database_file, backup_file):
     engine.dispose()
 
 
-@pytest.mark.parametrize(
-    "statements",
-    [
-        FIRST_VERSION_TABLES + FIRST_VERSION_ROWS,
-        BEFORE_TOPICS_TABLES + before_topics_rows(date(2026, 12, 6)),
-    ],
-    ids=["first version", "last version with books"],
-)
-def test_a_real_old_database_is_not_refused(tmp_path, statements):
-    old_file = tmp_path / "book_recall.db"
-    run_sql(old_file, *statements)
-
-    assert check(old_file).summary.topics >= 1
-
-
 @pytest.mark.parametrize("nothing", ["NULL", "'null'"], ids=["no value", "JSON null"])
 def test_a_card_without_choices_and_content_is_not_refused(backup_file, nothing):
     run_sql(backup_file, f"UPDATE cards SET choices = {nothing}, content = {nothing}")
@@ -474,6 +458,24 @@ def test_a_changed_backup_is_refused(backup_file, temporary_folder, statements, 
     run_sql(backup_file, *statements)
 
     assert_refused(backup_file.read_bytes(), message, temporary_folder)
+
+
+def test_a_backup_with_books_instead_of_topics_is_refused_and_nothing_is_changed(
+    database_file, backup_file, temporary_folder
+):
+    run_sql(
+        backup_file,
+        "ALTER TABLE topics RENAME TO books",
+        "ALTER TABLE note_sources RENAME COLUMN topic_id TO book_id",
+        "ALTER TABLE cards RENAME COLUMN topic_id TO book_id",
+    )
+    rows_of_the_app = read_rows(database_file)
+    data = backup_file.read_bytes()
+
+    assert_refused(data, NOT_A_BACKUP, temporary_folder)
+
+    assert read_rows(database_file) == rows_of_the_app
+    assert backup_file.read_bytes() == data
 
 
 @pytest.mark.parametrize(

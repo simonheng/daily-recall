@@ -3,10 +3,9 @@
 import sys
 from dataclasses import dataclass
 from functools import lru_cache
-from pathlib import Path
 from typing import Self
 
-from pydantic import Field, model_validator
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROVIDERS = ("ollama", "anthropic", "openai", "mock")
@@ -16,15 +15,6 @@ PROVIDERS_THAT_SEARCH = ("anthropic", "mock")
 
 class SettingsError(Exception):
     """The app can't start with these settings. The message is for the user and holds none of the values."""
-
-
-def default_database_url() -> str:
-    """data/daily_recall.db, or the file from when the app was called Book Recall if only that is there."""
-    database_file = Path("data/daily_recall.db")
-    old_file = Path("data/book_recall.db")
-    if old_file.exists() and not database_file.exists():
-        database_file = old_file
-    return f"sqlite:///{database_file}"
 
 
 @dataclass(frozen=True)
@@ -49,7 +39,7 @@ class ModelChoice:
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = Field(default_factory=default_database_url)
+    database_url: str = "sqlite:///data/daily_recall.db"
 
     # See docs/SETUP-LLM.md. Nothing is chosen for the user, so what a role needs must be filled in. The
     # provider "mock" makes cards and grades without any LLM, to try the app out.

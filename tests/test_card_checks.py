@@ -39,13 +39,6 @@ SAME_TIME_CARD = {
 }
 
 
-def test_flashcards_are_gone():
-    check = validate_generated_card(free_text() | {"kind": "flashcard"}, SECTION)
-
-    assert check.card is None
-    assert "unknown kind" in check.problem
-
-
 @pytest.mark.parametrize(
     "change, problem",
     [

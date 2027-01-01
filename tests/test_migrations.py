@@ -1,4 +1,4 @@
-"""Updating a database made by the first version of the app, and calling init_db() on every start."""
+"""Updating a database made by an older version of the app, and calling init_db() on every start."""
 
 import hashlib
 import sqlite3
@@ -16,7 +16,7 @@ from sqlalchemy.pool import StaticPool
 from quiz import copies, migrations
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.library import delete_topic
-from quiz.migrations import DATABASE_VERSION, ConversionError
+from quiz.migrations import DATABASE_VERSION, UpdateError
 from quiz.models import Base, Card, NoteSource, Preferences, Review, StudyDay, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
@@ -26,7 +26,6 @@ from tests.old_databases import (
     BACK_TO_VERSION_3,
     BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
-    BEFORE_TOPICS_TABLES,
     FIRST_VERSION_ROWS,
     FIRST_VERSION_TABLES,
 )
@@ -55,32 +54,57 @@ def all_rows(engine) -> dict[str, list]:
         }
 
 
-def table_definitions(engine) -> dict[str, list[tuple]]:
-    """Name, type and nullability of every column, per table."""
+def schema_of(engine) -> dict:
+    """Columns (without order), keys, indexes and unique constraints of every table."""
     inspector = inspect(engine)
     return {
-        table_name: [
-            (column["name"], str(column["type"]), column["nullable"])
-            for column in inspector.get_columns(table_name)
-        ]
+        table_name: {
+            "columns": sorted(
+                (column["name"], str(column["type"]), column["nullable"], column["default"])
+                for column in inspector.get_columns(table_name)
+            ),
+            "primary key": inspector.get_pk_constraint(table_name)["constrained_columns"],
+            "foreign keys": sorted(map(repr, inspector.get_foreign_keys(table_name))),
+            "indexes": sorted(map(repr, inspector.get_indexes(table_name))),
+            "unique": sorted(map(repr, inspector.get_unique_constraints(table_name))),
+        }
         for table_name in inspector.get_table_names()
     }
 
 
-def test_flashcards_become_free_text_and_keep_everything_else(first_version_engine):
+def named_rows(engine) -> dict[str, list[dict]]:
+    """Every row of every table, by column name: an updated table has its new columns at the end."""
+    with engine.connect() as connection:
+        return {
+            table_name: [
+                dict(row)
+                for row in connection.execute(text(f"SELECT * FROM {table_name} ORDER BY rowid")).mappings()
+            ]
+            for table_name in inspect(connection).get_table_names()
+        }
+
+
+def test_an_update_keeps_every_row_and_only_adds_the_new_columns(first_version_engine):
+    before = named_rows(first_version_engine)
+    assert all(before.values()), "Every table should have rows."
+
     init_db(first_version_engine)
 
-    with make_session_factory(first_version_engine)() as db:
-        former_flashcard, multiple_choice = db.query(Card).order_by(Card.id).all()
-        assert former_flashcard.kind == Kind.FREE_TEXT
-        assert former_flashcard.question == "Who was Ashur?"
-        assert former_flashcard.answer == "A god and a city."
-        assert former_flashcard.fsrs_state == '{"card_id": 1}'
-        assert former_flashcard.review_count == 2
-        assert (former_flashcard.content, former_flashcard.other_source_id) == (None, None)
-
-        assert multiple_choice.kind == Kind.MULTIPLE_CHOICE
-        assert multiple_choice.choices == ["Nineveh", "Ur", "Uruk", "Babylon"]
+    new_card_values = {"set_aside": 0, "other_answer": "", "ai_chosen": 0, "explanation": ""}
+    new_card_values |= {"web_url": "", "web_title": ""}
+    new_source_values = {"ai_chosen": 0, "nothing_left": 0, "timeline_status": "", "timeline_error": ""}
+    assert named_rows(first_version_engine) == before | {
+        "topics": [topic | {"categories": "[]", "years_error": ""} for topic in before["topics"]],
+        "note_sources": [source | new_source_values for source in before["note_sources"]],
+        "cards": [card | new_card_values for card in before["cards"]],
+        "preferences": [
+            preferences | {"color_scheme": "violet", "ai_chosen_on": 1}
+            for preferences in before["preferences"]
+        ],
+        "reviews": [review | {"feedback": ""} for review in before["reviews"]],
+        "token_counts": [],
+        "timeline_entries": [],
+    }
 
 
 def test_review_history_and_study_days_are_kept(first_version_engine):
@@ -108,13 +132,12 @@ def test_running_again_changes_nothing(first_version_engine):
 
 def test_an_update_that_stopped_halfway_is_finished(first_version_engine):
     with first_version_engine.begin() as connection:
-        connection.execute(text("ALTER TABLE cards ADD COLUMN content JSON"))
+        connection.execute(text("ALTER TABLE cards ADD COLUMN set_aside BOOLEAN NOT NULL DEFAULT 0"))
 
     init_db(first_version_engine)
 
     with make_session_factory(first_version_engine)() as db:
-        assert db.get(Card, 1).other_source_id is None
-        assert db.get(Card, 1).kind == Kind.FREE_TEXT
+        assert (db.get(Card, 1).set_aside, db.get(Card, 1).other_answer) == (False, "")
 
 
 def test_a_database_from_before_the_shared_quiz_gets_its_table_and_keeps_everything(first_version_engine):
@@ -131,7 +154,7 @@ def test_a_database_from_before_the_shared_quiz_gets_its_table_and_keeps_everyth
 
 
 def test_settings_from_before_the_colour_schemes_are_kept_and_get_violet(empty_engine):
-    preferences_table = next(sql for sql in BEFORE_TOPICS_TABLES if "CREATE TABLE preferences" in sql)
+    preferences_table = next(sql for sql in FIRST_VERSION_TABLES if "CREATE TABLE preferences" in sql)
     with empty_engine.begin() as connection:
         connection.execute(text(preferences_table))
         connection.execute(text("""INSERT INTO preferences VALUES (1, 7, '["defend_view"]')"""))
@@ -151,7 +174,7 @@ def test_reviews_from_before_the_feedback_are_kept_however_often_the_app_starts(
         (number, 1, 1 + number % 4, f"Answer {number}", f"2026-12-{number:02} 08:00:00.000000")
         for number in range(1, 25)
     ]
-    reviews_table = next(sql for sql in BEFORE_TOPICS_TABLES if "CREATE TABLE reviews" in sql)
+    reviews_table = next(sql for sql in FIRST_VERSION_TABLES if "CREATE TABLE reviews" in sql)
     with empty_engine.begin() as connection:
         connection.execute(text(reviews_table))
         for review in reviews:
@@ -216,18 +239,13 @@ def test_new_database_starts_empty_and_can_be_started_again(empty_engine):
     assert not any(all_rows(empty_engine).values())
 
 
-def test_updated_and_new_databases_have_the_same_columns(first_version_engine, tmp_path):
+def test_an_updated_database_is_built_like_a_new_one(first_version_engine, tmp_path):
     new_engine = make_engine(f"sqlite:///{tmp_path / 'new.db'}")
     init_db(new_engine)
     init_db(first_version_engine)
 
-    updated_tables = table_definitions(first_version_engine)
-    new_tables = table_definitions(new_engine)
+    assert schema_of(first_version_engine) == schema_of(new_engine)
     new_engine.dispose()
-    # The updated table has the added columns at the end, so compare without order.
-    assert {name: set(columns) for name, columns in updated_tables.items()} == {
-        name: set(columns) for name, columns in new_tables.items()
-    }
 
 
 def test_existing_cards_are_not_set_aside_and_removed_ones_stay_removed(first_version_engine):
@@ -245,8 +263,6 @@ def test_cards_set_aside_before_there_were_reasons_count_as_small_details(first_
     """An empty other answer is what says "a small detail"."""
     with first_version_engine.begin() as connection:
         for statement in [
-            "ALTER TABLE cards ADD COLUMN content JSON",
-            "ALTER TABLE cards ADD COLUMN other_source_id INTEGER REFERENCES note_sources (id)",
             "ALTER TABLE cards ADD COLUMN set_aside BOOLEAN NOT NULL DEFAULT 0",
             "UPDATE cards SET set_aside = 1 WHERE id = 2",
         ]:
@@ -358,7 +374,6 @@ def old_database(tmp_path) -> Path:
     """From before the version numbers: without the newer columns and tables."""
     database_file = tmp_path / "daily_recall.db"
     run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
-    migrations.convert_books_to_topics(database_file)
     return database_file
 
 
@@ -552,28 +567,23 @@ def test_a_database_of_a_newer_version_starts_and_keeps_its_number(old_database)
     assert update_copies(old_database) == []
 
 
-def test_a_database_with_books_keeps_both_copies(tmp_path):
-    database_file = tmp_path / "book_recall.db"
-    run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
+def fail_at_the_end_of_an_update(patch: pytest.MonkeyPatch) -> None:
+    """The disk is full after the last step, so the tables and columns are there by then."""
+    run_update_steps = migrations.run_update_steps
 
-    start(database_file)
+    def run_and_fail(connection) -> None:
+        run_update_steps(connection)
+        raise sqlite3.OperationalError("database or disk is full")
 
-    [before_topics] = database_file.parent.glob("*before-topics*")
-    assert before_topics.name == "book_recall.before-topics.db"
-    [before_update] = update_copies(database_file)
-    assert before_update.name.startswith("book_recall.before-update-")
+    patch.setattr(migrations, "run_update_steps", run_and_fail)
 
 
 def test_an_update_that_fails_halfway_changes_nothing(old_database, monkeypatch):
     before = contents(old_database)
 
-    def fail(_connection) -> None:
-        raise sqlite3.OperationalError("database or disk is full")
-
-    # The last step, so the tables and columns are there by then.
     with monkeypatch.context() as patch:
-        patch.setattr(migrations, "turn_flashcards_into_free_text", fail)
-        with pytest.raises(ConversionError, match="disk is full.*This update was undone"):
+        fail_at_the_end_of_an_update(patch)
+        with pytest.raises(UpdateError, match="disk is full.*Nothing was changed"):
             start(old_database)
 
     assert contents(old_database) == before
@@ -585,22 +595,35 @@ def test_an_update_that_fails_halfway_changes_nothing(old_database, monkeypatch)
     assert len(update_copies(old_database)) == 1
 
 
-def test_a_failed_update_of_a_renamed_database_does_not_claim_that_nothing_changed(tmp_path, monkeypatch):
-    database_file = tmp_path / "book_recall.db"
-    run_sql(database_file, *FIRST_VERSION_TABLES, *FIRST_VERSION_ROWS)
+def test_while_something_else_is_writing_nothing_is_updated(old_database):
+    before = contents(old_database)
+    # A short wait, not the 5 seconds of the app's engine.
+    engine = create_engine(f"sqlite:///{old_database}", connect_args={"timeout": 0.1})
 
-    def fail(_connection) -> None:
-        raise sqlite3.OperationalError("database or disk is full")
+    with closing(sqlite3.connect(old_database, isolation_level=None)) as other_connection:
+        other_connection.execute("BEGIN IMMEDIATE")
 
-    monkeypatch.setattr(migrations, "turn_flashcards_into_free_text", fail)
+        with pytest.raises(UpdateError, match="(?s)database is locked.*Nothing was changed"):
+            migrations.update_database(engine, old_database)
+    engine.dispose()
 
-    with pytest.raises(ConversionError) as error:
-        start(database_file)
+    assert contents(old_database) == before
+    assert update_copies(old_database) == []
 
-    # The renaming from "book" is done, and stays.
-    assert "topics" in contents(database_file)[1]
-    assert "Nothing was changed" not in str(error.value)
-    assert "This update was undone." in str(error.value)
+
+def test_the_copy_has_what_is_still_in_the_journal(old_database):
+    with closing(sqlite3.connect(old_database)) as other_connection:
+        other_connection.execute("PRAGMA journal_mode = WAL")
+        other_connection.execute("PRAGMA wal_autocheckpoint = 0")
+        with other_connection:
+            other_connection.execute("INSERT INTO reviews VALUES (9, 1, 4, 'Last', '2026-12-06 08:00:00')")
+        before = contents(old_database)
+        assert old_database.with_name("daily_recall.db-wal").stat().st_size > 0
+
+        start(old_database)
+
+        [copy_file] = update_copies(old_database)
+        assert contents(copy_file) == before
 
 
 def test_when_the_copy_before_an_update_fails_nothing_is_changed(old_database, monkeypatch):
@@ -612,7 +635,7 @@ def test_when_the_copy_before_an_update_fails_nothing_is_changed(old_database, m
 
     monkeypatch.setattr(copies, "copy_database", copy_half)
 
-    with pytest.raises(ConversionError, match="disk is full.*This update was undone"):
+    with pytest.raises(UpdateError, match="disk is full.*Nothing was changed"):
         start(old_database)
 
     assert contents(old_database) == before
@@ -674,12 +697,9 @@ def test_old_copies_go_after_an_update_that_succeeded(old_database, monkeypatch)
     for copy_file in earlier:
         copy_file.write_bytes(b"an earlier copy")
 
-    def fail(_connection) -> None:
-        raise sqlite3.OperationalError("database or disk is full")
-
     with monkeypatch.context() as patch:
-        patch.setattr(migrations, "turn_flashcards_into_free_text", fail)
-        with pytest.raises(ConversionError):
+        fail_at_the_end_of_an_update(patch)
+        with pytest.raises(UpdateError):
             start(old_database)
 
     assert update_copies(old_database) == earlier

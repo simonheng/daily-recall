@@ -1,9 +1,4 @@
-"""The tables and rows of databases made before "book" became "topic", as SQL.
-
-They keep the old names on purpose: the tests convert them. Also the way back to older versions.
-"""
-
-from datetime import date, timedelta
+"""The tables and rows of databases made by older versions of the app, as SQL, and the way back to them."""
 
 # What version 5 added. Without it a database of now is one of version 4.
 WITHOUT_TIMELINE = [
@@ -40,101 +35,10 @@ BACK_TO_VERSION_1 = [
     "PRAGMA user_version = 1",
 ]
 
-# The tables exactly as the first version created them.
+# The tables exactly as the first published version created them, the oldest that the app updates.
 FIRST_VERSION_TABLES = [
     """
-    CREATE TABLE books (
-        id INTEGER NOT NULL,
-        title VARCHAR(300) NOT NULL,
-        author VARCHAR(200) NOT NULL,
-        created_at DATETIME NOT NULL,
-        PRIMARY KEY (id)
-    )
-    """,
-    """
-    CREATE TABLE study_days (
-        day DATE NOT NULL,
-        cards_reviewed INTEGER NOT NULL,
-        PRIMARY KEY (day)
-    )
-    """,
-    """
-    CREATE TABLE note_sources (
-        id INTEGER NOT NULL,
-        book_id INTEGER NOT NULL,
-        name VARCHAR(300) NOT NULL,
-        text TEXT NOT NULL,
-        status VARCHAR(20) NOT NULL,
-        sections_total INTEGER NOT NULL,
-        sections_done INTEGER NOT NULL,
-        error TEXT NOT NULL,
-        created_at DATETIME NOT NULL,
-        PRIMARY KEY (id),
-        FOREIGN KEY(book_id) REFERENCES books (id)
-    )
-    """,
-    """
-    CREATE TABLE cards (
-        id INTEGER NOT NULL,
-        book_id INTEGER NOT NULL,
-        source_id INTEGER NOT NULL,
-        kind VARCHAR(20) NOT NULL,
-        question TEXT NOT NULL,
-        answer TEXT NOT NULL,
-        choices JSON,
-        source_quote TEXT NOT NULL,
-        fsrs_state TEXT NOT NULL,
-        due DATETIME NOT NULL,
-        review_count INTEGER NOT NULL,
-        suspended BOOLEAN NOT NULL,
-        created_at DATETIME NOT NULL,
-        PRIMARY KEY (id),
-        FOREIGN KEY(book_id) REFERENCES books (id),
-        FOREIGN KEY(source_id) REFERENCES note_sources (id)
-    )
-    """,
-    "CREATE INDEX ix_cards_due ON cards (due)",
-    """
-    CREATE TABLE reviews (
-        id INTEGER NOT NULL,
-        card_id INTEGER NOT NULL,
-        rating INTEGER NOT NULL,
-        answer_text TEXT NOT NULL,
-        reviewed_at DATETIME NOT NULL,
-        PRIMARY KEY (id),
-        FOREIGN KEY(card_id) REFERENCES cards (id)
-    )
-    """,
-]
-
-# A book with a flashcard that was reviewed twice and a multiple-choice card that was reviewed once.
-FIRST_VERSION_ROWS = [
-    "INSERT INTO books VALUES (1, 'Assyria', 'Eckart Frahm', '2026-12-01 10:00:00.000000')",
-    """
-    INSERT INTO note_sources
-    VALUES (1, 1, 'Assyria.pages', 'Some notes.', 'done', 1, 1, '', '2026-12-01 10:00:00.000000')
-    """,
-    """
-    INSERT INTO cards
-    VALUES (1, 1, 1, 'flashcard', 'Who was Ashur?', 'A god and a city.', 'null', 'the god Ashur',
-            '{"card_id": 1}', '2026-12-20 08:30:00.000000', 2, 0, '2026-12-01 10:00:00.000000')
-    """,
-    """
-    INSERT INTO cards
-    VALUES (2, 1, 1, 'multiple_choice', 'Which city fell in 612 BC?', 'Nineveh',
-            '["Nineveh", "Ur", "Uruk", "Babylon"]', 'Nineveh fell in 612 BC',
-            '{"card_id": 2}', '2026-12-21 08:30:00.000000', 1, 0, '2026-12-01 10:00:00.000000')
-    """,
-    "INSERT INTO reviews VALUES (1, 1, 1, '', '2026-12-02 08:00:00.000000')",
-    "INSERT INTO reviews VALUES (2, 1, 3, '', '2026-12-05 08:00:00.000000')",
-    "INSERT INTO reviews VALUES (3, 2, 3, 'Nineveh', '2026-12-05 08:01:00.000000')",
-    "INSERT INTO study_days VALUES ('2026-12-05', 2)",
-]
-
-# The tables of the last version that still said "book", as it created them for a new database.
-BEFORE_TOPICS_TABLES = [
-    """
-    CREATE TABLE books (
+    CREATE TABLE topics (
         id INTEGER NOT NULL,
         title VARCHAR(300) NOT NULL,
         author VARCHAR(200) NOT NULL,
@@ -168,7 +72,7 @@ BEFORE_TOPICS_TABLES = [
     """
     CREATE TABLE note_sources (
         id INTEGER NOT NULL,
-        book_id INTEGER NOT NULL,
+        topic_id INTEGER NOT NULL,
         name VARCHAR(300) NOT NULL,
         text TEXT NOT NULL,
         status VARCHAR(20) NOT NULL,
@@ -177,13 +81,13 @@ BEFORE_TOPICS_TABLES = [
         error TEXT NOT NULL,
         created_at DATETIME NOT NULL,
         PRIMARY KEY (id),
-        FOREIGN KEY(book_id) REFERENCES books (id)
+        FOREIGN KEY(topic_id) REFERENCES topics (id)
     )
     """,
     """
     CREATE TABLE cards (
         id INTEGER NOT NULL,
-        book_id INTEGER NOT NULL,
+        topic_id INTEGER NOT NULL,
         source_id INTEGER NOT NULL,
         other_source_id INTEGER,
         kind VARCHAR(20) NOT NULL,
@@ -198,7 +102,7 @@ BEFORE_TOPICS_TABLES = [
         suspended BOOLEAN NOT NULL,
         created_at DATETIME NOT NULL,
         PRIMARY KEY (id),
-        FOREIGN KEY(book_id) REFERENCES books (id),
+        FOREIGN KEY(topic_id) REFERENCES topics (id),
         FOREIGN KEY(source_id) REFERENCES note_sources (id),
         FOREIGN KEY(other_source_id) REFERENCES note_sources (id)
     )
@@ -217,56 +121,29 @@ BEFORE_TOPICS_TABLES = [
     """,
 ]
 
-# The comparison, card 2, is the next question of the quiz in before_topics_rows().
-COMPARISON_CARD_ID = 2
-
-
-def before_topics_rows(today: date) -> list[str]:
-    """Something in every table: two books, a comparison of them, two study days in a row up to yesterday,
-    and a quiz of `today` with 1 of 3 cards done."""
-    yesterday = today - timedelta(days=1)
-    day_before = today - timedelta(days=2)
-    return [
-        "INSERT INTO books VALUES (1, 'Meditations', 'Marcus Aurelius', '2026-12-01 10:00:00.000000')",
-        "INSERT INTO books VALUES (2, 'The Republic', '', '2026-12-02 10:00:00.000000')",
-        """
-        INSERT INTO note_sources
-        VALUES (1, 1, 'Pasted notes', 'Virtue is enough.', 'done', 1, 1, '', '2026-12-01 10:00:00.000000')
-        """,
-        """
-        INSERT INTO note_sources
-        VALUES (2, 2, 'republic.md', 'Justice is harmony.', 'failed', 2, 1, 'No model.',
-                '2026-12-02 10:00:00.000000')
-        """,
-        """
-        INSERT INTO cards
-        VALUES (1, 1, 1, NULL, 'multiple_choice', 'What is enough?', 'Virtue',
-                '["Virtue", "Money", "Fame", "Luck"]', NULL, 'Virtue is enough.', '{"card_id": 1}',
-                '2026-12-20 08:30:00.000000', 2, 0, '2026-12-01 10:00:00.000000')
-        """,
-        """
-        INSERT INTO cards
-        VALUES (2, 1, 1, 2, 'compare_books', 'What makes a good life?', 'Virtue, or harmony.', NULL,
-                '{"other_quote": "Justice is harmony."}', 'Virtue is enough.', '{"card_id": 2}',
-                '2026-12-21 08:30:00.000000', 1, 0, '2026-12-02 10:00:00.000000')
-        """,
-        """
-        INSERT INTO cards
-        VALUES (3, 2, 2, NULL, 'free_text', 'What is justice?', 'Harmony.', NULL, NULL,
-                'Justice is harmony.', '{"card_id": 3}', '2026-12-22 08:30:00.000000', 0, 0,
-                '2026-12-02 10:00:00.000000')
-        """,
-        """
-        INSERT INTO cards
-        VALUES (4, 2, 2, NULL, 'free_text', 'A removed question?', 'Yes.', NULL, NULL,
-                'Justice is harmony.', '{"card_id": 4}', '2026-12-23 08:30:00.000000', 1, 1,
-                '2026-12-02 10:00:00.000000')
-        """,
-        "INSERT INTO reviews VALUES (1, 1, 3, 'Virtue', '2026-12-05 08:00:00.000000')",
-        "INSERT INTO reviews VALUES (2, 2, 1, 'No idea', '2026-12-05 08:01:00.000000')",
-        "INSERT INTO reviews VALUES (3, 4, 3, '', '2026-12-05 08:02:00.000000')",
-        f"INSERT INTO study_days VALUES ('{day_before}', 2)",
-        f"INSERT INTO study_days VALUES ('{yesterday}', 1)",
-        f"INSERT INTO daily_quizzes VALUES ('{today}', '[1, {COMPARISON_CARD_ID}, 3]', 1)",
-        """INSERT INTO preferences VALUES (1, 7, '["compare_books", "defend_view"]')""",
-    ]
+# Something in every table: a topic with a free-text card that was reviewed twice and a multiple-choice card
+# that was reviewed once.
+FIRST_VERSION_ROWS = [
+    "INSERT INTO topics VALUES (1, 'Assyria', 'Eckart Frahm', '2026-12-01 10:00:00.000000')",
+    """
+    INSERT INTO note_sources
+    VALUES (1, 1, 'Assyria.pages', 'Some notes.', 'done', 1, 1, '', '2026-12-01 10:00:00.000000')
+    """,
+    """
+    INSERT INTO cards
+    VALUES (1, 1, 1, NULL, 'free_text', 'Who was Ashur?', 'A god and a city.', 'null', NULL, 'the god Ashur',
+            '{"card_id": 1}', '2026-12-20 08:30:00.000000', 2, 0, '2026-12-01 10:00:00.000000')
+    """,
+    """
+    INSERT INTO cards
+    VALUES (2, 1, 1, NULL, 'multiple_choice', 'Which city fell in 612 BC?', 'Nineveh',
+            '["Nineveh", "Ur", "Uruk", "Babylon"]', NULL, 'Nineveh fell in 612 BC',
+            '{"card_id": 2}', '2026-12-21 08:30:00.000000', 1, 0, '2026-12-01 10:00:00.000000')
+    """,
+    "INSERT INTO reviews VALUES (1, 1, 1, '', '2026-12-02 08:00:00.000000')",
+    "INSERT INTO reviews VALUES (2, 1, 3, '', '2026-12-05 08:00:00.000000')",
+    "INSERT INTO reviews VALUES (3, 2, 3, 'Nineveh', '2026-12-05 08:01:00.000000')",
+    "INSERT INTO study_days VALUES ('2026-12-05', 2)",
+    "INSERT INTO daily_quizzes VALUES ('2026-12-05', '[1, 2]', 2)",
+    """INSERT INTO preferences VALUES (1, 5, '["defend_view"]')""",
+]

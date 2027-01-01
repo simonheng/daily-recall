@@ -46,7 +46,6 @@ on the same day.
 
 | Topic | Decision |
 |---|---|
-| Flashcards | Gone. Existing ones become free-text questions, keeping their review history |
 | Tap types (no LLM needed to check) | Multiple choice, order events, match pairs, place in time, around the same time, sort into groups, spot the mistake |
 | Typed types (graded by the LLM) | Free text, who or what am I, compare across topics, defend a view |
 | Interaction | Tap only, no drag and drop, no JavaScript beyond HTMX |
@@ -472,11 +471,9 @@ What such a card is:
 - `Review.answer_text`: what the user answered, as the history shows it, without a template of the type.
 - `Review.feedback`: what the LLM said about a typed answer; otherwise empty.
 
-`quiz/migrations.py`, called by `init_db()`, brings an existing database up to date. First, before missing tables are
-created, a database that still says "book" is converted to "topic" (`compare_books` becomes `compare_topics`, also in the
-switched off types). Then missing tables and columns are added, such as `Review.feedback`, and `flashcard` cards become
-`free_text`. Running it again changes nothing. A change to the tables, or to rows that are there, also raises
-`DATABASE_VERSION` there, so that the database is copied before the update.
+`quiz/migrations.py`, called by `init_db()`, brings an existing database up to date: it creates missing tables and
+columns, such as `Review.feedback`. Running it again changes nothing. A change to the tables, or to rows that are there,
+also raises `DATABASE_VERSION` there, so that the database is copied before the update.
 
 ## The JSON of a card
 

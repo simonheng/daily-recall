@@ -7,7 +7,7 @@ from pathlib import Path
 from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
-from quiz.migrations import convert_books_to_topics, update_database
+from quiz.migrations import update_database
 
 
 def make_engine(database_url: str) -> Engine:
@@ -28,12 +28,7 @@ def database_file_of(engine: Engine) -> Path | None:
 
 def init_db(engine: Engine) -> None:
     """Create missing tables and bring an existing database up to date. Safe to call on every start."""
-    database_file = database_file_of(engine)
-    # Before update_database, which would make an empty `topics` table that is in the way of renaming `books`.
-    # A new database has no file yet.
-    if database_file is not None and database_file.is_file():
-        convert_books_to_topics(database_file)
-    update_database(engine, database_file)
+    update_database(engine, database_file_of(engine))
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

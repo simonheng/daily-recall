@@ -188,10 +188,6 @@ Ollama does not have to accept connections from the network.
 Your topics, cards and streak are in the folder `data`. To take them along, stop the app before you copy that folder, and
 from then on use the app only on that computer. Two copies don't stay in sync.
 
-If your file is called `data/book_recall.db`, from when the app was called Book Recall, and the app was already started on
-the new computer, first move the new, empty `data/daily_recall.db` there away. When both are there, the app uses
-`daily_recall.db`.
-
 ## 2. The Claude API
 
 With Claude, your notes, the cards made from them and the answers you type are sent to Anthropic. Using the API costs money;
@@ -376,15 +372,6 @@ before an update:
    one again.
 
 What you did after the update is not in the copy.
-
-### From before topics
-
-Topics were called books at first. A newer version converts such a database at its first start, after making a copy next
-to it: `book_recall.before-topics.db` for `book_recall.db`.
-
-- An older version does not start on a converted database: it stops with `no such column: note_sources.book_id`.
-- To go back: stop the app, move the converted file away, give the copy (`book_recall.before-topics.db`) the original
-  name, and start the older version. What you did after the conversion is not in the copy.
 
 ## Just trying out the app
 

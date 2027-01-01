@@ -529,6 +529,15 @@ def test_evaluation_says_why_a_question_is_left_out(monkeypatch, capsys, tmp_pat
     assert "Kept 1 cards, dropped 0 because of a problem." in printed
 
 
+def test_evaluation_says_why_the_new_question_is_left_out_too(monkeypatch, capsys, tmp_path, restore_loggers):
+    card_maker = [ASKED, REWRITE, GOOD_ANSWER, ASKED]
+
+    printed = evaluate_typed_card(monkeypatch, capsys, tmp_path, card_maker, [WRONG_GRADE, WRONG_GRADE])
+
+    assert "  LEFT OUT AS UNFAIR" in printed
+    assert any(line.startswith("  No fair question: the new one") for line in printed)
+
+
 def test_evaluation_counts_a_rewrite_that_the_checks_refuse(monkeypatch, capsys, tmp_path, restore_loggers):
     card_maker = [ASKED, REWRITE | {"source_quote": "Harm comes from the gods."}]
 

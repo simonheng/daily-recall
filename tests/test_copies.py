@@ -14,7 +14,6 @@ TWO_IN_THE_AFTERNOON = datetime(2026, 12, 30, 14, 12, 5)
 # Files that people may keep next to their database. None of them is named as the app names its copies.
 NAMES_OF_OTHER_FILES = [
     "before-something.db",
-    "daily_recall.before-topics.db",
     "daily_recall.before-update.db",
     "daily_recall.before-update-2026-12-30-141205 copy.db",
     "daily_recall.before-update-2026-12-30-141205.db.bak",

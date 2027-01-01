@@ -411,7 +411,8 @@ database from before the numbers, and every change to the tables, or to rows tha
 kind of card, which an older app can't read. A database with tables and a lower number is copied before it is updated.
 The copy, the missing tables and columns and the new number all happen under one write lock: all of it, or nothing, and
 then the app does not start. A database from a newer version starts and keeps its number. The update steps look at what
-is missing, not at the number.
+is missing, not at the number. The oldest database they update is one of the first published version. To use an older
+version of the app again, see [docs/SETUP-LLM.md](SETUP-LLM.md#going-back-to-an-older-version).
 
 A copy made before an update or a restore is next to the database, with the local time in its name
 (`daily_recall.before-update-2026-12-30-141205.db`, or `before-restore`). The newest three of each stay. People keep files
@@ -430,13 +431,7 @@ never swapped, because open connections would go on writing to the old one. All 
 being made or notes are read it refuses, as that job would add to the restored notes. The checked file is removed after the restore, or
 when the app shuts down, and an old confirmation page restores nothing a second time.
 
-A new installation keeps its database in `data/daily_recall.db`. A `data/book_recall.db` from when the app was called
-Book Recall stays where it is and is used.
-
-Topics were called books at first. Such a database is converted at its first start: the table, two columns and the name of
-the comparison type are renamed, and every card, review and streak stays. A copy is made first, next to the database
-(`book_recall.before-topics.db`). If renaming fails, it changes nothing and the app does not start. To use an older version
-again, see [docs/SETUP-LLM.md](SETUP-LLM.md#going-back-to-an-older-version).
+The database is `data/daily_recall.db`, unless `DATABASE_URL` in `.env` names another one.
 
 ## Files
 

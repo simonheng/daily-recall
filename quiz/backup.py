@@ -21,13 +21,15 @@ from sqlalchemy.orm import Session
 from quiz.copies import CopyReason, delete_old_copies, make_copy
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
-from quiz.migrations import BUSY_TIMEOUT_SECONDS, DATABASE_VERSION, table_names
+from quiz.migrations import DATABASE_VERSION
 from quiz.models import ACTIVE_CARDS, Base, Card, DailyQuiz, Preferences, Review, Topic
 
 MAX_BACKUP_BYTES = 200 * 1024 * 1024
+# How long a restore waits while something else is writing to the database.
+BUSY_TIMEOUT_SECONDS = 5.0
 # What every SQLite database starts with.
 SQLITE_FIRST_BYTES = b"SQLite format 3\x00"
-TABLES_OF_EVERY_VERSION = {"note_sources", "cards", "reviews", "study_days"}
+TABLES_OF_EVERY_VERSION = {"topics", "note_sources", "cards", "reviews", "study_days"}
 # What the pages take each JSON column to hold.
 JSON_SHAPES = {
     Topic.__table__.c.categories: TypeAdapter(list[str]),
@@ -138,6 +140,10 @@ def refuse_unusable_database(database_file: Path) -> None:
             raise BackupError(TOO_NEW_MESSAGE)
 
 
+def table_names(connection: sqlite3.Connection) -> set[str]:
+    return {name for (name,) in connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
 def update_and_read(database_file: Path) -> DataSummary:
     engine = make_engine(f"sqlite:///{database_file}")
     try:
@@ -216,8 +222,8 @@ def restore_backup(backup: CheckedBackup, database_file: Path) -> None:
 
 def copy_and_replace(database_file: Path, backup_database_file: Path) -> Path:
     """Copy the database and replace its rows, in one transaction. Returns the copy."""
-    # sqlite3 itself, without transactions of its own, as in convert_books_to_topics. Closing the connection
-    # without a COMMIT undoes everything.
+    # sqlite3 itself, to attach the backup. Without an isolation level it starts no transactions of its own,
+    # and closing the connection without a COMMIT undoes everything.
     connection = sqlite3.connect(database_file, timeout=BUSY_TIMEOUT_SECONDS, isolation_level=None)
     with closing(connection):
         connection.execute("ATTACH DATABASE ? AS backup", (str(backup_database_file),))

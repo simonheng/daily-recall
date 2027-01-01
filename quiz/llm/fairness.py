@@ -121,6 +121,7 @@ def check_question(
 
     rewritten_card = _rewrite(card_maker, topic_title, section, card, other_answer)
     if rewritten_card is None:
+        # scripts/eval_generation.py looks for log messages that start with "No fair question".
         logger.info("No fair question could be made instead of %r", card.question)
         return QuestionCheck(other_answer=other_answer)
 
@@ -128,6 +129,7 @@ def check_question(
     if new_other_answer is None or _is_accepted(answer_checker, rewritten_card, new_other_answer):
         return QuestionCheck(rewritten_card=rewritten_card)
 
+    # Starts the same way, for scripts/eval_generation.py.
     logger.info(
         "No fair question: the new one, %r, has another right answer too: %r",
         rewritten_card.question,
