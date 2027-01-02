@@ -2,7 +2,6 @@
 
 import copy
 import logging
-from itertools import chain
 
 import pytest
 
@@ -20,6 +19,7 @@ from quiz.question_types.free_text import (
 )
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
+from tests.generated_cards import all_cards
 from tests.raw_cards import (
     ASSYRIA,
     COMPARISON,
@@ -33,12 +33,6 @@ from tests.raw_cards import (
     multiple_choice,
     special_card,
 )
-
-
-def all_cards(provider, topic_title: str, section: str) -> list:
-    """Everything generate_cards yields, as one list."""
-    return list(chain.from_iterable(generate_cards(provider, topic_title, section)))
-
 
 # --- generate_cards ---
 

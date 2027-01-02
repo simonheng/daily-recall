@@ -1,21 +1,23 @@
 """Reading the notes of a topic for its timeline, one after another."""
 
 import re
-import threading
+from collections.abc import Callable
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import Session
 
 from quiz.generation import job as generation_job
 from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
 from quiz.generation.timeline_job import is_running, run_timeline, start_timeline
 from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
-from quiz.llm.base import LLMError, SearchedAnswer
-from quiz.llm.fake import FakeProvider
+from quiz.llm.base import LLMError
+from quiz.llm.fake import FakeCall, FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from quiz.preferences import save_preferences
 from quiz.question_types.kinds import Kind
 from tests.factories import make_source, make_topic
+from tests.held_job import HeldJob
 from tests.raw_cards import (
     SEARCHED_PAGE,
     ruler,
@@ -133,20 +135,27 @@ def test_a_crash_while_the_questions_are_saved_is_logged(session_factory, monkey
     assert str(record.exc_info[1]) == "the disk is full"
 
 
-class DuringTheFirstRequest(FakeProvider):
-    """Changes the database while the first request is out."""
+def changing_the_database(
+    session_factory, change: Callable[[Session], None], at: Callable[[FakeCall], bool]
+) -> Callable[[FakeCall], None]:
+    """For `before_answer`: changes the database while the request that `at` picks is out."""
 
-    def __init__(self, session_factory, change, responses):
-        super().__init__(responses)
-        self.session_factory = session_factory
-        self.change = change
-
-    def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        if not self.calls:
-            with self.session_factory() as db:
-                self.change(db)
+    def before_answer(call: FakeCall) -> None:
+        if at(call):
+            with session_factory() as db:
+                change(db)
                 db.commit()
-        return super().complete_json(system, user, schema)
+
+    return before_answer
+
+
+def reading_of(notes: str) -> Callable[[FakeCall], bool]:
+    """Picks the request that reads these notes."""
+    return lambda call: notes in call.user
+
+
+def the_search(call: FakeCall) -> bool:
+    return call.searched
 
 
 def first_notes(db) -> NoteSource:
@@ -155,9 +164,10 @@ def first_notes(db) -> NoteSource:
 
 def test_notes_that_were_deleted_are_skipped(session_factory):
     topic_id = add_topic(session_factory, FIRST_NOTES, SECOND_NOTES)
-    provider = DuringTheFirstRequest(
-        session_factory, lambda db: delete_note_source(db, first_notes(db)), [FIRST, SECOND]
+    delete_them = changing_the_database(
+        session_factory, lambda db: delete_note_source(db, first_notes(db)), at=reading_of(FIRST_NOTES)
     )
+    provider = FakeProvider([FIRST, SECOND], before_answer=delete_them)
 
     run_timeline(session_factory, lambda: provider, topic_id)
 
@@ -167,9 +177,10 @@ def test_notes_that_were_deleted_are_skipped(session_factory):
 
 def test_a_deleted_topic_ends_it(session_factory):
     topic_id = add_topic(session_factory, FIRST_NOTES, SECOND_NOTES)
-    provider = DuringTheFirstRequest(
-        session_factory, lambda db: delete_topic(db, db.get(Topic, topic_id)), [FIRST, SECOND]
+    delete_it = changing_the_database(
+        session_factory, lambda db: delete_topic(db, db.get(Topic, topic_id)), at=reading_of(FIRST_NOTES)
     )
+    provider = FakeProvider([FIRST, SECOND], before_answer=delete_it)
 
     run_timeline(session_factory, lambda: provider, topic_id)
 
@@ -183,7 +194,10 @@ def test_unmarking_the_topic_stops_further_reading(session_factory):
     def unmark(db) -> None:
         db.get(Topic, topic_id).categories = []
 
-    provider = DuringTheFirstRequest(session_factory, unmark, [FIRST, SECOND])
+    provider = FakeProvider(
+        [FIRST, SECOND],
+        before_answer=changing_the_database(session_factory, unmark, at=reading_of(FIRST_NOTES)),
+    )
 
     run_timeline(session_factory, lambda: provider, topic_id)
 
@@ -208,19 +222,12 @@ def test_deleting_notes_or_the_topic_takes_its_part_along(session_factory):
 
 def test_it_runs_in_a_thread_that_blocks_a_restore(session_factory):
     topic_id = add_topic(session_factory, FIRST_NOTES)
-    release = threading.Event()
+    held = HeldJob()
+    provider = FakeProvider([FIRST], before_answer=held.wait)
 
-    class Waiting(FakeProvider):
-        def complete_json(self, system: str, user: str, schema: dict) -> dict:
-            release.wait(timeout=5)
-            return super().complete_json(system, user, schema)
-
-    thread = start_timeline(session_factory, lambda: Waiting([FIRST]), topic_id)
-    try:
+    with held.released_at_the_end():
+        start_timeline(session_factory, lambda: provider, topic_id)
         assert cards_are_being_made()
-    finally:
-        release.set()
-        thread.join(timeout=5)
 
     assert names(session_factory) == ["Henry VII"]
 
@@ -271,7 +278,9 @@ def test_no_questions_for_a_topic_that_was_unmarked_while_it_was_read(session_fa
     def unmark(db) -> None:
         db.get(Topic, topic_id).categories = []
 
-    provider = DuringTheFirstRequest(session_factory, unmark, [THREE])
+    provider = FakeProvider(
+        [THREE], before_answer=changing_the_database(session_factory, unmark, at=reading_of(THREE_NOTES))
+    )
 
     run_timeline(session_factory, lambda: provider, topic_id)
 
@@ -356,7 +365,10 @@ def test_no_search_when_that_changed_while_the_notes_were_read(session_factory, 
         else:
             db.get(Topic, topic_id).categories = []
 
-    provider = DuringTheFirstRequest(session_factory, apply, [KINGS, FOUND])
+    provider = FakeProvider(
+        [KINGS, FOUND],
+        before_answer=changing_the_database(session_factory, apply, at=reading_of(KINGS_NOTES)),
+    )
 
     run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
 
@@ -451,7 +463,10 @@ def test_notes_deleted_during_the_search_are_left_alone(session_factory):
     def delete(db) -> None:
         delete_note_source(db, first_notes(db))
 
-    provider = DuringTheSearch(session_factory, delete, [KINGS, SECOND, FOUND])
+    provider = FakeProvider(
+        [KINGS, SECOND, FOUND],
+        before_answer=changing_the_database(session_factory, delete, at=the_search),
+    )
 
     run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
 
@@ -461,49 +476,26 @@ def test_notes_deleted_during_the_search_are_left_alone(session_factory):
 
 def test_a_topic_deleted_during_the_search_ends_it(session_factory):
     topic_id = add_topic(session_factory, KINGS_NOTES)
-    provider = DuringTheSearch(
-        session_factory, lambda db: delete_topic(db, db.get(Topic, topic_id)), [KINGS, FOUND]
+    delete_it = changing_the_database(
+        session_factory, lambda db: delete_topic(db, db.get(Topic, topic_id)), at=the_search
     )
+    provider = FakeProvider([KINGS, FOUND], before_answer=delete_it)
 
     run_timeline(session_factory, lambda: provider, topic_id, can_search=True)
 
     assert years_of(session_factory) == []
 
 
-class DuringTheSearch(FakeProvider):
-    """Changes the database while the search is out."""
-
-    def __init__(self, session_factory, change, responses):
-        super().__init__(responses)
-        self.session_factory = session_factory
-        self.change = change
-
-    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-        with self.session_factory() as db:
-            self.change(db)
-            db.commit()
-        return super().search_and_complete_json(system, user, schema)
-
-
 def test_the_thread_runs_while_the_search_is_out_and_blocks_a_restore(session_factory):
     topic_id = add_topic(session_factory, KINGS_NOTES)
-    searching, release = threading.Event(), threading.Event()
+    held = HeldJob()
+    provider = FakeProvider([KINGS, FOUND], before_answer=held.wait_at_a_search)
 
-    class Waiting(FakeProvider):
-        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-            searching.set()
-            release.wait(timeout=5)
-            return super().search_and_complete_json(system, user, schema)
-
-    provider = Waiting([KINGS, FOUND])
-    thread = start_timeline(session_factory, lambda: provider, topic_id, True)
-    try:
-        assert searching.wait(timeout=5)
+    with held.released_at_the_end():
+        start_timeline(session_factory, lambda: provider, topic_id, True)
+        assert held.reached.wait(timeout=5)
         assert cards_are_being_made()
         assert is_running(topic_id)
-    finally:
-        release.set()
-        thread.join(timeout=5)
 
     assert not is_running(topic_id)
 

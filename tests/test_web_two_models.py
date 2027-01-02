@@ -13,11 +13,12 @@ from tests.quiz_page import start_quiz
 from tests.raw_cards import (
     GOOD_ANSWER,
     NO_OTHER_ANSWERS,
+    NOTHING_SUITABLE,
+    free_text,
     importance_answer,
     other_answers_response,
 )
 
-NOTHING_SUITABLE = {"cards": []}
 STOIC_NOTES = "The Stoics say that virtue alone brings happiness, and that fortune cannot harm the sage."
 PLATO_NOTES = "Plato shows that virtue brings happiness even when fortune turns against the sage."
 CORRECT = {"verdict": "correct", "feedback": "Well put."}
@@ -60,13 +61,7 @@ def test_adding_notes_asks_only_the_card_maker_also_for_a_comparison(
     assert answer_checker.calls == []
 
 
-TYPED_CARD = {
-    "kind": "free_text",
-    "question": "What cannot harm the sage?",
-    "answer": "Fortune.",
-    "choices": [],
-    "source_quote": "fortune cannot harm the sage",
-}
+TYPED_CARD = free_text("fortune cannot harm the sage", "What cannot harm the sage?", answer="Fortune.")
 
 
 @pytest.mark.parametrize(

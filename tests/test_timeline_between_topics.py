@@ -1018,9 +1018,6 @@ def test_the_button_is_there_when_only_questions_between_topics_are_missing(
     assert "Your timeline has more questions to make." in page
 
     client.post(f"/topics/{england.id}/timeline")
-    for thread in threading.enumerate():
-        if thread.name.endswith(f"timeline-{england.id}"):
-            thread.join(timeout=5)
 
     assert [card.question for card in cards(web_db)] == ["What came first?"]
     assert fake_provider.calls == []

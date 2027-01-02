@@ -3,7 +3,6 @@ request at most. Every search is answered by a FakeProvider.
 """
 
 import re
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -21,6 +20,7 @@ from quiz.models import Card, NoteSource, SourceStatus, Topic
 from quiz.web import ai_questions
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
+from tests.held_job import HeldJob
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
 from tests.progress_page import (
     ask_for_card_lists,
@@ -29,13 +29,7 @@ from tests.progress_page import (
     update_urls,
     visible_text,
 )
-from tests.raw_cards import (
-    GOOD_ANSWER,
-    NO_OTHER_ANSWERS,
-    PAGE_TITLES,
-    ai_chosen_card,
-    importance_answer,
-)
+from tests.raw_cards import NOTHING_SUITABLE, ai_chosen_card, asking, found, free_text, kept_card
 
 BUTTON = "Generate 5 questions"
 COST = "Each tap costs extra: Claude charges for searching the internet, on top of its usual price."
@@ -55,31 +49,10 @@ NOTES = "Things themselves do not touch the soul; our disturbance comes only fro
 OLD_QUESTION = "Where was garum made?"
 
 
-def found(*raw_cards: dict) -> SearchedAnswer:
-    return SearchedAnswer({"cards": list(raw_cards)}, PAGE_TITLES)
-
-
-def asking(question: str) -> dict:
-    return ai_chosen_card(question=question)
-
-
 def queue_cards_from_notes(fake_provider: FakeProvider, question: str = "Where is the soul?") -> None:
     """The answers for one short piece of notes that gives one typed card."""
-    card = {
-        "kind": "free_text",
-        "question": question,
-        "answer": "Out of reach of things.",
-        "choices": [],
-        "source_quote": "Things themselves do not touch the soul",
-    }
-    for answer in [
-        {"cards": [card]},
-        GOOD_ANSWER,
-        importance_answer("2"),
-        NO_OTHER_ANSWERS,
-        {"cards": []},
-    ]:
-        fake_provider.queue(answer)
+    card = free_text("Things themselves do not touch the soul", question, answer="Out of reach of things.")
+    fake_provider.responses += [*kept_card(card), NOTHING_SUITABLE]
 
 
 @pytest.fixture
@@ -368,14 +341,8 @@ def test_loading_the_page_and_asking_for_updates_make_no_request(client, topic, 
 def test_a_search_in_the_background_blocks_a_restore(tmp_path):
     from quiz.web.app import create_app
 
-    release = threading.Event()
-
-    class WaitingSearcher(FakeProvider):
-        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-            release.wait(timeout=5)
-            return super().search_and_complete_json(system, user, schema)
-
-    searcher = WaitingSearcher([found(ai_chosen_card())])
+    held = HeldJob()
+    searcher = FakeProvider([found(ai_chosen_card())], before_answer=held.wait)
     settings = llm_settings(database_url=f"sqlite:///{tmp_path / 'thread.db'}", **CLAUDE_MAKES_CARDS)
     app = create_app(settings=settings, provider=searcher)
     with app.state.session_factory() as db:
@@ -384,15 +351,10 @@ def test_a_search_in_the_background_blocks_a_restore(tmp_path):
         db.commit()
     client = TestClient(app)
 
-    tap(client, topic)
-    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
-    try:
+    with held.released_at_the_end():
+        tap(client, topic)
         assert cards_are_being_made()
         assert client.get(f"/topics/{topic.id}/ai-questions/progress?cards_before=0").status_code == 204
-    finally:
-        release.set()
-        for thread in threads:
-            thread.join(timeout=5)
 
     assert not cards_are_being_made()
     assert len(searcher.calls) == 1
@@ -526,7 +488,7 @@ def test_grey_without_any_question(client, web_db, fake_provider):
 
 def test_removed_and_left_out_questions_are_questions(client, web_db):
     topic = make_topic(web_db)
-    make_card(web_db, make_source(web_db, topic)).suspended = True
+    make_card(web_db, make_source(web_db, topic), suspended=True)
     web_db.commit()
 
     assert not is_grey(topic_page(client, topic))
@@ -639,14 +601,9 @@ def test_nothing_new_but_other_questions_meanwhile_does_not_make_it_grey(
             make_card(db, make_source(db, db.get(Topic, topic.id)), question="Added during it?")
             db.commit()
 
-    class SearcherWithANewCard(FakeProvider):
-        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-            add_a_card()
-            return super().search_and_complete_json(system, user, schema)
-
     page = topic_page(client, topic)
     tapped = tap(client, topic).text
-    searcher = SearcherWithANewCard([found()])
+    searcher = FakeProvider([found()], before_answer=lambda _call: add_a_card())
     run_ai_questions(web_app.state.session_factory, lambda: searcher, waiting_searches[0])
 
     update = ask_for_update(client, page, tapped).text

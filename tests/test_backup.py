@@ -86,7 +86,7 @@ def fill(database_file: Path, title: str) -> None:
     with make_session_factory(engine)() as db:
         source = make_source(db, make_topic(db, title=title))
         card = make_card(db, source)
-        make_card(db, source).suspended = True
+        make_card(db, source, suspended=True)
         make_card(db, source).set_aside = True
         db.add(Review(card=card, rating=Rating.GOOD, reviewed_at=ANSWERED_AT))
         db.add(StudyDay(day=date(2026, 12, 3), cards_reviewed=1))

@@ -1,42 +1,20 @@
 """Tests for quiz/generation/ai_chosen_job.py: one search of the internet for one tap, and what is saved."""
 
-import threading
-from collections.abc import Callable
-
 import pytest
 from sqlalchemy import select
 
 from quiz.generation.ai_chosen_job import run_ai_questions, start_ai_questions
 from quiz.generation.job import INTERRUPTED_MESSAGE, cards_are_being_made, mark_interrupted_sources_failed
 from quiz.library import count_ai_chosen_cards, known_questions, mark_ai_questions_started
-from quiz.llm.base import LLMError, SearchedAnswer
+from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, Topic
 from quiz.question_types.kinds import Kind
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
-from tests.raw_cards import PAGE, PAGE_TITLES, ai_chosen_card
+from tests.held_job import HeldJob
+from tests.raw_cards import PAGE, ai_chosen_card, asking, found
 
 OLD_QUESTION = "Where was garum made?"
-
-
-def found(*raw_cards: dict) -> SearchedAnswer:
-    return SearchedAnswer({"cards": list(raw_cards)}, PAGE_TITLES)
-
-
-def asking(question: str) -> dict:
-    return ai_chosen_card(question=question)
-
-
-class SearcherWithInterruption(FakeProvider):
-    """Something else happens while the search runs."""
-
-    def __init__(self, meanwhile: Callable[[], None], response: SearchedAnswer | Exception):
-        super().__init__([response])
-        self.meanwhile = meanwhile
-
-    def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-        self.meanwhile()
-        return super().search_and_complete_json(system, user, schema)
 
 
 @pytest.fixture
@@ -100,7 +78,7 @@ def test_the_cards_that_were_found_are_saved_in_the_special_source(db, session_f
 
 def test_the_request_has_all_questions_of_the_topic_and_of_no_other(db, session_factory, topic):
     source = make_source(db, topic)
-    make_card(db, source, question="Removed?").suspended = True
+    make_card(db, source, question="Removed?", suspended=True)
     make_card(db, source, question="Left out?").set_aside = True
     make_card(db, source, question="Two\nlines?")
     make_card(db, make_source(db, make_topic(db, title="Meditations")), question="Of another topic?")
@@ -124,7 +102,7 @@ def test_all_ai_chosen_cards_are_counted_also_removed_ones(db, topic):
 
 
 def test_a_question_the_topic_has_or_one_given_twice_is_not_saved(db, session_factory, topic):
-    make_card(db, make_source(db, topic), question="Who ate lying down?").suspended = True
+    make_card(db, make_source(db, topic), question="Who ate lying down?", suspended=True)
     db.commit()
     searcher = FakeProvider(
         [
@@ -179,7 +157,7 @@ def test_a_question_added_during_the_search_is_not_saved_again_and_more_can_be_f
             make_card(other_session, source, question="Added meanwhile?")
             other_session.commit()
 
-    searcher = SearcherWithInterruption(add_a_card, found(asking("added meanwhile")))
+    searcher = FakeProvider([found(asking("added meanwhile"))], before_answer=lambda _call: add_a_card())
 
     source = search(db, session_factory, topic, searcher)
 
@@ -240,7 +218,7 @@ def test_nothing_is_saved_for_a_topic_deleted_during_the_search(db, session_fact
             make_source(other_session, new_topic, ai_chosen=True, status=SourceStatus.GENERATING)
             other_session.commit()
 
-    searcher = SearcherWithInterruption(delete_the_topic_and_add_another, response)
+    searcher = FakeProvider([response], before_answer=lambda _call: delete_the_topic_and_add_another())
     source_id = tap(db, topic)
 
     run_ai_questions(session_factory, lambda: searcher, source_id)
@@ -260,19 +238,16 @@ def test_no_request_is_made_for_a_source_that_is_gone(session_factory):
 
 
 def test_a_search_in_the_background_counts_as_cards_being_made(db, session_factory, topic):
-    release = threading.Event()
+    held = HeldJob()
 
     def wait_for_the_test() -> FakeProvider:
-        release.wait(timeout=5)
+        held.wait()
         return FakeProvider([found(ai_chosen_card())])
 
     source_id = tap(db, topic)
-    thread = start_ai_questions(session_factory, wait_for_the_test, source_id)
-    try:
+    with held.released_at_the_end():
+        start_ai_questions(session_factory, wait_for_the_test, source_id)
         assert cards_are_being_made()
-    finally:
-        release.set()
-        thread.join(timeout=5)
 
     assert not cards_are_being_made()
     assert len(ai_chosen_cards(db)) == 1

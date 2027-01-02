@@ -13,12 +13,12 @@ from pathlib import Path
 # Lets the script import the quiz package when run from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quiz.cards.checks import GeneratedCard  # noqa: E402
-from quiz.config import Settings, get_settings  # noqa: E402
-from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker  # noqa: E402
-from quiz.llm.card_requests import generate_cards  # noqa: E402
-from quiz.llm.grading import Grade, grade_answer  # noqa: E402
-from quiz.llm.ollama import OllamaProvider  # noqa: E402
+from quiz.cards.checks import GeneratedCard
+from quiz.config import Settings, get_settings
+from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.card_requests import generate_cards
+from quiz.llm.grading import Grade, grade_answer
+from quiz.llm.ollama import OllamaProvider
 
 EXAMPLE_TOPIC = "Meditations"
 EXAMPLE_NOTES = (

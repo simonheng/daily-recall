@@ -19,27 +19,20 @@ from tests.progress_page import (
     update_urls,
     visible_text,
 )
-from tests.raw_cards import GOOD_ANSWER, NO_OTHER_ANSWERS, importance_answer
+from tests.raw_cards import GOOD_ANSWER, NOTHING_SUITABLE, free_text, importance_answer, kept_card
 
 NOTES = "Things themselves do not touch the soul; our disturbance comes only from our own judgements."
 
 
-# The LLM's answer when the notes don't suit a special kind of card.
-NOTHING_SUITABLE = {"cards": []}
+def typed_card(question: str = "Where does disturbance come from?") -> dict:
+    return free_text(
+        "our disturbance comes only from our own judgements", question, answer="From our own judgements."
+    )
 
 
-def generated_cards(question: str = "Where does disturbance come from?") -> dict:
-    return {
-        "cards": [
-            {
-                "kind": "free_text",
-                "question": question,
-                "answer": "From our own judgements.",
-                "choices": [],
-                "source_quote": "our disturbance comes only from our own judgements",
-            }
-        ]
-    }
+def queue_kept_card(fake_provider, card: dict) -> None:
+    """The answers for short notes that give this typed card, which stays, and no special card."""
+    fake_provider.responses += [*kept_card(card), NOTHING_SUITABLE]
 
 
 def test_the_menu_and_the_topics_page_speak_of_topics(client):
@@ -271,11 +264,7 @@ def test_editing_or_deleting_an_unknown_topic_is_404(client):
 def test_pasted_notes_become_cards(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
-    fake_provider.queue(generated_cards())
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card())
 
     response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
 
@@ -290,11 +279,7 @@ def test_pasted_notes_become_cards(client, web_db, fake_provider):
 def test_uploaded_markdown_file_is_named_after_the_file(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
-    fake_provider.queue(generated_cards())
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card())
 
     files = {"notes_file": ("topic-one.md", NOTES.encode(), "text/markdown")}
     client.post(f"/topics/{topic.id}/notes", data={"pasted_text": ""}, files=files)
@@ -345,11 +330,7 @@ def test_regenerate_replaces_the_cards_of_a_source(client, web_db, fake_provider
     source = make_source(web_db, topic, text=NOTES)
     make_card(web_db, source, question="An old question")
     web_db.commit()
-    fake_provider.queue(generated_cards(question="A fresh question"))
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card("A fresh question"))
 
     response = client.post(f"/sources/{source.id}/regenerate")
 
@@ -783,11 +764,7 @@ def panel_of(page: str) -> str:
 def test_cards_made_before_the_page_loads_are_announced_on_top(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
-    fake_provider.queue(generated_cards())
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card())
 
     page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
 
@@ -1115,7 +1092,7 @@ def test_cards_that_are_left_out_update_the_panel(client, web_db):
 def test_cards_left_out_before_the_page_loads_are_announced_on_top(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
-    fake_provider.queue(generated_cards())
+    fake_provider.queue({"cards": [typed_card()]})
     fake_provider.queue(GOOD_ANSWER)
     fake_provider.queue(importance_answer("1"))
     fake_provider.queue(NOTHING_SUITABLE)
@@ -1134,11 +1111,7 @@ def test_regenerate_deletes_left_out_cards_too(client, web_db, fake_provider):
     add_left_out_cards(web_db, source, 2)
     make_card(web_db, source, question="One that was put back")
     web_db.commit()
-    fake_provider.queue(generated_cards(question="A fresh question"))
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card("A fresh question"))
 
     client.post(f"/sources/{source.id}/regenerate")
 
@@ -1185,11 +1158,7 @@ def test_the_button_says_adding_and_cannot_be_pressed_twice(client, web_db):
 def test_notes_sent_by_htmx_load_the_topic_page(client, web_db, fake_provider):
     topic = make_topic(web_db)
     web_db.commit()
-    fake_provider.queue(generated_cards())
-    fake_provider.queue(GOOD_ANSWER)
-    fake_provider.queue(importance_answer("2"))
-    fake_provider.queue(NO_OTHER_ANSWERS)
-    fake_provider.queue(NOTHING_SUITABLE)
+    queue_kept_card(fake_provider, typed_card())
 
     response = client.post(
         f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}, headers={"HX-Request": "true"}

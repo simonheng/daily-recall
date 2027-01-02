@@ -96,7 +96,7 @@ def test_the_cards_of_the_topic_are_found_in_every_state_in_the_order_made(db):
     topic = make_topic(db, title="Assyria")
     source = make_source(db, topic)
     make_card(db, source, question="Palace, active?")
-    make_card(db, source, question="Palace, removed?").suspended = True
+    make_card(db, source, question="Palace, removed?", suspended=True)
     make_card(db, source, question="Palace, left out?").set_aside = True
     make_ai_chosen_card(db, make_source(db, topic, ai_chosen=True), question="Palace, AI-chosen?")
     make_card(db, make_source(db, make_topic(db, title="Babylon")), question="Palace, another topic?")

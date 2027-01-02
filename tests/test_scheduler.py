@@ -7,6 +7,7 @@ import pytest
 from quiz.models import Rating
 from quiz.quiz_days import quiz_day_of
 from quiz.scheduler import apply_rating, new_card_schedule
+from tests.local_times import local_time
 
 NOW = datetime(2026, 12, 23, 9, 0, tzinfo=UTC)
 ONE_DAY = timedelta(days=1)
@@ -114,11 +115,6 @@ def test_a_card_saved_with_a_step_goes_on_in_whole_days(old_ratings, rating):
 
 
 # --- quiz days, not hours -------------------------------------------------------------------------
-
-
-def local_time(day: int, hour: int, minute: int = 0) -> datetime:
-    """A time on this computer's clock, in December 2026."""
-    return datetime(2026, 12, day, hour, minute).astimezone(UTC)
 
 
 def memory_and_due(state_json: str, rating: Rating, now: datetime) -> tuple[float, float, datetime]:

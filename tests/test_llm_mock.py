@@ -1,12 +1,11 @@
 from dataclasses import replace
-from itertools import chain
 from pathlib import Path
 
 import pytest
 
 from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT, suggest_cards
 from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
-from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.card_requests import generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.grading import grade_answer
 from quiz.llm.importance import find_minor_cards
@@ -18,6 +17,7 @@ from quiz.question_types.defend_view import judge_debate, raise_objection
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
 from quiz.question_types.who_am_i import is_right_guess
+from tests.generated_cards import all_cards
 from tests.llm_settings import MOCK_FOR_BOTH, llm_settings
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
@@ -46,11 +46,6 @@ def sample_sections() -> list[str]:
     for path in sorted(SAMPLES_DIR.glob("*.md")):
         sections += split_into_sections(path.read_text(encoding="utf-8"))
     return sections
-
-
-def all_cards(provider, topic_title: str, section: str) -> list:
-    """Everything generate_cards yields, as one list."""
-    return list(chain.from_iterable(generate_cards(provider, topic_title, section)))
 
 
 def test_both_models_can_be_the_mock():

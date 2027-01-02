@@ -17,11 +17,15 @@ Then Sennacherib made Nineveh the capital. The Medes and Babylonians destroyed N
 OTHER_SECTION = "Rome gave conquered peoples citizenship, and that made its empire last."
 
 
-def free_text(quote: str = "our disturbance comes only from our own judgements about them") -> dict:
+def free_text(
+    quote: str = "our disturbance comes only from our own judgements about them",
+    question: str = "Where does our disturbance come from?",
+    answer: str = "From our own judgements about things.",
+) -> dict:
     return {
         "kind": Kind.FREE_TEXT,
-        "question": "Where does our disturbance come from?",
-        "answer": "From our own judgements about things.",
+        "question": question,
+        "answer": answer,
         "choices": [],
         "source_quote": quote,
     }
@@ -157,6 +161,17 @@ def other_answers_response(*other_answers: str | None) -> dict:
     }
 
 
+# What the LLM answers when it is asked for cards and the notes have none that suit.
+NOTHING_SUITABLE = {"cards": []}
+
+
+def kept_card(card: dict) -> list[dict]:
+    """The LLM's answers that keep this typed card: the card, that it is good, that it is no small detail,
+    and that no other answer is right.
+    """
+    return [{"cards": [card]}, GOOD_ANSWER, importance_answer("2"), NO_OTHER_ANSWERS]
+
+
 def rewrite_response(question: str, answer: str, quote: str) -> dict:
     """What the LLM answers when it rewrites a question that was too open."""
     return {"possible": True, "question": question, "answer": answer, "source_quote": quote}
@@ -178,6 +193,16 @@ def ai_chosen_card(**changes: object) -> dict:
         "page_url": PAGE,
     }
     return card | changes
+
+
+def found(*cards: dict) -> SearchedAnswer:
+    """The model's answer to a request for AI-chosen cards."""
+    return SearchedAnswer({"cards": list(cards)}, PAGE_TITLES)
+
+
+def asking(question: str) -> dict:
+    """An AI-chosen card of which only the question matters."""
+    return ai_chosen_card(question=question)
 
 
 # --- The timeline ----------------------------------------------------------------------------------------

@@ -1,5 +1,7 @@
 """Helpers that put topics, notes and cards into a test database."""
 
+from datetime import datetime
+
 from sqlalchemy.orm import Session
 
 from quiz.models import Card, NoteSource, SourceStatus, Topic
@@ -117,8 +119,13 @@ def make_card(
     explanation: str = "",
     web_url: str = "",
     web_title: str = "",
+    due: datetime | None = None,
+    review_count: int = 0,
+    suspended: bool = False,
+    created_at: datetime | None = None,
 ) -> Card:
-    fsrs_state, due = new_card_schedule()
+    """A new card. Without `due` and `created_at` it is due and made now."""
+    fsrs_state, due_now = new_card_schedule()
     card = Card(
         topic_id=source.topic_id,
         source_id=source.id,
@@ -134,7 +141,10 @@ def make_card(
         web_url=web_url,
         web_title=web_title,
         fsrs_state=fsrs_state,
-        due=due,
+        due=due or due_now,
+        review_count=review_count,
+        suspended=suspended,
+        created_at=created_at,
     )
     db.add(card)
     db.flush()

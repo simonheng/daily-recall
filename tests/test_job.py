@@ -1,5 +1,6 @@
 import re
-import threading
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,20 +17,27 @@ from quiz.generation.job import (
 from quiz.library import reset_source_for_regeneration
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError
-from quiz.llm.fairness import SUSPECT_SYSTEM_PROMPT
-from quiz.llm.fake import FakeProvider
+from quiz.llm.card_prompts import GENERATION_PROMPT
+from quiz.llm.fairness import REWRITE_SYSTEM_PROMPT, SUSPECT_SYSTEM_PROMPT
+from quiz.llm.fake import FakeCall, FakeProvider
 from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT
 from quiz.llm.mock import MockProvider
 from quiz.models import Card, DailyQuiz, NoteSource, SourceStatus, utc_now
+from quiz.question_types.compare_topics import COMPARISON_PROMPT
+from quiz.question_types.free_text import ANSWER_CHECK_SYSTEM_PROMPT
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND, load_content
 from quiz.quiz_days import quiz_day_of
 from tests.factories import make_source, make_topic
+from tests.held_job import HeldJob
 from tests.raw_cards import (
     GOOD_ANSWER,
     GOOD_PUZZLE,
     NO_OTHER_ANSWERS,
+    NOTHING_SUITABLE,
+    free_text,
     importance_answer,
+    kept_card,
     other_answers_response,
     rewrite_response,
 )
@@ -42,34 +50,23 @@ SECOND_PARAGRAPH = "Virtue is the only good, said Zeno. " + "The sage lives acco
 TWO_SECTION_NOTES = f"{FIRST_PARAGRAPH}\n\n{SECOND_PARAGRAPH}"
 
 
-# The LLM's answer when the notes don't suit the kind of card it was asked for.
-NOTHING_SUITABLE = {"cards": []}
-
-
 def card_maker_problem_text(problem: str) -> str:
     """What the topic page says about an LLM error while cards were made."""
     return f"There is a problem with the model that makes the cards. {problem}"
 
 
+def notes_card(quote: str) -> dict:
+    """A typed card that quotes this passage and has it as its answer."""
+    return free_text(quote, question="What does the notes passage say?", answer=quote)
+
+
 def cards_response(quote: str) -> dict:
-    return {
-        "cards": [
-            {
-                "kind": "free_text",
-                "question": "What does the notes passage say?",
-                "answer": quote,
-                "choices": [],
-                "source_quote": quote,
-            }
-        ]
-    }
+    return {"cards": [notes_card(quote)]}
 
 
-def kept_card(quote: str) -> list[dict]:
-    """The answers of the LLM that keep one free-text card: the card, that it is good, that it is no small
-    detail, and that no other answer is right.
-    """
-    return [cards_response(quote), GOOD_ANSWER, importance_answer("2"), NO_OTHER_ANSWERS]
+# The system prompts of the request for a section's normal cards, and of those for its special card.
+NORMAL_REQUEST = [GENERATION_PROMPT.system]
+SPECIAL_REQUESTS = [TYPES_BY_KIND[kind].special_prompt.system for kind in SPECIAL_KINDS]
 
 
 # A request for cards that goes wrong: the request itself, or an answer that has no list of cards. With what
@@ -104,9 +101,9 @@ def test_generates_cards_for_every_section_and_records_progress(session_factory)
     source_id = add_source(session_factory)
     provider = FakeProvider(
         [
-            *kept_card("Things themselves do not touch the soul"),
+            *kept_card(notes_card("Things themselves do not touch the soul")),
             NOTHING_SUITABLE,
-            *kept_card("Virtue is the only good"),
+            *kept_card(notes_card("Virtue is the only good")),
             NOTHING_SUITABLE,
         ]
     )
@@ -124,7 +121,9 @@ def test_generates_cards_for_every_section_and_records_progress(session_factory)
 
 def test_new_cards_get_a_schedule_and_belong_to_the_source(session_factory):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    provider = FakeProvider([*kept_card("Things themselves do not touch the soul"), NOTHING_SUITABLE])
+    provider = FakeProvider(
+        [*kept_card(notes_card("Things themselves do not touch the soul")), NOTHING_SUITABLE]
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -143,7 +142,7 @@ def test_one_failing_section_keeps_the_cards_of_the_others(session_factory, fail
         [
             failure,
             NOTHING_SUITABLE,
-            *kept_card("Virtue is the only good"),
+            *kept_card(notes_card("Virtue is the only good")),
             NOTHING_SUITABLE,
         ]
     )
@@ -191,7 +190,9 @@ def test_a_missing_source_is_ignored(session_factory):
 
 def test_start_generation_runs_in_a_background_thread(session_factory):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    provider = FakeProvider([*kept_card("Things themselves do not touch the soul"), NOTHING_SUITABLE])
+    provider = FakeProvider(
+        [*kept_card(notes_card("Things themselves do not touch the soul")), NOTHING_SUITABLE]
+    )
 
     thread = start_generation(session_factory, lambda: provider, lambda: provider, source_id)
     thread.join(timeout=5)
@@ -216,19 +217,16 @@ def test_an_unexpected_crash_in_the_thread_is_shown_on_the_source(session_factor
 
 def test_cards_are_being_made_as_long_as_a_thread_runs(session_factory):
     source_id = add_source(session_factory)
-    release = threading.Event()
+    held = HeldJob()
 
     def wait_for_the_test() -> FakeProvider:
-        release.wait(timeout=5)
+        held.wait()
         raise RuntimeError("enough")
 
     assert not cards_are_being_made()
-    thread = start_generation(session_factory, wait_for_the_test, wait_for_the_test, source_id)
-    try:
+    with held.released_at_the_end():
+        start_generation(session_factory, wait_for_the_test, wait_for_the_test, source_id)
         assert cards_are_being_made()
-    finally:
-        release.set()
-        thread.join(timeout=5)
 
     assert not cards_are_being_made()
 
@@ -328,7 +326,7 @@ def test_a_failed_normal_request_does_not_stop_the_special_card(session_factory)
 @pytest.mark.parametrize(("failure", "problem"), FAILED_REQUESTS, ids=FAILED_REQUEST_IDS)
 def test_a_failed_special_request_keeps_the_normal_cards(session_factory, failure, problem):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    provider = FakeProvider([*kept_card("Things themselves do not touch the soul"), failure])
+    provider = FakeProvider([*kept_card(notes_card("Things themselves do not touch the soul")), failure])
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -377,7 +375,7 @@ def run_with_checked_card(session_factory, kind: Kind, *check_answers) -> int:
         topic = make_topic(db)
         db.add(NoteSource(id=source_id, topic_id=topic.id, name="Pasted notes", text=FIRST_PARAGRAPH))
         db.commit()
-    normal_cards = kept_card("Things themselves do not touch the soul")
+    normal_cards = kept_card(notes_card("Things themselves do not touch the soul"))
     provider = FakeProvider([*normal_cards, CHECKED_RESPONSES[kind], *check_answers])
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
     return source_id
@@ -497,49 +495,47 @@ def test_the_normal_cards_are_asked_with_the_section_before(session_factory):
     assert "<before>" not in first_special + second_special
 
 
-class ProgressRecorder(FakeProvider):
-    """Remembers the source's progress and number of cards at the moment of every request."""
+def during(action: Callable[[], None], *system_prompts: str) -> Callable[[FakeCall], None]:
+    """For `before_answer`: does this while the LLM works on a request with one of these system prompts."""
 
-    def __init__(self, responses, session_factory, source_id):
-        super().__init__(responses)
-        self.session_factory = session_factory
-        self.source_id = source_id
-        self.progress: list[tuple[int, int]] = []
+    def before_answer(call: FakeCall) -> None:
+        if call.system in system_prompts:
+            action()
 
-    def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        source = load_source(self.session_factory, self.source_id)
-        self.progress.append((source.sections_done, count_cards(self.session_factory)))
-        return super().complete_json(system, user, schema)
+    return before_answer
 
 
 def test_a_section_counts_as_done_only_after_its_last_request(session_factory):
     source_id = add_source(session_factory)
     responses = [
-        *kept_card("Things themselves do not touch the soul"),
+        *kept_card(notes_card("Things themselves do not touch the soul")),
         NOTHING_SUITABLE,
-        *kept_card("Virtue is the only good"),
+        *kept_card(notes_card("Virtue is the only good")),
         NOTHING_SUITABLE,
     ]
-    provider = ProgressRecorder(responses, session_factory, source_id)
+    progress: list[tuple[int, int]] = []
+
+    def note_progress(_call: FakeCall) -> None:
+        """The source's progress and number of cards at the moment of a request."""
+        source = load_source(session_factory, source_id)
+        progress.append((source.sections_done, count_cards(session_factory)))
+
+    provider = FakeProvider(responses, before_answer=note_progress)
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
     first_section = [(0, 0), (0, 0), (0, 1), (0, 1), (0, 1)]
     second_section = [(1, 1), (1, 1), (1, 2), (1, 2), (1, 2)]
-    assert provider.progress == first_section + second_section
+    assert progress == first_section + second_section
 
 
 def test_generation_stops_when_the_notes_are_deleted(session_factory):
     source_id = add_source(session_factory)
 
-    class DeletesTheNotes(FakeProvider):
-        def complete_json(self, system: str, user: str, schema: dict) -> dict:
-            with session_factory() as db:
-                db.delete(db.get(NoteSource, source_id))
-                db.commit()
-            return super().complete_json(system, user, schema)
-
-    provider = DeletesTheNotes([cards_response("Things themselves do not touch the soul")])
+    provider = FakeProvider(
+        [cards_response("Things themselves do not touch the soul")],
+        before_answer=during(partial(delete_notes, session_factory, source_id), GENERATION_PROMPT.system),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -548,6 +544,12 @@ def test_generation_stops_when_the_notes_are_deleted(session_factory):
 
 
 # --- New notes with the id of deleted ones --------------------------------------------------------
+
+
+def delete_notes(session_factory, source_id: int) -> None:
+    with session_factory() as db:
+        db.delete(db.get(NoteSource, source_id))
+        db.commit()
 
 
 def replace_notes(session_factory, source_id: int) -> None:
@@ -562,19 +564,11 @@ def replace_notes(session_factory, source_id: int) -> None:
         assert new_source.id == source_id
 
 
-class ReplacesTheNotes(FakeProvider):
-    """The user replaces the notes while the LLM works on the request with the given number."""
-
-    def __init__(self, responses, session_factory, source_id: int, during_request: int):
-        super().__init__(responses)
-        self.session_factory = session_factory
-        self.source_id = source_id
-        self.during_request = during_request
-
-    def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        if len(self.calls) + 1 == self.during_request:
-            replace_notes(self.session_factory, self.source_id)
-        return super().complete_json(system, user, schema)
+def replacing_the_notes(session_factory, source_id: int, *system_prompts: str) -> Callable[[FakeCall], None]:
+    """For `before_answer`: the user replaces the notes while the LLM works on a request with one of these
+    system prompts.
+    """
+    return during(partial(replace_notes, session_factory, source_id), *system_prompts)
 
 
 def assert_new_notes_are_untouched(session_factory, source_id: int) -> None:
@@ -586,19 +580,21 @@ def assert_new_notes_are_untouched(session_factory, source_id: int) -> None:
 
 
 @pytest.mark.parametrize(
-    ("during_request", "response"),
+    ("responses", "replaced_during"),
     [
-        (1, cards_response("Things themselves do not touch the soul")),
-        (1, LLMError("Ollama timed out")),
-        (1, RuntimeError("boom")),
-        (2, NOTHING_SUITABLE),
+        ([cards_response("Things themselves do not touch the soul"), NOTHING_SUITABLE], NORMAL_REQUEST),
+        ([LLMError("Ollama timed out"), NOTHING_SUITABLE], NORMAL_REQUEST),
+        ([RuntimeError("boom"), NOTHING_SUITABLE], NORMAL_REQUEST),
+        ([NOTHING_SUITABLE, NOTHING_SUITABLE], SPECIAL_REQUESTS),
     ],
+    # The number of the request during which the notes are replaced, and the response of that request.
+    ids=["1-response0", "1-response1", "1-response2", "2-response3"],
 )
-def test_new_notes_with_the_same_id_get_nothing_from_the_old_job(session_factory, during_request, response):
+def test_new_notes_with_the_same_id_get_nothing_from_the_old_job(session_factory, responses, replaced_during):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    responses = [NOTHING_SUITABLE, NOTHING_SUITABLE]
-    responses[during_request - 1] = response
-    provider = ReplacesTheNotes(responses, session_factory, source_id, during_request)
+    provider = FakeProvider(
+        responses, before_answer=replacing_the_notes(session_factory, source_id, *replaced_during)
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -611,7 +607,10 @@ def test_the_old_job_stops_asking_when_the_notes_are_replaced_during_an_answer_c
 ):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
     responses = [three_cards_response(), verdict, GOOD_ANSWER, NOTHING_SUITABLE]
-    provider = ReplacesTheNotes(responses, session_factory, source_id, during_request=2)
+    provider = FakeProvider(
+        responses,
+        before_answer=replacing_the_notes(session_factory, source_id, ANSWER_CHECK_SYSTEM_PROMPT),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -623,7 +622,10 @@ def test_new_notes_are_not_finished_by_the_old_job(session_factory):
     """Here the notes are replaced during the last request, so only finishing the job is left."""
     add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     source_id = add_source(session_factory, text=STOIC_NOTES)
-    provider = ReplacesTheNotes([NOTHING_SUITABLE] * 3, session_factory, source_id, during_request=3)
+    provider = FakeProvider(
+        [NOTHING_SUITABLE] * 3,
+        before_answer=replacing_the_notes(session_factory, source_id, COMPARISON_PROMPT.system),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -649,7 +651,9 @@ def test_no_comparison_with_new_notes_that_got_the_id_of_the_compared_ones(sessi
     plato_id = add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     comparison = comparison_response("virtue alone brings happiness", "virtue brings happiness")
     responses = [NOTHING_SUITABLE, NOTHING_SUITABLE, comparison]
-    provider = ReplacesTheNotes(responses, session_factory, plato_id, during_request=3)
+    provider = FakeProvider(
+        responses, before_answer=replacing_the_notes(session_factory, plato_id, COMPARISON_PROMPT.system)
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, stoic_id)
 
@@ -747,7 +751,9 @@ def chapter_in(prompt: str) -> str:
 def test_nothing_worth_comparing_is_not_an_error(session_factory):
     add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     source_id = add_source(session_factory, text=STOIC_NOTES)
-    provider = FakeProvider([*kept_card("fortune cannot harm the sage"), NOTHING_SUITABLE, NOTHING_SUITABLE])
+    provider = FakeProvider(
+        [*kept_card(notes_card("fortune cannot harm the sage")), NOTHING_SUITABLE, NOTHING_SUITABLE]
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -760,7 +766,9 @@ def test_nothing_worth_comparing_is_not_an_error(session_factory):
 def test_a_failed_comparison_keeps_the_other_cards(session_factory, failure, problem):
     add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     source_id = add_source(session_factory, text=STOIC_NOTES)
-    provider = FakeProvider([*kept_card("fortune cannot harm the sage"), NOTHING_SUITABLE, failure])
+    provider = FakeProvider(
+        [*kept_card(notes_card("fortune cannot harm the sage")), NOTHING_SUITABLE, failure]
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -840,21 +848,13 @@ def test_a_comparison_is_dropped_when_the_other_notes_are_deleted_meanwhile(sess
     plato_id = add_source(session_factory, text=PLATO_NOTES, title="The Republic")
     stoic_id = add_source(session_factory, text=STOIC_NOTES)
 
-    class DeletesTheOtherNotes(FakeProvider):
-        def complete_json(self, system: str, user: str, schema: dict) -> dict:
-            response = super().complete_json(system, user, schema)
-            if len(self.calls) == 6:
-                with session_factory() as db:
-                    db.delete(db.get(NoteSource, plato_id))
-                    db.commit()
-            return response
-
-    provider = DeletesTheOtherNotes(
+    provider = FakeProvider(
         [
-            *kept_card("fortune cannot harm the sage"),
+            *kept_card(notes_card("fortune cannot harm the sage")),
             NOTHING_SUITABLE,
             comparison_response("virtue alone brings happiness", "virtue brings happiness"),
-        ]
+        ],
+        before_answer=during(partial(delete_notes, session_factory, plato_id), COMPARISON_PROMPT.system),
     )
 
     run_generation(session_factory, lambda: provider, lambda: provider, stoic_id)
@@ -923,9 +923,9 @@ def test_each_section_is_rated_once_after_its_last_check_and_before_its_special_
     source_id = add_source(session_factory)
     provider = FakeProvider(
         [
-            *kept_card("Things themselves do not touch the soul"),
+            *kept_card(notes_card("Things themselves do not touch the soul")),
             NOTHING_SUITABLE,
-            *kept_card("Virtue is the only good"),
+            *kept_card(notes_card("Virtue is the only good")),
             NOTHING_SUITABLE,
         ]
     )
@@ -998,30 +998,29 @@ def remove_the_card(card: Card) -> None:
     card.suspended = True
 
 
-class ChangesACard(FakeProvider):
-    """The user does something with the first card while the LLM rates the cards, or works on another
-    request.
+def changing_a_card(
+    session_factory, change: Callable[[Card], None], request_prompt: str = IMPORTANCE_SYSTEM_PROMPT
+) -> Callable[[FakeCall], None]:
+    """For `before_answer`: the user does something with the first card while the LLM rates the cards, or
+    works on another request.
     """
 
-    def __init__(self, responses, session_factory, change, during: str = IMPORTANCE_SYSTEM_PROMPT):
-        super().__init__(responses)
-        self.session_factory = session_factory
-        self.change = change
-        self.during = during
+    def change_the_first_card() -> None:
+        with session_factory() as db:
+            change(db.scalars(select(Card).order_by(Card.id)).first())
+            db.commit()
 
-    def complete_json(self, system: str, user: str, schema: dict) -> dict:
-        if system == self.during:
-            with self.session_factory() as db:
-                self.change(db.scalars(select(Card).order_by(Card.id)).first())
-                db.commit()
-        return super().complete_json(system, user, schema)
+    return during(change_the_first_card, request_prompt)
 
 
 @pytest.mark.parametrize("change", [answer_the_card, remove_the_card])
 def test_a_card_answered_or_removed_during_the_rating_is_not_set_aside(session_factory, change):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
     responses = [three_cards_response(), GOOD_ANSWER, GOOD_ANSWER, importance_answer("1", "1", "2")]
-    provider = ChangesACard([*responses, NO_OTHER_ANSWERS, NOTHING_SUITABLE], session_factory, change)
+    provider = FakeProvider(
+        [*responses, NO_OTHER_ANSWERS, NOTHING_SUITABLE],
+        before_answer=changing_a_card(session_factory, change),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -1030,9 +1029,12 @@ def test_a_card_answered_or_removed_during_the_rating_is_not_set_aside(session_f
 
 def test_the_old_job_stops_when_the_notes_are_replaced_during_the_rating(session_factory):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    responses = [*kept_card("Things themselves do not touch the soul"), NOTHING_SUITABLE]
+    responses = [*kept_card(notes_card("Things themselves do not touch the soul")), NOTHING_SUITABLE]
     responses[2] = importance_answer("1")
-    provider = ReplacesTheNotes(responses, session_factory, source_id, during_request=3)
+    provider = FakeProvider(
+        responses,
+        before_answer=replacing_the_notes(session_factory, source_id, IMPORTANCE_SYSTEM_PROMPT),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
@@ -1050,7 +1052,7 @@ def test_special_cards_and_comparisons_are_not_rated(session_factory):
         db.commit()
     provider = FakeProvider(
         [
-            *kept_card("fortune cannot harm the sage"),
+            *kept_card(notes_card("fortune cannot harm the sage")),
             spot_mistake_response(),
             comparison_response("virtue alone brings happiness", "virtue brings happiness"),
         ]
@@ -1125,12 +1127,15 @@ def test_a_rewritten_card_keeps_its_id_schedule_and_place(session_factory):
     before = []
     answers = [three_cards_response(), GOOD_ANSWER, GOOD_ANSWER, importance_answer("2", "2", "2")]
     checked = [other_answers_response(OTHER_ANSWER, None), WRONG, REWRITE, GOOD_ANSWER, NO_OTHER_ANSWERS]
-    provider = ChangesACard(
+
+    # Only the first time: the rewritten question is asked about too.
+    def remember_the_cards(_card: Card) -> None:
+        if not before:
+            before.extend(all_cards(session_factory))
+
+    provider = FakeProvider(
         [*answers, *checked, NOTHING_SUITABLE],
-        session_factory,
-        # Only the first time: the rewritten question is asked about too.
-        lambda _card: before or before.extend(all_cards(session_factory)),
-        during=SUSPECT_SYSTEM_PROMPT,
+        before_answer=changing_a_card(session_factory, remember_the_cards, SUSPECT_SYSTEM_PROMPT),
     )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
@@ -1199,7 +1204,7 @@ def test_a_section_without_typed_cards_is_not_asked_about(session_factory):
 )
 def test_a_failed_check_keeps_the_card_and_goes_on_without_an_error(session_factory, answers):
     source_id = add_source(session_factory)
-    second_section = [*kept_card("Virtue is the only good"), NOTHING_SUITABLE]
+    second_section = [*kept_card(notes_card("Virtue is the only good")), NOTHING_SUITABLE]
     provider = FakeProvider([*typed_card_checked_with(*answers), *second_section])
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
@@ -1242,8 +1247,9 @@ def test_a_card_answered_removed_or_edited_during_the_check_is_left_alone(sessio
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
     expected = Card(question=OLD_TEXTS[0], answer=OLD_TEXTS[1], source_quote=OLD_TEXTS[2])
     change(expected)
-    provider = ChangesACard(
-        typed_card_checked_with(*answers), session_factory, change, during=GRADING_SYSTEM_PROMPT
+    provider = FakeProvider(
+        typed_card_checked_with(*answers),
+        before_answer=changing_a_card(session_factory, change, GRADING_SYSTEM_PROMPT),
     )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
@@ -1261,12 +1267,16 @@ def test_saving_the_edit_form_without_a_change_is_no_edit(session_factory):
     def save_the_form(card: Card) -> None:
         card.question = card.question.replace("\n", "\r\n")
 
-    provider = ChangesACard(answers, session_factory, save_the_form, during=GRADING_SYSTEM_PROMPT)
+    provider = FakeProvider(
+        answers, before_answer=changing_a_card(session_factory, save_the_form, GRADING_SYSTEM_PROMPT)
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 
     (card,) = all_cards(session_factory)
     assert state(card) == (True, OTHER_ANSWER)
+    # The form was saved during the request.
+    assert card.question == "What does\r\nthe passage say?"
 
 
 @pytest.mark.parametrize("outcome", ["rewritten", "left out"])
@@ -1283,8 +1293,9 @@ def test_the_card_being_asked_is_not_touched_but_a_later_one_is(session_factory,
             db.merge(DailyQuiz(day=quiz_day_of(utc_now()), card_ids=card_ids, cards_done=0))
             db.commit()
 
-    provider = ChangesACard(
-        [*answers, *checked, NOTHING_SUITABLE], session_factory, start_a_quiz, during=SUSPECT_SYSTEM_PROMPT
+    provider = FakeProvider(
+        [*answers, *checked, NOTHING_SUITABLE],
+        before_answer=changing_a_card(session_factory, start_a_quiz, SUSPECT_SYSTEM_PROMPT),
     )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
@@ -1301,15 +1312,22 @@ def test_the_card_being_asked_is_not_touched_but_a_later_one_is(session_factory,
 
 
 @pytest.mark.parametrize(
-    ("during_request", "answers"),
-    [(5, (SUSPECTED, CORRECT)), (5, UNFAIR), (6, UNFAIR)],
+    ("replaced_during", "answers"),
+    [
+        (GRADING_SYSTEM_PROMPT, (SUSPECTED, CORRECT)),
+        (GRADING_SYSTEM_PROMPT, UNFAIR),
+        (REWRITE_SYSTEM_PROMPT, UNFAIR),
+    ],
     ids=["fair", "during the grade", "during the rewrite"],
 )
 def test_the_old_job_stops_when_the_notes_are_replaced_during_the_check(
-    session_factory, during_request, answers
+    session_factory, replaced_during, answers
 ):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
-    provider = ReplacesTheNotes(typed_card_checked_with(*answers), session_factory, source_id, during_request)
+    provider = FakeProvider(
+        typed_card_checked_with(*answers),
+        before_answer=replacing_the_notes(session_factory, source_id, replaced_during),
+    )
 
     run_generation(session_factory, lambda: provider, lambda: provider, source_id)
 

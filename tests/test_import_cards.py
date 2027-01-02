@@ -7,7 +7,7 @@ from sqlalchemy import select
 from quiz.models import Card, NoteSource, SourceStatus, Topic
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-from import_cards import CardImportError, import_cards  # noqa: E402
+from import_cards import CardImportError, import_cards
 
 NOTES = "Things themselves do not touch the soul.\nOur disturbance comes only from our own judgements."
 

@@ -157,7 +157,7 @@ def test_regenerate_deletes_every_card_of_the_notes_also_a_removed_one(db):
     source = make_source(db, make_topic(db))
     make_ai_chosen_card(db, source, question="Removed?").suspended = True
     make_ai_chosen_card(db, source, question="Still in the quiz?")
-    make_card(db, source, question="Removed, from the notes?").suspended = True
+    make_card(db, source, question="Removed, from the notes?", suspended=True)
 
     reset_source_for_regeneration(db, source)
 

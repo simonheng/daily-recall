@@ -400,7 +400,7 @@ def make_database_with_cards(database_file: Path) -> None:
     with make_session_factory(engine)() as db:
         source = make_source(db, make_topic(db))
         make_card(db, source)
-        make_card(db, source).suspended = True
+        make_card(db, source, suspended=True)
         db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
         db.commit()
     engine.dispose()

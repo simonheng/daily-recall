@@ -27,12 +27,12 @@ from sqlalchemy.orm import Session, sessionmaker
 # Lets the script import the quiz package when run from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_generated_card  # noqa: E402
-from quiz.config import get_settings  # noqa: E402
-from quiz.db import init_db, make_engine, make_session_factory, session_scope  # noqa: E402
-from quiz.generation.job import make_card  # noqa: E402
-from quiz.models import NoteSource, SourceStatus  # noqa: E402
-from quiz.question_types.kinds import Kind  # noqa: E402
+from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_generated_card
+from quiz.config import get_settings
+from quiz.db import init_db, make_engine, make_session_factory, session_scope
+from quiz.generation.job import make_card
+from quiz.models import NoteSource, SourceStatus
+from quiz.question_types.kinds import Kind
 
 
 @dataclass

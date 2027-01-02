@@ -29,24 +29,24 @@ from pathlib import Path
 # Lets the script import the quiz package when run from the project root.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from quiz.cards.checks import GeneratedCard  # noqa: E402
-from quiz.config import get_settings  # noqa: E402
-from quiz.generation.comparisons import most_related_sections  # noqa: E402
-from quiz.generation.timeline import questions_about  # noqa: E402
-from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker  # noqa: E402
-from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card  # noqa: E402
-from quiz.llm.card_requests import logger as card_request_logger  # noqa: E402
-from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers  # noqa: E402
-from quiz.llm.fairness import logger as fairness_logger  # noqa: E402
-from quiz.llm.importance import find_minor_cards  # noqa: E402
-from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline  # noqa: E402
-from quiz.llm.timeline import logger as timeline_reading_logger  # noqa: E402
-from quiz.models import TimelineEntry  # noqa: E402
-from quiz.notes.chunking import split_into_sections  # noqa: E402
-from quiz.question_types.kinds import Kind  # noqa: E402
-from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND  # noqa: E402
-from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era  # noqa: E402
-from quiz.timeline import logger as timeline_logger  # noqa: E402
+from quiz.cards.checks import GeneratedCard
+from quiz.config import get_settings
+from quiz.generation.comparisons import most_related_sections
+from quiz.generation.timeline import questions_about
+from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
+from quiz.llm.card_requests import logger as card_request_logger
+from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
+from quiz.llm.fairness import logger as fairness_logger
+from quiz.llm.importance import find_minor_cards
+from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline
+from quiz.llm.timeline import logger as timeline_reading_logger
+from quiz.models import TimelineEntry
+from quiz.notes.chunking import split_into_sections
+from quiz.question_types.kinds import Kind
+from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
+from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era
+from quiz.timeline import logger as timeline_logger
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 

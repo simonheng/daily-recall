@@ -3,7 +3,6 @@ Nothing reads notes but that button.
 """
 
 import re
-import threading
 import time
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -18,7 +17,7 @@ from quiz.generation import timeline_job
 from quiz.generation.job import cards_are_being_made
 from quiz.generation.timeline_job import run_timeline
 from quiz.library import count_ai_chosen_cards, known_questions, mark_timeline_reading_started
-from quiz.llm.base import LLMError, SearchedAnswer
+from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
@@ -26,6 +25,7 @@ from quiz.question_types.kinds import Kind
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_source, make_topic
+from tests.held_job import HeldJob, job_threads
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
 from tests.progress_page import (
     ask_for_card_lists,
@@ -491,14 +491,8 @@ def test_a_reading_interrupted_by_a_restart_is_told_and_the_button_works(
 def test_a_reading_in_the_background_blocks_a_restore(tmp_path):
     from quiz.web.app import create_app
 
-    release = threading.Event()
-
-    class Waiting(FakeProvider):
-        def complete_json(self, system: str, user: str, schema: dict) -> dict:
-            release.wait(timeout=5)
-            return super().complete_json(system, user, schema)
-
-    provider = Waiting([FIRST])
+    held = HeldJob()
+    provider = FakeProvider([FIRST], before_answer=held.wait)
     settings = llm_settings(database_url=f"sqlite:///{tmp_path / 'thread.db'}")
     app = create_app(settings=settings, provider=provider)
     with app.state.session_factory() as db:
@@ -507,15 +501,11 @@ def test_a_reading_in_the_background_blocks_a_restore(tmp_path):
         db.commit()
     client = TestClient(app)
 
-    tap(client, topic)
-    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
-    try:
-        assert len(threads) == 1
+    with held.released_at_the_end():
+        tap(client, topic)
+        assert len(job_threads()) == 1
+        assert cards_are_being_made()
         assert client.get(f"/topics/{topic.id}/timeline/progress").status_code == 204
-    finally:
-        release.set()
-        for thread in threads:
-            thread.join(timeout=5)
 
     assert len(provider.calls) == 1
     assert list_text(topic_page(client, topic)).startswith("On the timeline (1)")
@@ -653,12 +643,11 @@ def test_questions_that_could_not_be_saved_are_said_to_have_failed(
 def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
     from quiz.web.app import create_app
 
-    saving, release = threading.Event(), threading.Event()
+    held = HeldJob()
     add_cards = timeline_job.add_timeline_cards
 
     def add_slowly(session_factory, topic_id):
-        saving.set()
-        release.wait(timeout=5)
+        held.wait()
         return add_cards(session_factory, topic_id)
 
     monkeypatch.setattr(timeline_job, "add_timeline_cards", add_slowly)
@@ -669,17 +658,12 @@ def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
     client = TestClient(app)
     page = topic_page(client, topic)
 
-    tapped = tap(client, topic).text
-    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
-    try:
-        assert saving.wait(timeout=5)
+    with held.released_at_the_end():
+        tapped = tap(client, topic).text
+        assert held.reached.wait(timeout=5)
         # All notes are read by now.
         assert ask_for_update(client, page, tapped).status_code == 204
         assert panel_text(topic_page(client, topic)) == WORKING
-    finally:
-        release.set()
-        for thread in threads:
-            thread.join(timeout=5)
 
     assert panel_text(ask_for_update(client, page, tapped).text).startswith("1 new question")
 
@@ -984,7 +968,7 @@ def held_jobs(web_app, monkeypatch) -> Iterator[list[int]]:
     """Jobs that a tap starts in their real thread, where they stay at work: the ids of their topics. That the
     thread runs is all that says that years are looked up.
     """
-    started, end = [], threading.Event()
+    started, held = [], HeldJob()
     start = timeline_job.start_timeline
 
     def start_and_note(session_factory, make_card_maker, topic_id, can_search):
@@ -992,13 +976,10 @@ def held_jobs(web_app, monkeypatch) -> Iterator[list[int]]:
         return start(session_factory, make_card_maker, topic_id, can_search)
 
     monkeypatch.setattr(timeline_job, "start_timeline", start_and_note)
-    monkeypatch.setattr(timeline_job, "run_timeline", lambda *args: end.wait(timeout=5))
+    monkeypatch.setattr(timeline_job, "run_timeline", held.wait)
     web_app.state.run_jobs_in_background = True
-    yield started
-    end.set()
-    for thread in threading.enumerate():
-        if thread.name.startswith("generate-cards-"):
-            thread.join(timeout=5)
+    with held.released_at_the_end():
+        yield started
 
 
 def test_a_tap_that_only_searches_says_so(client, web_app, web_db, kings, held_jobs):
@@ -1016,29 +997,18 @@ def test_a_tap_that_only_searches_says_so(client, web_app, web_db, kings, held_j
 def test_a_reload_during_the_search_after_the_reading_says_that_it_works(tmp_path):
     from quiz.web.app import create_app
 
-    searching, release = threading.Event(), threading.Event()
-
-    class Waiting(FakeProvider):
-        def search_and_complete_json(self, system: str, user: str, schema: dict) -> SearchedAnswer:
-            searching.set()
-            release.wait(timeout=5)
-            return super().search_and_complete_json(system, user, schema)
-
+    held = HeldJob()
+    provider = FakeProvider([KINGS, FOUND], before_answer=held.wait_at_a_search)
     settings = llm_settings(database_url=f"sqlite:///{tmp_path / 'thread.db'}", **CLAUDE_MAKES_CARDS)
-    app = create_app(settings=settings, provider=Waiting([KINGS, FOUND]))
+    app = create_app(settings=settings, provider=provider)
     with app.state.session_factory() as db:
         topic = make_history_topic(db, KINGS_NOTES)
     client = TestClient(app)
 
-    tap(client, topic)
-    threads = [thread for thread in threading.enumerate() if thread.name.startswith("generate-cards-")]
-    try:
-        assert searching.wait(timeout=5)
+    with held.released_at_the_end():
+        tap(client, topic)
+        assert held.reached.wait(timeout=5)
         assert panel_text(topic_page(client, topic)) == WORKING
-    finally:
-        release.set()
-        for thread in threads:
-            thread.join(timeout=5)
 
     assert panel_text(topic_page(client, topic)) == alone(QUESTIONS_BELOW)
 

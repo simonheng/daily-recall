@@ -5,11 +5,10 @@ from random import Random
 import pytest
 
 from quiz.library import put_card_back
-from quiz.models import Card, NoteSource, Rating, Review, StudyDay, Topic
+from quiz.models import Card, Rating, Review, StudyDay
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import LONG_KINDS
 from quiz.quiz_days import quiz_day_bounds_in_utc, quiz_day_of
-from quiz.scheduler import new_card_schedule
 from quiz.sessions import (
     StreakSummary,
     build_daily_session,
@@ -18,6 +17,8 @@ from quiz.sessions import (
     record_review,
     streak_summary,
 )
+from tests.factories import make_card, make_source, make_topic
+from tests.local_times import local_time
 
 # Midday on this computer's clock, so that a few minutes or hours earlier is the same day in every time zone.
 NOW = datetime(2026, 12, 23, 12, 0).astimezone(UTC)
@@ -26,11 +27,7 @@ TODAY = date(2026, 12, 23)
 
 @pytest.fixture
 def source(db):
-    topic = Topic(title="The Republic", author="Plato")
-    note_source = NoteSource(topic=topic, name="Pasted notes", text="Notes")
-    db.add(note_source)
-    db.flush()
-    return note_source
+    return make_source(db, make_topic(db, title="The Republic", author="Plato"), text="Notes")
 
 
 def add_card(
@@ -44,15 +41,13 @@ def add_card(
     created_at=NOW,
     ai_chosen=False,
 ) -> int:
-    state_json, _ = new_card_schedule()
-    card = Card(
-        topic=source.topic,
-        source=source,
-        kind=kind,
+    card = make_card(
+        db,
+        source,
+        kind,
         question="What is justice?",
         answer="Each part doing its own work.",
         source_quote="justice",
-        fsrs_state=state_json,
         due=due,
         review_count=review_count,
         suspended=suspended,
@@ -60,8 +55,6 @@ def add_card(
         ai_chosen=ai_chosen,
         web_url="https://www.example.com/fact" if ai_chosen else "",
     )
-    db.add(card)
-    db.flush()
     return card.id
 
 
@@ -102,9 +95,7 @@ def test_cards_due_on_the_same_quiz_day_come_in_random_order_whatever_their_time
 
 
 def test_new_cards_come_in_random_order_from_all_topics_ai_chosen_or_not(db, source):
-    other_source = NoteSource(topic=Topic(title="Meditations"), name="Pasted notes", text="Notes")
-    db.add(other_source)
-    db.flush()
+    other_source = make_source(db, make_topic(db, title="Meditations", author=""), text="Notes")
     card_ids = [
         add_card(db, source, created_at=NOW - timedelta(days=30)),
         add_card(db, other_source),
@@ -319,11 +310,6 @@ def test_answering_a_short_card_does_not_hold_back_a_long_one(db, source):
 
 
 # --- build_daily_session: whole quiz days ----------------------------------------------------------
-
-
-def local_time(day: int, hour: int, minute: int = 0) -> datetime:
-    """A time on this computer's clock, in December 2026."""
-    return datetime(2026, 12, day, hour, minute).astimezone(UTC)
 
 
 def test_a_card_answered_in_the_evening_is_back_the_next_morning(db, source):

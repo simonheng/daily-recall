@@ -3,7 +3,6 @@
 import re
 import sqlite3
 import tempfile
-import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -40,6 +39,7 @@ from quiz.models import (
 from quiz.web.helpers import TEMPLATES_DIR
 from quiz.web.routes import backup as backup_routes
 from tests.factories import make_example_card, make_topic
+from tests.held_job import HeldJob
 from tests.quiz_page import start_quiz
 
 
@@ -482,30 +482,29 @@ def test_while_cards_are_being_made_nothing_is_restored(
     fill_every_table(web_db)
     token = token_of(upload(client, backup_of(client)))
     source = web_db.scalars(select(NoteSource)).first()
-    release = threading.Event()
+    held = HeldJob()
 
     def wait_for_the_test() -> FakeProvider:
-        release.wait(timeout=5)
+        held.wait()
         return FakeProvider()
 
     source_id = source.id
-    thread = start_generation(web_app.state.session_factory, wait_for_the_test, FakeProvider, source_id)
-    try:
-        if notes_are_deleted:
-            delete_note_source(web_db, source)
-            web_db.commit()
-        before = app_state(web_db, database_file)
+    with held.released_at_the_end():
+        start_generation(web_app.state.session_factory, wait_for_the_test, FakeProvider, source_id)
+        try:
+            if notes_are_deleted:
+                delete_note_source(web_db, source)
+                web_db.commit()
+            before = app_state(web_db, database_file)
 
-        response = confirm(client, token)
+            response = confirm(client, token)
 
-        assert_refused(response, BUSY)
-        assert app_state(web_db, database_file) == before
-    finally:
-        if not notes_are_deleted:
-            delete_note_source(web_db, web_db.get(NoteSource, source_id))
-            web_db.commit()
-        release.set()
-        thread.join(timeout=5)
+            assert_refused(response, BUSY)
+            assert app_state(web_db, database_file) == before
+        finally:
+            if not notes_are_deleted:
+                delete_note_source(web_db, web_db.get(NoteSource, source_id))
+                web_db.commit()
 
     assert confirm(client, token).status_code == 303
 
