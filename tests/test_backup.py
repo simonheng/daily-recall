@@ -14,7 +14,7 @@ from sqlalchemy import JSON, select
 from quiz import backup, copies
 from quiz.backup import BackupError, DataSummary, check_backup, restore_backup, summarize
 from quiz.copies import CopyReason, saved_copies
-from quiz.generation.job import INTERRUPTED_MESSAGE
+from quiz.generation.background import INTERRUPTED_MESSAGE
 from quiz.migrations import DATABASE_VERSION
 from quiz.models import (
     Base,

@@ -28,9 +28,9 @@ from sqlalchemy.orm import Session, sessionmaker
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from quiz.cards.checks import GeneratedCard, InvalidCardError, validate_generated_card
+from quiz.cards.new_card import make_card
 from quiz.config import get_settings
 from quiz.db import init_db, make_engine, make_session_factory, session_scope
-from quiz.generation.job import make_card
 from quiz.models import NoteSource, SourceStatus
 from quiz.question_types.kinds import Kind
 

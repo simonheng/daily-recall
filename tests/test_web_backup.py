@@ -16,7 +16,8 @@ from sqlalchemy import Column, select
 from quiz import backup, copies
 from quiz.config import Settings
 from quiz.copies import saved_copies
-from quiz.generation.job import start_generation
+from quiz.generation.background import start_thread
+from quiz.generation.job import run_generation
 from quiz.library import delete_note_source
 from quiz.llm.fake import FakeProvider
 from quiz.migrations import DATABASE_VERSION
@@ -545,7 +546,8 @@ def test_while_cards_are_being_made_nothing_is_restored(
 
     source_id = source.id
     with held.released_at_the_end():
-        start_generation(web_app.state.session_factory, wait_for_the_test, FakeProvider, source_id)
+        args = (web_app.state.session_factory, wait_for_the_test, FakeProvider, source_id)
+        start_thread(run_generation, args, key=source_id)
         try:
             if notes_are_deleted:
                 delete_note_source(web_db, source)

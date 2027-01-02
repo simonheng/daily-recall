@@ -12,9 +12,8 @@ from fastapi.testclient import TestClient
 from httpx import Response
 from sqlalchemy import select
 
-from quiz.generation import job as generation_job
 from quiz.generation import timeline_job
-from quiz.generation.job import cards_are_being_made
+from quiz.generation.background import a_job_is_running, start_thread
 from quiz.generation.timeline_job import run_timeline
 from quiz.library import count_ai_chosen_cards, known_questions, mark_timeline_reading_started
 from quiz.llm.base import LLMError
@@ -22,6 +21,7 @@ from quiz.llm.fake import FakeProvider
 from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from quiz.question_types.kinds import Kind
+from quiz.web import helpers
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.routes import topics as topic_routes
 from tests.factories import make_card, make_source, make_topic
@@ -496,11 +496,33 @@ def test_a_reading_in_the_background_blocks_a_restore(tmp_path):
     with held.released_at_the_end():
         tap(client, topic)
         assert len(job_threads()) == 1
-        assert cards_are_being_made()
+        assert a_job_is_running()
         assert client.get(f"/topics/{topic.id}/timeline/progress").status_code == 204
 
     assert len(provider.calls) == 1
     assert list_text(topic_page(client, topic.id)).startswith("On the timeline (1)")
+
+
+def test_cards_made_from_notes_with_the_number_of_a_topic_are_not_its_timeline_job(
+    client, web_app, web_db, fake_provider
+):
+    england = make_history_topic(web_db)
+    other_notes = make_source(web_db, make_topic(web_db))
+    make_source(web_db, england, text=FIRST_NOTES)
+    web_db.commit()
+    assert other_notes.id == england.id
+    held = HeldJob()
+    fake_provider.before_answer = held.wait
+    web_app.state.run_jobs_in_background = True
+
+    with held.released_at_the_end():
+        client.post(f"/sources/{other_notes.id}/regenerate", headers={"HX-Request": "true"})
+        assert len(job_threads()) == 1
+
+        assert not timeline_job.is_running(england.id)
+        assert not is_grey(topic_page(client, england.id), "timeline")
+        tap(client, england)
+        assert len(job_threads()) == 2
 
 
 def test_a_reading_that_finishes_elsewhere_is_shown(client, web_app, topic, waiting_readings):
@@ -614,7 +636,7 @@ def test_questions_that_could_not_be_saved_are_said_to_have_failed(
     def crash(*args, **kwargs):
         raise RuntimeError("the disk is full")
 
-    monkeypatch.setattr(generation_job, "make_card", crash)
+    monkeypatch.setattr(timeline_job, "make_card", crash)
     fake_provider.queue(THREE)
 
     update = read_notes(client, three_kings)
@@ -961,13 +983,13 @@ def held_jobs(web_app, monkeypatch) -> Iterator[list[int]]:
     thread runs is all that says that years are looked up.
     """
     started, held = [], HeldJob()
-    start = timeline_job.start_timeline
 
-    def start_and_note(session_factory, make_card_maker, topic_id, can_search):
+    def start_and_note(run, args, key):
+        _session_factory, _make_card_maker, topic_id, _can_search = args
         started.append(topic_id)
-        return start(session_factory, make_card_maker, topic_id, can_search)
+        return start_thread(run, args, key)
 
-    monkeypatch.setattr(timeline_job, "start_timeline", start_and_note)
+    monkeypatch.setattr(helpers, "start_thread", start_and_note)
     monkeypatch.setattr(timeline_job, "run_timeline", held.wait)
     web_app.state.run_jobs_in_background = True
     with held.released_at_the_end():
@@ -983,7 +1005,7 @@ def test_a_tap_that_only_searches_says_so(client, web_app, web_db, kings, held_j
     assert update_urls(response.text) == [f"/topics/{kings.id}/timeline/progress?cards_before=0"]
     assert panel_text(topic_page(client, kings.id)) == WORKING
     assert held_jobs == [kings.id]
-    assert cards_are_being_made()
+    assert a_job_is_running()
 
 
 def test_a_reload_during_the_search_after_the_reading_says_that_it_works(tmp_path):

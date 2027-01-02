@@ -9,7 +9,7 @@ from fastapi.staticfiles import StaticFiles
 
 from quiz.config import Settings, get_settings
 from quiz.db import database_file_of, init_db, make_engine, make_session_factory
-from quiz.generation.job import mark_interrupted_sources_failed
+from quiz.generation.background import mark_interrupted_sources_failed
 from quiz.llm.base import LLMProvider
 from quiz.web.current_question import NotTheCurrentCardError
 from quiz.web.helpers import STATIC_DIR

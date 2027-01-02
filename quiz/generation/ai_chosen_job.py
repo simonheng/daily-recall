@@ -5,24 +5,22 @@ Every search costs money, so nothing here is ever repeated by itself, not after 
 restart.
 
 The search is noted in the special source of the topic (see NoteSource.ai_chosen), which the caller has marked
-as started (quiz.library.mark_ai_questions_started). The thread is named like those that make cards from
-notes, so that a restore is refused while it runs.
+as started (quiz.library.mark_ai_questions_started). The thread is started like that of every job (see
+background.py), so that a restore is refused while it runs.
 """
 
 import logging
-import threading
 from collections.abc import Callable
 
 from quiz.cards.checks import GeneratedCard
+from quiz.cards.new_card import make_card
 from quiz.db import session_scope
-from quiz.generation.job import (
+from quiz.generation.background import (
     NotesDeletedError,
     SessionFactory,
     find_source_key,
     get_source,
-    make_card,
     mark_failed,
-    start_thread,
 )
 from quiz.library import SourceKey, known_questions
 from quiz.llm.ai_chosen import Suggestions, suggest_cards
@@ -33,13 +31,6 @@ from quiz.notes.texts import simplified_text
 logger = logging.getLogger(__name__)
 
 QUESTIONS_PER_TAP = 5
-
-
-def start_ai_questions(
-    session_factory: SessionFactory, make_searcher: Callable[[], WebSearcher], source_id: int
-) -> threading.Thread:
-    """Run one search in a background thread and return that thread."""
-    return start_thread(run_ai_questions, (session_factory, make_searcher, source_id), key=source_id)
 
 
 def run_ai_questions(

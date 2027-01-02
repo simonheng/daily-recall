@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 from quiz.copies import CopyReason, delete_old_copies, make_copy
 from quiz.db import init_db, make_engine, make_session_factory
-from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
+from quiz.generation.background import a_job_is_running, mark_interrupted_sources_failed
 from quiz.migrations import DATABASE_VERSION
 from quiz.models import ACTIVE_CARDS, Base, Card, DailyQuiz, Preferences, Review, Topic
 
@@ -231,7 +231,7 @@ def copy_and_replace(database_file: Path, backup_database_file: Path) -> Path:
         connection.execute("BEGIN IMMEDIATE")
         # Not the status in the database: the job of notes that were just deleted is still running, and would
         # add cards to them when the backup brings them back.
-        if cards_are_being_made():
+        if a_job_is_running():
             raise BackupError(BUSY_MESSAGE)
 
         copy_file = make_copy(database_file, CopyReason.RESTORE, datetime.now())

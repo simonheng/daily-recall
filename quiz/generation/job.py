@@ -22,21 +22,23 @@ cards whose answer is still to be checked. The later check for another right ans
 """
 
 import logging
-import threading
-from collections.abc import Callable
 from dataclasses import dataclass
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session, sessionmaker
-
 from quiz.cards.checks import GeneratedCard
-from quiz.categories import has_timeline
+from quiz.cards.new_card import make_card
 from quiz.daily_quiz import is_being_asked
 from quiz.db import session_scope
+from quiz.generation.background import (
+    NotesDeletedError,
+    ProviderFactory,
+    SessionFactory,
+    card_maker_problem,
+    find_source_key,
+    get_source,
+    mark_failed,
+)
 from quiz.generation.comparisons import OtherSection, find_sections_to_compare, most_related_sections
-from quiz.generation.timeline import new_timeline_cards
 from quiz.library import (
-    UNFINISHED_STATUSES,
     SourceKey,
     allow_ai_questions_again,
     find_source,
@@ -47,68 +49,18 @@ from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.importance import find_minor_cards
-from quiz.models import Card, NoteSource, SourceStatus, TimelineStatus, Topic, utc_now
+from quiz.models import Card, SourceStatus, utc_now
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
 from quiz.quiz_days import quiz_day_of
-from quiz.scheduler import new_card_schedule
 
 logger = logging.getLogger(__name__)
 
-SessionFactory = sessionmaker[Session]
-# Returns the card maker or the answer checker.
-ProviderFactory = Callable[[], LLMProvider]
-
-INTERRUPTED_MESSAGE = "Making cards was interrupted. Press Regenerate cards."
-# For a search for AI-chosen questions (quiz/generation/ai_chosen_job.py). The page says before it that no
-# questions were added.
-AI_QUESTIONS_INTERRUPTED_MESSAGE = "The app was stopped before they were ready."
-# For reading notes for a timeline (quiz/generation/timeline_job.py).
-TIMELINE_INTERRUPTED_MESSAGE = "The app was stopped while reading them."
 NO_CARDS_MESSAGE = "No cards could be made from these notes."
 
-# How the threads that make cards are told apart from others.
-THREAD_NAME_PREFIX = "generate-cards-"
 # Comparisons are long questions of which one a day is asked, so a few per upload are plenty.
 MAX_COMPARISONS = 2
-
-# Held from looking at what cards ask until the new timeline questions are saved. One lock for all topics, as
-# a question can be about two of them.
-_timeline_cards_lock = threading.Lock()
-
-
-def start_generation(
-    session_factory: SessionFactory,
-    make_card_maker: ProviderFactory,
-    make_answer_checker: ProviderFactory,
-    source_id: int,
-) -> threading.Thread:
-    """Run card generation for one note source in a background thread and return that thread."""
-    args = (session_factory, make_card_maker, make_answer_checker, source_id)
-    return start_thread(run_generation, args, key=source_id)
-
-
-def start_thread(run: Callable[..., None], args: tuple, key: object) -> threading.Thread:
-    """Run `run(*args)` in a background thread and return that thread. `key` tells these threads apart. Their
-    names tell that they work on notes, see cards_are_being_made().
-    """
-    thread = threading.Thread(target=run, args=args, name=f"{THREAD_NAME_PREFIX}{key}", daemon=True)
-    thread.start()
-    return thread
-
-
-def cards_are_being_made() -> bool:
-    """Whether a thread is making cards now, also for notes that were deleted meanwhile, or searching for
-    AI-chosen questions, or reading notes for a timeline.
-    """
-    return any(thread.name.startswith(THREAD_NAME_PREFIX) for thread in threading.enumerate())
-
-
-def thread_is_running(key: object) -> bool:
-    """Whether the thread that start_thread() started with this key is still at work."""
-    name = f"{THREAD_NAME_PREFIX}{key}"
-    return any(thread.name == name for thread in threading.enumerate())
 
 
 def run_generation(
@@ -154,10 +106,6 @@ class GenerationJob:
     last_error: str = ""
 
 
-class NotesDeletedError(Exception):
-    """The user deleted the notes while cards were being made from them."""
-
-
 def start_job(
     session_factory: SessionFactory,
     card_maker: LLMProvider,
@@ -193,6 +141,11 @@ def finish_job(job: GenerationJob) -> None:
         else:
             source.status = SourceStatus.FAILED
             source.error = job.last_error or NO_CARDS_MESSAGE
+
+
+def remember_error(job: GenerationJob, error: LLMError) -> None:
+    logger.warning("An LLM request for note source %s failed: %s", job.source_key.id, error)
+    job.last_error = card_maker_problem(error)
 
 
 # --- Cards from one section -----------------------------------------------------------------------
@@ -336,31 +289,6 @@ def save_cards(job: GenerationJob, generated_cards: list[GeneratedCard]) -> list
     return card_ids
 
 
-def make_card(source: NoteSource, generated_card: GeneratedCard, other_source_id: int | None = None) -> Card:
-    """A new card from the LLM's output, due right away so it can appear in the next quiz.
-
-    `other_source_id` is only for a card about two topics: the notes of the second one.
-    """
-    fsrs_state, due = new_card_schedule()
-    return Card(
-        topic_id=source.topic_id,
-        source_id=source.id,
-        other_source_id=other_source_id,
-        kind=generated_card.kind,
-        question=generated_card.question,
-        answer=generated_card.answer,
-        choices=generated_card.choices,
-        content=generated_card.content,
-        source_quote=generated_card.source_quote,
-        ai_chosen=generated_card.ai_chosen,
-        explanation=generated_card.explanation,
-        web_url=generated_card.web_url,
-        web_title=generated_card.web_title,
-        fsrs_state=fsrs_state,
-        due=due,
-    )
-
-
 # --- Comparisons with other topics -----------------------------------------------------------------
 
 
@@ -400,76 +328,3 @@ def make_comparison(job: GenerationJob, section: str, other: OtherSection) -> No
         db.flush()
         allow_ai_questions_again(source.topic)
     job.cards_saved += 1
-
-
-# --- Questions from the timeline ------------------------------------------------------------------
-
-
-def add_timeline_cards(session_factory: SessionFactory, topic_id: int) -> int:
-    """Save the questions that the topic's timeline has and no card asks yet, some of them about it and
-    another topic, and return how many. No model is asked. 0 for a topic that is gone or has no timeline any
-    more.
-    """
-    # The lock is let go after the database has saved the cards, or two calls could make the same question.
-    with _timeline_cards_lock, session_scope(session_factory) as db:
-        topic = db.get(Topic, topic_id)
-        if topic is None or not has_timeline(topic):
-            return 0
-        new_cards = new_timeline_cards(db, topic)
-        db.add_all(
-            make_card(new.notes, new.card, other_source_id=new.other_notes and new.other_notes.id)
-            for new in new_cards
-        )
-        if new_cards:
-            allow_ai_questions_again(topic)
-    return len(new_cards)
-
-
-# --- Progress and problems ------------------------------------------------------------------------
-
-
-def find_source_key(session_factory: SessionFactory, source_id: int) -> SourceKey | None:
-    with session_scope(session_factory) as db:
-        source = db.get(NoteSource, source_id)
-        return SourceKey(source.id, source.created_at) if source is not None else None
-
-
-def get_source(db: Session, source_key: SourceKey) -> NoteSource:
-    source = find_source(db, source_key)
-    if source is None:
-        raise NotesDeletedError
-    return source
-
-
-def remember_error(job: GenerationJob, error: LLMError) -> None:
-    logger.warning("An LLM request for note source %s failed: %s", job.source_key.id, error)
-    job.last_error = card_maker_problem(error)
-
-
-def card_maker_problem(error: LLMError) -> str:
-    """What the topic page says. It names the model to look at, as another one may check the answers."""
-    return f"There is a problem with the model that makes the cards. {error}"
-
-
-def mark_failed(session_factory: SessionFactory, source_key: SourceKey, message: str) -> None:
-    with session_scope(session_factory) as db:
-        source = find_source(db, source_key)
-        if source is not None:
-            source.status = SourceStatus.FAILED
-            source.error = message
-
-
-def mark_interrupted_sources_failed(session_factory: SessionFactory) -> None:
-    """Called at startup and for a backup: notes still 'generating' in it have no thread any more, and
-    neither has a search for AI-chosen questions or notes still being read for a timeline.
-    """
-    with session_scope(session_factory) as db:
-        query = select(NoteSource).where(NoteSource.status.in_(UNFINISHED_STATUSES))
-        for source in db.scalars(query):
-            source.status = SourceStatus.FAILED
-            source.error = AI_QUESTIONS_INTERRUPTED_MESSAGE if source.ai_chosen else INTERRUPTED_MESSAGE
-
-        being_read = select(NoteSource).where(NoteSource.timeline_status == TimelineStatus.READING)
-        for source in db.scalars(being_read):
-            source.timeline_status = TimelineStatus.UNREAD
-            source.timeline_error = TIMELINE_INTERRUPTED_MESSAGE

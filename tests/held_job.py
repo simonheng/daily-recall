@@ -4,7 +4,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from quiz.generation.job import THREAD_NAME_PREFIX
+from quiz.generation.background import THREAD_NAME_PREFIX
 from quiz.llm.fake import FakeCall
 
 # Nothing waits longer, so that a failing test never hangs.

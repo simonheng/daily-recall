@@ -12,7 +12,7 @@ from httpx import Response
 from sqlalchemy import select
 
 from quiz.generation.ai_chosen_job import run_ai_questions
-from quiz.generation.job import cards_are_being_made
+from quiz.generation.background import a_job_is_running
 from quiz.library import delete_note_source
 from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
@@ -342,10 +342,10 @@ def test_a_search_in_the_background_blocks_a_restore(tmp_path):
 
     with held.released_at_the_end():
         tap(client, topic)
-        assert cards_are_being_made()
+        assert a_job_is_running()
         assert client.get(f"/topics/{topic.id}/ai-questions/progress?cards_before=0").status_code == 204
 
-    assert not cards_are_being_made()
+    assert not a_job_is_running()
     assert len(searcher.calls) == 1
 
 

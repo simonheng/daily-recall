@@ -6,14 +6,8 @@ from pathlib import Path
 import pytest
 from sqlalchemy import select
 
-from quiz.generation.job import (
-    INTERRUPTED_MESSAGE,
-    NO_CARDS_MESSAGE,
-    cards_are_being_made,
-    mark_interrupted_sources_failed,
-    run_generation,
-    start_generation,
-)
+from quiz.generation.background import start_thread
+from quiz.generation.job import NO_CARDS_MESSAGE, run_generation
 from quiz.library import reset_source_for_regeneration
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError
@@ -29,7 +23,6 @@ from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND, load_content
 from quiz.quiz_days import quiz_day_of
 from tests.factories import make_source, make_topic
-from tests.held_job import HeldJob
 from tests.raw_cards import (
     GOOD_ANSWER,
     GOOD_PUZZLE,
@@ -188,13 +181,14 @@ def test_a_missing_source_is_ignored(session_factory):
     assert provider.calls == []
 
 
-def test_start_generation_runs_in_a_background_thread(session_factory):
+def test_generation_runs_in_a_background_thread(session_factory):
     source_id = add_source(session_factory, text=FIRST_PARAGRAPH)
     provider = FakeProvider(
         [*kept_card(notes_card("Things themselves do not touch the soul")), NOTHING_SUITABLE]
     )
 
-    thread = start_generation(session_factory, lambda: provider, lambda: provider, source_id)
+    args = (session_factory, lambda: provider, lambda: provider, source_id)
+    thread = start_thread(run_generation, args, key=source_id)
     thread.join(timeout=5)
 
     assert not thread.is_alive()
@@ -207,43 +201,13 @@ def test_an_unexpected_crash_in_the_thread_is_shown_on_the_source(session_factor
     def broken_provider_factory():
         raise RuntimeError("boom")
 
-    thread = start_generation(session_factory, broken_provider_factory, broken_provider_factory, source_id)
+    args = (session_factory, broken_provider_factory, broken_provider_factory, source_id)
+    thread = start_thread(run_generation, args, key=source_id)
     thread.join(timeout=5)
 
     source = load_source(session_factory, source_id)
     assert source.status == SourceStatus.FAILED
     assert source.error == "Something went wrong: boom"
-
-
-def test_cards_are_being_made_as_long_as_a_thread_runs(session_factory):
-    source_id = add_source(session_factory)
-    held = HeldJob()
-
-    def wait_for_the_test() -> FakeProvider:
-        held.wait()
-        raise RuntimeError("enough")
-
-    assert not cards_are_being_made()
-    with held.released_at_the_end():
-        start_generation(session_factory, wait_for_the_test, wait_for_the_test, source_id)
-        assert cards_are_being_made()
-
-    assert not cards_are_being_made()
-
-
-def test_sources_left_generating_by_a_restart_are_marked_failed(session_factory):
-    with session_factory() as db:
-        topic = make_topic(db)
-        interrupted = make_source(db, topic, status=SourceStatus.GENERATING)
-        finished = make_source(db, topic, status=SourceStatus.DONE)
-        db.commit()
-        interrupted_id, finished_id = interrupted.id, finished.id
-
-    mark_interrupted_sources_failed(session_factory)
-
-    assert load_source(session_factory, interrupted_id).status == SourceStatus.FAILED
-    assert load_source(session_factory, interrupted_id).error == INTERRUPTED_MESSAGE
-    assert load_source(session_factory, finished_id).status == SourceStatus.DONE
 
 
 # --- Special cards --------------------------------------------------------------------------------

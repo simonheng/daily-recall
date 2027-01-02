@@ -3,8 +3,13 @@
 import pytest
 from sqlalchemy import select
 
-from quiz.generation.ai_chosen_job import run_ai_questions, start_ai_questions
-from quiz.generation.job import INTERRUPTED_MESSAGE, cards_are_being_made, mark_interrupted_sources_failed
+from quiz.generation.ai_chosen_job import run_ai_questions
+from quiz.generation.background import (
+    INTERRUPTED_MESSAGE,
+    a_job_is_running,
+    mark_interrupted_sources_failed,
+    start_thread,
+)
 from quiz.library import count_ai_chosen_cards, known_questions, mark_ai_questions_started
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
@@ -246,10 +251,11 @@ def test_a_search_in_the_background_counts_as_cards_being_made(db, session_facto
 
     source_id = tap(db, topic)
     with held.released_at_the_end():
-        start_ai_questions(session_factory, wait_for_the_test, source_id)
-        assert cards_are_being_made()
+        args = (session_factory, wait_for_the_test, source_id)
+        start_thread(run_ai_questions, args, key=source_id)
+        assert a_job_is_running()
 
-    assert not cards_are_being_made()
+    assert not a_job_is_running()
     assert len(ai_chosen_cards(db)) == 1
 
 

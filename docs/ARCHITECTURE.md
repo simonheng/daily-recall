@@ -505,6 +505,7 @@ What holds for every card, in `quiz/cards/`:
 | File | What it does |
 |---|---|
 | [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
+| [new_card.py](../quiz/cards/new_card.py) | The row of a new card, with its first schedule, for every card that is saved |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
 | [search.py](../quiz/cards/search.py) | Finds the cards of a topic with the words you type, also removed and left-out ones |
 
@@ -512,6 +513,7 @@ From notes to saved cards, in `quiz/generation/`:
 
 | File | What it does |
 |---|---|
+| [background.py](../quiz/generation/background.py) | What every job in the background needs: its thread, finding its notes again, and the message when it can't go on, also after a restart |
 | [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
 | [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) | Searches the internet for AI-chosen questions in the background, once for each tap, and saves the new ones |
 | [timeline_job.py](../quiz/generation/timeline_job.py) | Reads the unread notes of a topic for its timeline, looks up the missing years and makes its questions, in the background after a tap |

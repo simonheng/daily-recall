@@ -20,6 +20,7 @@ from quiz.config import Settings
 from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
 from quiz.generation import ai_chosen_job, job, timeline_job
+from quiz.generation.background import start_thread
 from quiz.library import UNFINISHED_STATUSES
 from quiz.llm.base import LLMProvider, get_answer_checker, get_card_maker
 from quiz.models import ModelRole, SourceStatus
@@ -140,11 +141,11 @@ def start_card_generation(request: Request, source_id: int) -> None:
     app = request.app
     _run_job(
         app,
-        job.start_generation,
         job.run_generation,
         partial(card_maker_for, app),
         partial(answer_checker_for, app),
         source_id,
+        key=source_id,
     )
 
 
@@ -155,8 +156,7 @@ def start_ai_questions(request: Request, source_id: int) -> None:
     app = request.app
     # The card maker can search: the button only works when Settings.can_search_the_web() says so.
     make_searcher = partial(card_maker_for, app)
-    start, run = ai_chosen_job.start_ai_questions, ai_chosen_job.run_ai_questions
-    _run_job(app, start, run, make_searcher, source_id)
+    _run_job(app, ai_chosen_job.run_ai_questions, make_searcher, source_id, key=source_id)
 
 
 def start_timeline(request: Request, topic_id: int) -> None:
@@ -165,15 +165,24 @@ def start_timeline(request: Request, topic_id: int) -> None:
     once for one tap.
     """
     app = request.app
-    start, run = timeline_job.start_timeline, timeline_job.run_timeline
     can_search = app.state.settings.can_search_the_web()
-    _run_job(app, start, run, partial(card_maker_for, app), topic_id, can_search)
+    _run_job(
+        app,
+        timeline_job.run_timeline,
+        partial(card_maker_for, app),
+        topic_id,
+        can_search,
+        key=timeline_job.thread_key(topic_id),
+    )
 
 
-def _run_job(app: FastAPI, start: Callable, run: Callable, *args: object) -> None:
-    """Start a job in a thread of its own, or for tests run it right away."""
-    job_function = start if app.state.run_jobs_in_background else run
-    job_function(app.state.session_factory, *args)
+def _run_job(app: FastAPI, run: Callable[..., None], *args: object, key: object) -> None:
+    """Run a job in a thread of its own, or for tests right away. `key` tells the threads apart."""
+    job_args = (app.state.session_factory, *args)
+    if app.state.run_jobs_in_background:
+        start_thread(run, job_args, key)
+    else:
+        run(*job_args)
 
 
 def utc_now() -> datetime:

@@ -7,9 +7,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from quiz.generation import job as generation_job
-from quiz.generation.job import cards_are_being_made, mark_interrupted_sources_failed
-from quiz.generation.timeline_job import is_running, run_timeline, start_timeline
+from quiz.generation import timeline_job
+from quiz.generation.background import a_job_is_running, mark_interrupted_sources_failed, start_thread
+from quiz.generation.timeline_job import is_running, run_timeline, thread_key
 from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeCall, FakeProvider
@@ -122,7 +122,7 @@ def test_a_crash_while_the_questions_are_saved_is_logged(session_factory, monkey
     def crash(*args, **kwargs):
         raise RuntimeError("the disk is full")
 
-    monkeypatch.setattr(generation_job, "make_card", crash)
+    monkeypatch.setattr(timeline_job, "make_card", crash)
 
     read(session_factory, topic_id, THREE)
 
@@ -224,8 +224,9 @@ def test_it_runs_in_a_thread_that_blocks_a_restore(session_factory):
     provider = FakeProvider([FIRST], before_answer=held.wait)
 
     with held.released_at_the_end():
-        start_timeline(session_factory, lambda: provider, topic_id)
-        assert cards_are_being_made()
+        args = (session_factory, lambda: provider, topic_id)
+        start_thread(run_timeline, args, key=thread_key(topic_id))
+        assert a_job_is_running()
 
     assert names(session_factory) == ["Henry VII"]
 
@@ -485,9 +486,10 @@ def test_the_thread_runs_while_the_search_is_out_and_blocks_a_restore(session_fa
     provider = FakeProvider([KINGS, FOUND], before_answer=held.wait_at_a_search)
 
     with held.released_at_the_end():
-        start_timeline(session_factory, lambda: provider, topic_id, True)
+        args = (session_factory, lambda: provider, topic_id, True)
+        start_thread(run_timeline, args, key=thread_key(topic_id))
         assert held.reached.wait(timeout=5)
-        assert cards_are_being_made()
+        assert a_job_is_running()
         assert is_running(topic_id)
 
     assert not is_running(topic_id)

@@ -10,8 +10,8 @@ from sqlalchemy import select
 
 from quiz.cards.editing import card_edit_from, update_card
 from quiz.db import init_db, make_engine, make_session_factory
-from quiz.generation import job
-from quiz.generation.job import add_timeline_cards
+from quiz.generation import timeline_job
+from quiz.generation.timeline_job import add_timeline_cards
 from quiz.library import (
     delete_note_source,
     delete_topic,
@@ -344,7 +344,7 @@ def test_two_runs_at_once_do_not_make_the_same_question(tmp_path, monkeypatch):
     session_factory = make_session_factory(engine)
     with session_factory() as db:
         topic_id = add_topic(db, *[timeline_entry(*each) for each in TUDORS]).id
-    new_cards = job.new_timeline_cards
+    new_cards = timeline_job.new_timeline_cards
 
     def slowly(db, topic):
         questions = new_cards(db, topic)
@@ -352,7 +352,7 @@ def test_two_runs_at_once_do_not_make_the_same_question(tmp_path, monkeypatch):
         time.sleep(0.2)
         return questions
 
-    monkeypatch.setattr(job, "new_timeline_cards", slowly)
+    monkeypatch.setattr(timeline_job, "new_timeline_cards", slowly)
     runs = [threading.Thread(target=add_timeline_cards, args=(session_factory, topic_id)) for _ in range(2)]
     for run in runs:
         run.start()

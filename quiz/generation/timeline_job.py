@@ -6,7 +6,7 @@ read (quiz.library.mark_timeline_reading_started). They are read one after anoth
 so a later failure loses nothing. Then, when the card maker can search and AI-chosen questions are on, one
 search of the internet asks for the years of people and periods that have none. It costs money, so it is never
 repeated by itself. Then the questions are made from what is on the timeline, without a model. The thread is
-started like those that make cards from notes, so that a restore is refused while it runs.
+started like that of every job (see background.py), so that a restore is refused while it runs.
 """
 
 import logging
@@ -14,19 +14,19 @@ import threading
 
 from sqlalchemy.orm import Session
 
+from quiz.cards.new_card import make_card
 from quiz.categories import has_timeline
 from quiz.db import session_scope
-from quiz.generation.job import (
+from quiz.generation.background import (
     NotesDeletedError,
     ProviderFactory,
     SessionFactory,
-    add_timeline_cards,
     card_maker_problem,
     get_source,
-    start_thread,
     thread_is_running,
 )
-from quiz.library import SourceKey, timeline_entries_of_topic
+from quiz.generation.timeline import new_timeline_cards
+from quiz.library import SourceKey, allow_ai_questions_again, timeline_entries_of_topic
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline
 from quiz.models import TimelineEntry, TimelineStatus, Topic
@@ -35,26 +35,20 @@ from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era
 
 logger = logging.getLogger(__name__)
 
-
-def start_timeline(
-    session_factory: SessionFactory,
-    make_card_maker: ProviderFactory,
-    topic_id: int,
-    can_search: bool = False,
-) -> threading.Thread:
-    """Run run_timeline() in a background thread and return that thread."""
-    args = (session_factory, make_card_maker, topic_id, can_search)
-    return start_thread(run_timeline, args, key=_thread_key(topic_id))
+# Held from looking at what cards ask until the new timeline questions are saved. One lock for all topics, as
+# a question can be about two of them.
+_timeline_cards_lock = threading.Lock()
 
 
 def is_running(topic_id: int) -> bool:
-    """Whether the thread of start_timeline() still works on this topic. All its notes can be read by then,
-    with the questions still to be saved.
+    """Whether the topic's job is still at work. All its notes can be read by then, with its questions not yet
+    saved.
     """
-    return thread_is_running(_thread_key(topic_id))
+    return thread_is_running(thread_key(topic_id))
 
 
-def _thread_key(topic_id: int) -> str:
+def thread_key(topic_id: int) -> str:
+    """What the thread of the topic's job is started with, see start_thread() in background.py."""
     return f"timeline-{topic_id}"
 
 
@@ -203,3 +197,23 @@ def mark_unread(session_factory: SessionFactory, topic_id: int, error: str) -> N
             if notes.timeline_status == TimelineStatus.READING:
                 notes.timeline_status = TimelineStatus.UNREAD
                 notes.timeline_error = error
+
+
+def add_timeline_cards(session_factory: SessionFactory, topic_id: int) -> int:
+    """Save the questions that the topic's timeline has and no card asks yet, some of them about it and
+    another topic, and return how many. No model is asked. 0 for a topic that is gone or has no timeline any
+    more.
+    """
+    # The lock is let go after the database has saved the cards, or two calls could make the same question.
+    with _timeline_cards_lock, session_scope(session_factory) as db:
+        topic = db.get(Topic, topic_id)
+        if topic is None or not has_timeline(topic):
+            return 0
+        new_cards = new_timeline_cards(db, topic)
+        db.add_all(
+            make_card(new.notes, new.card, other_source_id=new.other_notes and new.other_notes.id)
+            for new in new_cards
+        )
+        if new_cards:
+            allow_ai_questions_again(topic)
+    return len(new_cards)
