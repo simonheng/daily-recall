@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from quiz.config import Settings
-from quiz.library import UNFINISHED_STATUSES, ai_chosen_source, count_ai_chosen_cards, known_questions
+from quiz.library import UNFINISHED_STATUSES, ai_chosen_source, count_ai_chosen_cards, has_cards
 from quiz.models import SourceStatus, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
@@ -27,12 +27,14 @@ NOTHING_LEFT_MESSAGE = (
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class AiQuestionsPanel:
+    """While the internet is searched, only `is_busy` and `card_count` are filled in."""
+
     is_busy: bool  # The internet is being searched.
-    why_grey: str  # "" when the button works.
-    error: str
-    new_count: int | None  # Only right after a search.
+    why_grey: str = ""  # "" when the button works.
+    error: str = ""
+    new_count: int | None = None  # Only right after a search.
     card_count: int  # Goes along with an update, to know later how many are new.
 
     @property
@@ -52,9 +54,7 @@ def ai_questions_panel(
         # that it runs, the count is from before the new cards.
         db.refresh(source)
         if source.status in UNFINISHED_STATUSES:
-            return AiQuestionsPanel(
-                is_busy=True, why_grey="", error="", new_count=None, card_count=card_count
-            )
+            return AiQuestionsPanel(is_busy=True, card_count=card_count)
 
     reason = why_grey(settings, db, topic)
     error = source.error if source is not None and source.status == SourceStatus.FAILED else ""
@@ -82,7 +82,7 @@ def why_grey(settings: Settings, db: Session, topic: Topic) -> str:
     # The request needs the questions of these notes, to leave them out.
     if any(notes.status in UNFINISHED_STATUSES for notes in topic.notes):
         return CARDS_BEING_MADE_MESSAGE
-    if not known_questions(db, topic.id):
+    if not has_cards(db, topic.id):
         return NO_QUESTIONS_MESSAGE
     source = ai_chosen_source(topic)
     if source is not None and source.nothing_left:

@@ -44,18 +44,23 @@ def making_context(
 ) -> dict:
     """What the panel on top of the topic page needs: the notes in progress, and what came of those done."""
     finished = finished_notes(db, topic, finished_ids)
-    return {
+    context = {
         "in_progress": in_progress,
         "finished_notes": finished,
         "new_card_count": sum(notes.card_count for notes in finished),
         "left_out_count": sum(notes.left_out_count for notes in finished),
         "progress_url": progress_url(topic.id, in_progress, finished_ids),
-        **quiz_button_context(db),
     }
+    # Only what came of the notes, shown when none are in progress, has the button to the quiz.
+    if finished and not in_progress:
+        context |= quiz_button_context(db)
+    return context
 
 
 def finished_notes(db: Session, topic: Topic, finished_ids: set[int]) -> list[FinishedNotes]:
     """Those of the topic's notes that are in `finished_ids`, oldest first. Deleted ones are left out."""
+    if not finished_ids:
+        return []
     card_counts = active_card_counts_by_source(db, topic.id)
     left_out_counts = left_out_counts_by_source(db, topic.id)
     return [

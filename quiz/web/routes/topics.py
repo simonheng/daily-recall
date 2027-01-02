@@ -79,7 +79,10 @@ def card_list(request: Request, topic_id: int, section_name: str, search: str = 
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
         shown = show_section(db, topic.id, section, search)
-        context = {"is_oob": True, "shown": shown, **note_lists_context(db, topic)}
+        context = {"is_oob": True, "shown": shown}
+        # Only the main section brings the notes and the left-out cards.
+        if section.is_main:
+            context |= note_lists_context(db, topic)
         return templates.TemplateResponse(request, "partials/card_lists_update.html", context)
 
 

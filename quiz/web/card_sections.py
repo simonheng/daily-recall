@@ -54,18 +54,21 @@ def show_page_sections(db: Session, topic: Topic) -> list[ShownSection]:
     A hidden one is on the page too, so that its first cards can appear without a reload. Timeline questions
     only come to a topic with a timeline, so another one has no place for them.
     """
-    shown = [show_section(db, topic.id, section) for section in CARD_SECTIONS.values()]
+    topic_cards = all_cards_of_topic(db, topic.id)
+    shown = [_shown_section(section, topic_cards) for section in CARD_SECTIONS.values()]
     if has_timeline(topic):
         return shown
     return [each for each in shown if not (each.section == TIMELINE_SECTION and each.is_hidden)]
 
 
 def show_section(db: Session, topic_id: int, section: CardSection, search: str = "") -> ShownSection:
-    cards = [card for card in all_cards_of_topic(db, topic_id) if section_of(card) == section]
+    return _shown_section(section, all_cards_of_topic(db, topic_id), search)
+
+
+def _shown_section(section: CardSection, topic_cards: list[Card], search: str = "") -> ShownSection:
+    cards = [card for card in topic_cards if section_of(card) == section]
     active_cards = [card for card in cards if card.is_active]
-    found = search_cards(db, topic_id, search)
-    if found is not None:
-        found = [card for card in found if section_of(card) == section]
+    found = search_cards(cards, search)
 
     listed = active_cards if found is None else found
     return ShownSection(

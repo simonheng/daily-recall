@@ -1,12 +1,13 @@
 import pytest
 
 from quiz.cards.search import search_cards
+from quiz.library import all_cards_of_topic
 from quiz.question_types.kinds import Kind
 from tests.factories import make_ai_chosen_card, make_card, make_example_card, make_source, make_topic
 
 
 def found_questions(db, topic_id: int, search: str) -> list[str]:
-    return [card.question for card in search_cards(db, topic_id, search)]
+    return [card.question for card in search_cards(all_cards_of_topic(db, topic_id), search)]
 
 
 def add_card(db, **card_fields):
@@ -28,7 +29,7 @@ def add_card(db, **card_fields):
 def test_a_word_of_what_a_card_asks_is_found(db, kind, word):
     card = make_example_card(db, kind)
 
-    assert search_cards(db, card.topic_id, word) == [card]
+    assert search_cards([card], word) == [card]
 
 
 @pytest.mark.parametrize(
@@ -51,7 +52,7 @@ def test_a_word_that_a_result_does_not_show_is_not_found(db, word):
         explanation="It is explained here.",
     )
 
-    assert search_cards(db, card.topic_id, word) == []
+    assert search_cards([card], word) == []
 
 
 @pytest.mark.parametrize(
@@ -114,14 +115,14 @@ def test_the_cards_of_the_topic_are_found_in_every_state_in_the_order_made(db):
 def test_a_search_of_fewer_than_two_letters_or_digits_is_none(db, search):
     card = add_card(db)
 
-    assert search_cards(db, card.topic_id, search) is None
+    assert search_cards([card], search) is None
 
 
 @pytest.mark.parametrize("search", ["wh", "w d", "42"])
 def test_two_letters_or_digits_are_enough(db, search):
     card = add_card(db, question="Where does it say 42?", answer="Down there.")
 
-    assert search_cards(db, card.topic_id, search) == [card]
+    assert search_cards([card], search) == [card]
 
 
 def test_all_cards_that_match_are_given(db):

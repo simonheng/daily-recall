@@ -27,26 +27,29 @@ from quiz.web.making_panel import CARDS_BEING_MADE_MESSAGE
 PLACE_IN_TIME_OFF_MESSAGE = 'Switch on "Place in time" in Settings to make timeline questions.'
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class TimelinePanel:
+    """While the button's work goes on, only `is_busy`, `entries` and `card_count` are filled in."""
+
     is_busy: bool  # Notes are being read, years looked up or questions saved.
-    why_grey: str  # "" when the button works.
-    error: str
-    years_error: str
-    notes_count: int
-    unread_count: int
+    why_grey: str = ""  # "" when the button works.
+    error: str = ""
+    years_error: str = ""
+    notes_count: int = 0
+    unread_count: int = 0
     # People and periods whose years the button can look up.
-    missing_years_count: int
-    search_is_on: bool  # The card maker can search the internet, and AI-chosen questions are on.
+    missing_years_count: int = 0
+    # The card maker can search the internet, and AI-chosen questions are on.
+    search_is_on: bool = False
     entries: list[TimelineEntry]  # In order of time, those without a year last.
-    new_count: int | None  # Of questions, only right after the button's work.
+    new_count: int | None = None  # Of questions, only right after the button's work.
     card_count: int  # Goes along with an update, to know later how many are new.
-    has_questions: bool  # In the section "Timeline questions".
+    has_questions: bool = False  # In the section "Timeline questions".
     # Questions that the timeline has and no card asks, with all notes read, such as after deleting the notes
     # that a question belonged to.
-    has_unmade_questions: bool
+    has_unmade_questions: bool = False
     # The topic has something on its timeline or questions from it, and no other topic has anything on one.
-    waits_for_second_timeline: bool
+    waits_for_second_timeline: bool = False
 
     @property
     def has_work(self) -> bool:
@@ -91,17 +94,20 @@ def timeline_panel(
     is_busy = any(
         notes.timeline_status == TimelineStatus.READING for notes in unread
     ) or timeline_job.is_running(topic.id)
+    # Counted right away: what the job saves between the question and the count is never told as new.
     card_count = count_timeline_cards(db, topic.id)
+    entries = merged_entries(timeline_entries_of_topic(topic))
+    if is_busy:
+        return TimelinePanel(is_busy=True, entries=entries, card_count=card_count)
     new_count = None
-    if cards_before is not None and not is_busy:
+    if cards_before is not None:
         # Not below 0, also when notes were deleted meanwhile, with their questions.
         new_count = max(card_count - cards_before, 0)
     can_search = settings.can_search_the_web()
     preferences = load_preferences(db)
-    entries = merged_entries(timeline_entries_of_topic(topic))
     has_questions = has_active_timeline_cards(db, topic.id)
     return TimelinePanel(
-        is_busy=is_busy,
+        is_busy=False,
         why_grey=why_grey(preferences, topic),
         error=next((notes.timeline_error for notes in unread if notes.timeline_error), ""),
         years_error=topic.years_error,

@@ -8,7 +8,7 @@ from random import Random
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 
@@ -113,6 +113,28 @@ def web_db(web_app) -> Session:
     session = web_app.state.session_factory()
     yield session
     session.close()
+
+
+@pytest.fixture
+def queries_of(web_app, client) -> Callable[[str], int]:
+    """Call it with an address to get the page, and how many statements that sent to the database."""
+    engine = web_app.state.session_factory.kw["bind"]
+
+    def count_queries(url: str) -> int:
+        statements: list[str] = []
+
+        def note(_connection, _cursor, statement: str, *_args: object) -> None:
+            statements.append(statement)
+
+        event.listen(engine, "before_cursor_execute", note)
+        try:
+            response = client.get(url)
+        finally:
+            event.remove(engine, "before_cursor_execute", note)
+        assert response.status_code in (200, 204)
+        return len(statements)
+
+    return count_queries
 
 
 @pytest.fixture

@@ -101,14 +101,14 @@ def making_progress(
         ids_now = {notes.source_id for notes in in_progress}
         ids_done = (ids_before | set(finished_ids or [])) - ids_now
         lists_changed = ids_now != ids_before
-        context = {
-            "topic": topic,
-            "lists_changed": lists_changed,
-            "timeline": timeline_panel(app_settings(request), db, topic),
-            "ai_panel": ai_questions_panel(app_settings(request), db, topic),
-            "is_oob": True,
-            **making_context(db, topic, in_progress, ids_done),
-        }
+        context = {"topic": topic, "lists_changed": lists_changed}
+        if lists_changed:
+            context |= {
+                "timeline": timeline_panel(app_settings(request), db, topic),
+                "ai_panel": ai_questions_panel(app_settings(request), db, topic),
+                "is_oob": True,
+            }
+        context |= making_context(db, topic, in_progress, ids_done)
         headers = CARDS_CHANGED if lists_changed else None
         return templates.TemplateResponse(
             request, "partials/topic_progress_update.html", context, headers=headers

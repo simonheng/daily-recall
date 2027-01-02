@@ -22,9 +22,10 @@ from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from quiz.question_types.kinds import Kind
 from quiz.web import helpers
+from quiz.web import timeline_panel as panel_module
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.routes import topic_panels
-from tests.factories import make_card, make_source, make_topic
+from tests.factories import make_card, make_source, make_topic, timeline_entry
 from tests.held_job import HeldJob, job_threads
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
 from tests.progress_page import (
@@ -47,6 +48,7 @@ from tests.raw_cards import (
     undated_ruler,
     years_found,
 )
+from tests.timeline_setup import add_notes
 
 BUTTON = "Make timeline questions"
 INTRODUCTION = "Questions that ask when people lived or ruled and when things happened, from your notes."
@@ -681,6 +683,42 @@ def test_the_panel_waits_until_the_questions_are_saved(tmp_path, monkeypatch):
         assert panel_text(topic_page(client, topic.id)) == WORKING
 
     assert panel_text(ask_for_update(client, page, tapped).text).startswith("1 new question")
+
+
+@pytest.mark.parametrize("moment", ["before counting", "after counting"])
+def test_a_job_that_ends_while_the_panel_is_read_is_counted_right(
+    client, web_app, web_db, monkeypatch, moment
+):
+    topic = make_topic(web_db, categories=["history"])
+    kings = [("Henry VII", 1485, 1509), ("Henry VIII", 1509, 1547), ("Edward VI", 1547, 1553)]
+    notes = add_notes(web_db, topic, *[timeline_entry(*king) for king in kings])
+    notes.timeline_status = TimelineStatus.READ
+    web_db.commit()
+    # A job that has read the notes and still has their question to save.
+    jobs = [topic.id]
+    monkeypatch.setattr(timeline_job, "is_running", lambda topic_id: topic_id in jobs)
+    page = topic_page(client, topic.id)
+    count = panel_module.count_timeline_cards
+
+    def finish_the_job() -> None:
+        if jobs:
+            timeline_job.add_timeline_cards(web_app.state.session_factory, jobs.pop())
+
+    def count_and_finish(db, topic_id: int) -> int:
+        if moment == "before counting":
+            finish_the_job()
+        card_count = count(db, topic_id)
+        finish_the_job()
+        return card_count
+
+    monkeypatch.setattr(panel_module, "count_timeline_cards", count_and_finish)
+
+    shown = ask_for_update(client, page)
+    # A page that is still told that the job runs asks once more.
+    if shown.status_code == 204:
+        shown = ask_for_update(client, page)
+
+    assert panel_text(shown.text).startswith("1 new question")
 
 
 def test_the_questions_stay_when_the_topic_is_unmarked_and_no_more_are_made(

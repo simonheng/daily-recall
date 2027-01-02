@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from quiz.categories import has_timeline, known_categories
 from quiz.models import (
@@ -55,13 +55,14 @@ class NotesInProgress:
 
 def list_topics(db: Session) -> list[TopicOverview]:
     """All topics, newest first, each with its number of active cards: not removed and not set aside."""
-    topics = db.scalars(select(Topic).order_by(Topic.created_at.desc(), Topic.id.desc()))
-    return [TopicOverview(topic=topic, card_count=count_active_cards(db, topic.id)) for topic in topics]
-
-
-def count_active_cards(db: Session, topic_id: int) -> int:
-    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, *ACTIVE_CARDS)
-    return db.scalar(query) or 0
+    query = (
+        select(Topic, func.count(Card.id))
+        # An outer join, so that a topic without cards is there too.
+        .outerjoin(Card, and_(Card.topic_id == Topic.id, *ACTIVE_CARDS))
+        .group_by(Topic.id)
+        .order_by(Topic.created_at.desc(), Topic.id.desc())
+    )
+    return [TopicOverview(topic=topic, card_count=card_count) for topic, card_count in db.execute(query)]
 
 
 def active_card_counts_by_source(db: Session, topic_id: int) -> dict[int, int]:
@@ -94,6 +95,8 @@ def notes_in_progress(db: Session, topic: Topic) -> list[NotesInProgress]:
     done meanwhile.
     """
     unfinished = [source for source in topic.notes if source.status in UNFINISHED_STATUSES]
+    if not unfinished:
+        return []
     card_counts = active_card_counts_by_source(db, topic.id)
     left_out_counts = left_out_counts_by_source(db, topic.id)
     return [
@@ -164,7 +167,13 @@ def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSour
 
 def other_timeline_topics(db: Session, topic: Topic) -> list[Topic]:
     """The other topics that have a timeline, newest first."""
-    query = select(Topic).where(Topic.id != topic.id).order_by(Topic.created_at.desc(), Topic.id.desc())
+    query = (
+        select(Topic)
+        .where(Topic.id != topic.id)
+        .order_by(Topic.created_at.desc(), Topic.id.desc())
+        # The timelines of all of them at once.
+        .options(selectinload(Topic.sources).selectinload(NoteSource.timeline_entries))
+    )
     return [other for other in db.scalars(query) if has_timeline(other)]
 
 
@@ -213,6 +222,12 @@ def allow_ai_questions_again(topic: Topic) -> None:
     source = ai_chosen_source(topic)
     if source is not None:
         source.nothing_left = False
+
+
+def has_cards(db: Session, topic_id: int) -> bool:
+    """Whether the topic has any card, also a removed or left-out one."""
+    query = select(Card.id).where(Card.topic_id == topic_id)
+    return db.scalar(query.limit(1)) is not None
 
 
 def known_questions(db: Session, topic_id: int) -> list[str]:

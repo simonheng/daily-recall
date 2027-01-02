@@ -507,7 +507,7 @@ What holds for every card, in `quiz/cards/`:
 | [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
 | [new_card.py](../quiz/cards/new_card.py) | The row of a new card, with its first schedule, for every card that is saved |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
-| [search.py](../quiz/cards/search.py) | Finds the cards of a topic with the words you type, also removed and left-out ones |
+| [search.py](../quiz/cards/search.py) | Finds, among the cards of a section, those with the words you type, also removed and left-out ones |
 
 From notes to saved cards, in `quiz/generation/`:
 

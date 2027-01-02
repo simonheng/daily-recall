@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from quiz.models import Card, Review, Topic
 from quiz.quiz_days import quiz_day_bounds_in_utc, quiz_day_of
@@ -79,5 +79,7 @@ def answers_on(db: Session, quiz_day: date) -> list[Review]:
         select(Review)
         .where(Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
         .order_by(Review.reviewed_at, Review.id)
+        # The page shows each card with its topic, which would else be asked for one answer at a time.
+        .options(joinedload(Review.card).joinedload(Card.topic))
     )
     return list(db.scalars(query))
