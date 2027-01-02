@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import Column, select
+from sqlalchemy import select
 
 from quiz import backup, copies
 from quiz.config import Settings
@@ -31,7 +31,6 @@ from quiz.models import (
     Rating,
     Review,
     StudyDay,
-    TimelineEntry,
     TimelineStatus,
     TokenCount,
     Topic,
@@ -40,7 +39,13 @@ from quiz.models import (
 from quiz.web.helpers import TEMPLATES_DIR
 from quiz.web.routes import backup as backup_routes
 from tests.database_files import rows_of
-from tests.factories import make_card, make_example_card, make_source, make_topic
+from tests.factories import (
+    make_ai_chosen_card,
+    make_example_card,
+    make_source,
+    make_topic,
+    timeline_entry,
+)
 from tests.held_job import HeldJob
 from tests.quiz_page import start_quiz
 
@@ -54,7 +59,11 @@ def fill_every_table(web_db) -> None:
     """Rows in every table, and in every column a value that is not its default: a restore that leaves a
     column out puts the default there.
     """
+    # SQLite numbers rows that come without an id from 1. The first topic goes again, so that a restore that
+    # leaves out the id of a topic, notes or a card is noticed. Nothing refers to the other ids.
+    first_card = make_example_card(web_db, "free_text")
     card = make_example_card(web_db, "multiple_choice")
+    web_db.delete(first_card.topic)
     notes = card.source
     notes.topic.categories = ["history"]
     notes.topic.years_error = "The search for years broke off."
@@ -62,37 +71,16 @@ def fill_every_table(web_db) -> None:
     notes.error = "One section was skipped."
     notes.timeline_status = TimelineStatus.READ
     notes.timeline_error = "The reading for the timeline broke off."
-    notes.timeline_entries = [
-        TimelineEntry(
-            kind="ruled",
-            group_name="Kings",
-            name="Ashur",
-            when_text="about 612 BC",
-            start_year=-612,
-            end_year=-609,
-            precision="about",
-            quote="Ashur was king.",
-            web_url="https://example.com/kings",
-            web_title="List of kings",
-            looked_up=True,
-        )
-    ]
+    entry = timeline_entry("Ashur", -612, -609, precision="about", web=True)
+    entry.looked_up = True
+    notes.timeline_entries = [entry]
     ai_chosen_notes = make_source(web_db, notes.topic, ai_chosen=True)
     ai_chosen_notes.nothing_left = True
+    removed = make_ai_chosen_card(web_db, ai_chosen_notes)
     # Removed, so it does not count as a card of the quiz.
-    removed = make_card(
-        web_db,
-        ai_chosen_notes,
-        content={"other_quote": "It fell."},
-        other_source=notes,
-        ai_chosen=True,
-        explanation="Why it matters.",
-        web_url="https://example.com/fall",
-        web_title="The fall",
-        review_count=2,
-        suspended=True,
-    )
+    removed.suspended, removed.review_count = True, 2
     removed.set_aside, removed.other_answer = True, "Another answer."
+    removed.content, removed.other_source = {"other_quote": "It fell."}, notes
     web_db.add(Review(card=card, rating=Rating.GOOD, answer_text="Nineveh", feedback="Well done."))
     web_db.add(StudyDay(day=date(2026, 12, 29), cards_reviewed=1))
     web_db.add(DailyQuiz(day=date(2026, 12, 29), card_ids=[card.id], cards_done=1))
@@ -105,32 +93,18 @@ def fill_every_table(web_db) -> None:
     web_db.commit()
 
 
-def values_of_an_unfilled_column(database_file: Path, column: Column) -> list[object]:
-    """What a row has in this column when nothing filled it: the default of the database, or of the app."""
-    with closing(sqlite3.connect(database_file)) as connection:
-        query = "SELECT dflt_value FROM pragma_table_info(?) WHERE name = ?"
-        (in_database,) = connection.execute(query, (column.table.name, column.name)).fetchone()
-        values = [connection.execute(f"SELECT {in_database or 'NULL'}").fetchone()[0]]
-    if column.default is not None and column.default.is_scalar:
-        values.append(column.default.arg)
-    return values
-
-
 def test_every_column_gets_a_value_that_is_not_its_default(web_db, database_file):
     """So the tests that compare rows notice a restore that leaves a column out, also one added later."""
     fill_every_table(web_db)
 
-    rows = rows_of(database_file)
-
     only_defaults = []
-    for table in Base.metadata.sorted_tables:
-        for column in table.columns:
-            # A key has no default to differ from: it is what tells the rows apart.
-            if column.primary_key:
-                continue
-            unfilled = values_of_an_unfilled_column(database_file, column)
-            if all(row[column.name] in unfilled for row in rows[table.name]):
-                only_defaults.append(f"{table.name}.{column.name}")
+    with closing(sqlite3.connect(database_file)) as connection:
+        for table in Base.metadata.sorted_tables:
+            columns = connection.execute(f"SELECT name, dflt_value FROM pragma_table_info('{table.name}')")
+            for column, default in columns.fetchall():
+                query = f"SELECT 1 FROM {table.name} WHERE {column} IS NOT {default or 'NULL'}"
+                if connection.execute(query).fetchone() is None:
+                    only_defaults.append(f"{table.name}.{column}")
     assert only_defaults == []
 
 
