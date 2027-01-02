@@ -18,7 +18,7 @@ from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, Topic
 from quiz.web import ai_questions
-from quiz.web.routes import topics as topic_routes
+from quiz.web.routes import topic_panels
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.held_job import HeldJob
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
@@ -73,7 +73,7 @@ def waiting_searches(monkeypatch) -> list[int]:
     """Searches that are started but don't run: the ids of their special sources."""
     started = []
     monkeypatch.setattr(
-        topic_routes, "start_ai_questions", lambda request, source_id: started.append(source_id)
+        topic_panels, "start_ai_questions", lambda request, source_id: started.append(source_id)
     )
     return started
 
@@ -295,14 +295,14 @@ def test_a_tap_for_an_unknown_topic_is_404(client, fake_provider):
 
 
 def test_two_taps_at_once_start_one_search(client, web_db, topic, waiting_searches, monkeypatch):
-    mark = topic_routes.mark_ai_questions_started
+    mark = topic_panels.mark_ai_questions_started
 
     def mark_slowly(db, marked_topic):
         # Long enough for the other tap to look at the state too, if nothing holds it back.
         time.sleep(0.2)
         return mark(db, marked_topic)
 
-    monkeypatch.setattr(topic_routes, "mark_ai_questions_started", mark_slowly)
+    monkeypatch.setattr(topic_panels, "mark_ai_questions_started", mark_slowly)
 
     with ThreadPoolExecutor(2) as pool:
         responses = list(pool.map(lambda _: tap(client, topic), range(2)))

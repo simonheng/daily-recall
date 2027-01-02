@@ -23,7 +23,7 @@ from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineS
 from quiz.question_types.kinds import Kind
 from quiz.web import helpers
 from quiz.web.ai_questions import ai_questions_panel
-from quiz.web.routes import topics as topic_routes
+from quiz.web.routes import topic_panels
 from tests.factories import make_card, make_source, make_topic
 from tests.held_job import HeldJob, job_threads
 from tests.llm_settings import CLAUDE_MAKES_CARDS, OPENAI_MAKES_CARDS, llm_settings
@@ -88,7 +88,7 @@ def topic(web_db) -> Topic:
 def waiting_readings(monkeypatch) -> list[int]:
     """Readings that are started but don't run: the ids of their topics."""
     started = []
-    monkeypatch.setattr(topic_routes, "start_timeline", lambda request, topic_id: started.append(topic_id))
+    monkeypatch.setattr(topic_panels, "start_timeline", lambda request, topic_id: started.append(topic_id))
     return started
 
 
@@ -300,14 +300,14 @@ def test_only_unread_notes_are_read_and_marking_again_reads_nothing_twice(
 
 
 def test_two_taps_at_once_start_one_reading(client, topic, waiting_readings, monkeypatch):
-    mark = topic_routes.mark_timeline_reading_started
+    mark = topic_panels.mark_timeline_reading_started
 
     def mark_slowly(db, marked_topic):
         # Long enough for the other tap to look at the state too, if nothing holds it back.
         time.sleep(0.2)
         mark(db, marked_topic)
 
-    monkeypatch.setattr(topic_routes, "mark_timeline_reading_started", mark_slowly)
+    monkeypatch.setattr(topic_panels, "mark_timeline_reading_started", mark_slowly)
 
     with ThreadPoolExecutor(2) as pool:
         responses = list(pool.map(lambda _: tap(client, topic), range(2)))
@@ -1042,13 +1042,13 @@ def test_the_button_looks_up_years_without_reading_again(client, web_app, web_db
 
 def test_two_taps_at_once_start_one_search(client, web_app, web_db, kings, held_jobs, monkeypatch):
     read_without_searching(web_app, web_db, kings, KINGS)
-    mark = topic_routes.mark_timeline_reading_started
+    mark = topic_panels.mark_timeline_reading_started
 
     def mark_slowly(db, marked_topic):
         time.sleep(0.2)
         mark(db, marked_topic)
 
-    monkeypatch.setattr(topic_routes, "mark_timeline_reading_started", mark_slowly)
+    monkeypatch.setattr(topic_panels, "mark_timeline_reading_started", mark_slowly)
 
     with ThreadPoolExecutor(2) as pool:
         responses = list(pool.map(lambda _: tap(client, kings), range(2)))

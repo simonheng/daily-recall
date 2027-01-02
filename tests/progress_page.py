@@ -125,5 +125,10 @@ def assert_has_places(page: str, update: str) -> None:
         assert f'id="{element_id}"' in page, f"The page has no place for {element_id!r}."
 
 
+def left_out_panel(page: str) -> str:
+    """The text of the folded panel with the left-out cards."""
+    return visible_text(part_of(page, "left-out"))
+
+
 def visible_text(page: str) -> str:
     return " ".join(html.unescape(re.sub(r"<[^>]*>", " ", page)).split())

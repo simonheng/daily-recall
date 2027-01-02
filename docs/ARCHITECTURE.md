@@ -8,7 +8,7 @@ For everyone who wants to read or change the code. What the app is and how to ru
 ### From notes to cards
 
 Notes are pasted, or uploaded as a `.md`, `.txt`, `.pdf` or `.pages` file. [importers.py](../quiz/notes/importers.py) gets the
-plain text out of a file, and [routes/topics.py](../quiz/web/routes/topics.py) saves it with its topic.
+plain text out of a file, and [routes/notes.py](../quiz/web/routes/notes.py) saves it with its topic.
 
 The cards are then made in the background by [job.py](../quiz/generation/job.py), because a model can take minutes. It splits
 the notes into sections of about 1,500 characters ([chunking.py](../quiz/notes/chunking.py)) and asks the model for cards
@@ -548,9 +548,10 @@ From notes to saved cards, in `quiz/generation/`:
 | [app.py](../quiz/web/app.py) | Puts the app together |
 | [other_websites.py](../quiz/web/other_websites.py) | Refuses changes that another website asks for |
 | [helpers.py](../quiz/web/helpers.py) | Shared by the routes: database, templates, the colour scheme of a page, dates, the two models |
-| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and the types with four choices: multiple choice and around the same time), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
+| [routes/](../quiz/web/routes/) | One file per group of pages. Three are the quiz: `quiz.py` (home page, start, next, rate, remove, and the types with four choices: multiple choice and around the same time), `puzzles.py` (the other tap questions) and `typed_answers.py` (what you type). `topics.py` has the topics and the page of one, `notes.py` the notes of a topic and the update while cards are made from them, `topic_panels.py` the buttons of the panels about the timeline and AI-chosen questions, and their updates. `history.py` has the two history pages, `backup.py` downloading and restoring a backup |
 | [current_question.py](../quiz/web/current_question.py) | How a route that answers a card starts: with the current question as one object |
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
+| [making_panel.py](../quiz/web/making_panel.py) | What the panel on top of the topic page shows: how far the cards of new notes are, and what came of those that are done |
 | [timeline_panel.py](../quiz/web/timeline_panel.py) | What the panel "Timeline" on the topic page shows: the button, or that its work goes on, how many questions are new, and the list |
 | [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
 | [card_sections.py](../quiz/web/card_sections.py) | The sections of cards on the topic page: which cards each one has, and what its list shows |

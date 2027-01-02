@@ -22,7 +22,7 @@ from quiz.models import TimelineEntry, TimelineStatus, Topic
 from quiz.preferences import Preferences, load_preferences
 from quiz.question_types.kinds import Kind
 from quiz.timeline import merged_entries
-from quiz.web.ai_questions import CARDS_BEING_MADE_MESSAGE
+from quiz.web.making_panel import CARDS_BEING_MADE_MESSAGE
 
 PLACE_IN_TIME_OFF_MESSAGE = 'Switch on "Place in time" in Settings to make timeline questions.'
 

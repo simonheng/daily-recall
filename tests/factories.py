@@ -238,3 +238,14 @@ def make_example_card(db: Session, kind: str, topic: Topic | None = None) -> Car
         content=content,
         source_quote=source_quote,
     )
+
+
+def add_left_out_cards(
+    db: Session, source: NoteSource, count: int = 1, question: str = "A small detail?", other_answer: str = ""
+) -> list[Card]:
+    """Without another answer the cards are small details."""
+    cards = [make_card(db, source, question=question) for _ in range(count)]
+    for card in cards:
+        card.set_aside, card.other_answer = True, other_answer
+    db.commit()
+    return cards

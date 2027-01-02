@@ -6,7 +6,7 @@ import pytest
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
-from tests.factories import make_card, make_example_card, make_source, make_topic
+from tests.factories import add_left_out_cards, make_card, make_example_card, make_source, make_topic
 from tests.progress_page import ask_for_card_lists, says_cards_changed, visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
@@ -193,30 +193,30 @@ def test_unknown_card_is_404(client):
 # --- Putting a left-out card back ------------------------------------------------------------------
 
 
-def add_left_out_cards(web_db, count: int) -> list[Card]:
+@pytest.fixture
+def left_out_card(web_db) -> Card:
     source = make_source(web_db, make_topic(web_db))
-    cards = [make_card(web_db, source, question=f"Detail {number}?") for number in range(1, count + 1)]
-    for card in cards:
-        card.set_aside = True
-    web_db.commit()
-    return cards
+    (card,) = add_left_out_cards(web_db, source, question="Detail 1?")
+    return card
 
 
 def put_back(client, card: Card):
     return client.post(f"/cards/{card.id}/put-back", headers={"HX-Request": "true"})
 
 
-def test_a_left_out_card_has_the_button_to_put_it_back(client, web_db):
-    (card,) = add_left_out_cards(web_db, 1)
+def test_a_left_out_card_has_the_button_to_put_it_back(client, left_out_card):
+    page = client.get(f"/topics/{left_out_card.topic_id}").text
 
-    page = client.get(f"/topics/{card.topic_id}").text
-
-    button = f'<button class="button button-small" hx-post="/cards/{card.id}/put-back" hx-swap="none">'
+    button = (
+        f'<button class="button button-small" hx-post="/cards/{left_out_card.id}/put-back" hx-swap="none">'
+    )
     assert button in page
 
 
 def test_putting_a_card_back_brings_the_lists_and_the_new_numbers(client, web_db):
-    first, second = add_left_out_cards(web_db, 2)
+    source = make_source(web_db, make_topic(web_db))
+    (first,) = add_left_out_cards(web_db, source, question="Detail 1?")
+    (second,) = add_left_out_cards(web_db, source, question="Detail 2?")
     assert "0 cards · 2 left out" in visible_text(client.get(f"/topics/{first.topic_id}").text)
 
     response = put_back(client, first)
@@ -233,8 +233,8 @@ def test_putting_a_card_back_brings_the_lists_and_the_new_numbers(client, web_db
     assert "Detail 2? From our own judgements. Left out as a small detail. Put back" in lists
 
 
-def test_putting_a_card_back_twice_changes_nothing(client, web_db):
-    (card,) = add_left_out_cards(web_db, 1)
+def test_putting_a_card_back_twice_changes_nothing(client, web_db, left_out_card):
+    card = left_out_card
     put_back(client, card)
     lists_after_one = ask_for_card_lists(client, card.topic_id)
 
@@ -245,8 +245,8 @@ def test_putting_a_card_back_twice_changes_nothing(client, web_db):
     assert reload(web_db, card.id).set_aside is False
 
 
-def test_putting_back_forgets_the_other_answer(client, web_db):
-    (card,) = add_left_out_cards(web_db, 1)
+def test_putting_back_forgets_the_other_answer(client, web_db, left_out_card):
+    card = left_out_card
     card.other_answer = "The new oven made better bread."
     web_db.commit()
 
@@ -261,11 +261,10 @@ def test_putting_back_an_unknown_card_is_404(client):
     assert client.post("/cards/999/put-back").status_code == 404
 
 
-def test_a_card_that_was_put_back_is_in_the_quiz(client, web_db):
-    (card,) = add_left_out_cards(web_db, 1)
+def test_a_card_that_was_put_back_is_in_the_quiz(client, left_out_card):
     assert "Start today's quiz" not in visible_text(client.get("/").text)
 
-    put_back(client, card)
+    put_back(client, left_out_card)
 
     assert "Detail 1?" in start_quiz(client).text
 

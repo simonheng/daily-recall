@@ -19,9 +19,11 @@ from quiz.web.routes import (
     backup,
     cards,
     history,
+    notes,
     puzzles,
     quiz,
     settings_page,
+    topic_panels,
     topics,
     typed_answers,
 )
@@ -75,6 +77,8 @@ def create_app(
     app.include_router(puzzles.router)
     app.include_router(typed_answers.router)
     app.include_router(topics.router)
+    app.include_router(notes.router)
+    app.include_router(topic_panels.router)
     app.include_router(cards.router)
     app.include_router(history.router)
     app.include_router(settings_page.router)

@@ -11,6 +11,7 @@ from quiz.library import UNFINISHED_STATUSES, ai_chosen_source, count_ai_chosen_
 from quiz.models import SourceStatus, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
+from quiz.web.making_panel import CARDS_BEING_MADE_MESSAGE
 
 # The card makers that can't search the internet, as the reason names them.
 NAMES_WITHOUT_SEARCH = {"ollama": "Ollama", "openai": "OpenAI"}
@@ -20,7 +21,6 @@ SWITCHED_OFF_MESSAGE = "AI-chosen questions are switched off in Settings."
 MULTIPLE_CHOICE_OFF_MESSAGE = (
     "AI-chosen questions are multiple choice, and those are switched off in Settings."
 )
-CARDS_BEING_MADE_MESSAGE = "Cards are being made from your notes. You can use this when they are done."
 NO_QUESTIONS_MESSAGE = "Add notes first. Your questions show what to look for."
 NOTHING_LEFT_MESSAGE = (
     "No more questions were found that are good enough. Add notes to this topic to try again."
