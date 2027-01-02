@@ -476,9 +476,11 @@ def test_grey_without_any_question(client, web_db, fake_provider):
     assert_grey(client, topic, fake_provider, NO_QUESTIONS)
 
 
-def test_removed_and_left_out_questions_are_questions(client, web_db):
+@pytest.mark.parametrize("column", ["suspended", "set_aside"], ids=["removed", "left out"])
+def test_removed_and_left_out_questions_are_questions(client, web_db, column):
     topic = make_topic(web_db)
-    make_card(web_db, make_source(web_db, topic), suspended=True)
+    card = make_card(web_db, make_source(web_db, topic))
+    setattr(card, column, True)
     web_db.commit()
 
     assert not is_grey(topic_page(client, topic.id), "ai-questions")

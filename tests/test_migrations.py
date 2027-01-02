@@ -346,7 +346,7 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
 
     number, definitions, rows = contents(old_database)
     assert number == DATABASE_VERSION == 6
-    assert "daily_quizzes" in definitions
+    assert "timeline_entries" in definitions
     assert {name: len(table_rows) for name, table_rows in rows.items() if table_rows} == {
         name: len(table_rows) for name, table_rows in before[2].items()
     }

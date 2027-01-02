@@ -71,7 +71,11 @@ def with_new_columns(old_rows: dict[str, list[dict]], since: dict) -> dict[str, 
     updated = dict(old_rows)
     for addition in ADDITIONS[ADDITIONS.index(since) :]:
         for table, new_values in addition.items():
-            updated[table] = [row | new_values for row in updated.get(table, [])]
+            rows = updated.get(table, [])
+            # The merge would hide a column that was not dropped.
+            has_new_column = any(new_values.keys() & row.keys() for row in rows)
+            assert not has_new_column, f"The old database already has a new column in {table}"
+            updated[table] = [row | new_values for row in rows]
     return updated
 
 
