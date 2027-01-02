@@ -225,7 +225,7 @@ def test_uploading_notes(client, web_db):
     assert_refused(upload(FOREIGN))
     assert note_count() == 0
 
-    assert upload(OWN).status_code == 303
+    assert upload(OWN).status_code == 200
     assert note_count() == 1
 
 

@@ -26,7 +26,7 @@
 {% endif %}
 
 {% if in_progress or finished_notes %}
-  <details class="panel folded"{% if notes_error or pasted_text %} open{% endif %}>
+  <details class="panel folded">
     <summary>Add more notes</summary>
     {% include "partials/add_notes_form.html" %}
   </details>

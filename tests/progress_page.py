@@ -1,5 +1,6 @@
 """For tests that read the topic page and its parts, also those that ask for their own updates: while cards
-are being made, and when the cards of a topic changed or are searched.
+are being made, and when the cards of a topic changed or are searched. Also for tests that add notes with
+the form on that page.
 
 The tests can't run HTMX, so asking for an update also checks what HTMX needs to put the answer in place.
 """
@@ -55,6 +56,22 @@ def topic_page(client: TestClient, topic_id: int) -> str:
     response = client.get(f"/topics/{topic_id}")
     assert response.status_code == 200
     return response.text
+
+
+def send_notes(client: TestClient, topic_id: int, text: str = "", files: dict | None = None) -> str:
+    """What the form "Add notes" does with notes it can use. Returns the page it leads to."""
+    response = client.post(
+        f"/topics/{topic_id}/notes",
+        data={"pasted_text": text},
+        files=files,
+        headers={"HX-Request": "true"},
+    )
+    assert response.status_code == 200
+    url = response.headers["HX-Redirect"]
+    assert url.startswith(f"/topics/{topic_id}?added=")
+    page = client.get(url)
+    assert page.status_code == 200
+    return page.text
 
 
 def is_grey(page: str, panel_id: str) -> bool:

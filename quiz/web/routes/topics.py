@@ -51,7 +51,6 @@ from quiz.web.helpers import (
     fingerprint,
     get_or_404,
     htmx_redirect,
-    is_htmx_request,
     open_db,
     quiz_button_context,
     start_ai_questions,
@@ -126,7 +125,7 @@ def card_list(request: Request, topic_id: int, section_name: str, search: str = 
     with open_db(request) as db:
         topic = get_or_404(db, Topic, topic_id)
         shown = show_section(db, topic.id, section, search)
-        context = {"is_update": True, "shown": shown, **note_lists_context(db, topic)}
+        context = {"is_oob": True, "shown": shown, **note_lists_context(db, topic)}
         return templates.TemplateResponse(request, "partials/card_lists_update.html", context)
 
 
@@ -173,6 +172,9 @@ def add_notes(
 ) -> Response:
     """Store pasted or uploaded notes and start generating cards from them in the background.
 
+    The answer loads the topic page, or is the form alone with what is wrong. Both have status 200, as HTMX
+    only swaps in a successful response.
+
     A plain (not async) function on purpose: FastAPI runs it in a worker thread, so reading a
     large file does not hold up other requests.
     """
@@ -187,16 +189,14 @@ def add_notes(
         try:
             name, text = notes_from_form(pasted_text, filename, file_data)
         except NoteImportError as error:
-            return render_notes_error(request, db, topic, str(error), pasted_text)
+            context = {"topic": topic, "notes_error": str(error), "pasted_text": pasted_text}
+            return templates.TemplateResponse(request, "partials/add_notes_form.html", context)
         source = add_note_source(db, topic, name, text)
         source_id = source.id
 
     # The source must be committed before the generation job, which uses its own database session, reads it.
     start_card_generation(request, source_id)
-    url = added_notes_url(topic_id, source_id)
-    if is_htmx_request(request):
-        return htmx_redirect(url)
-    return RedirectResponse(url, status_code=303)
+    return htmx_redirect(added_notes_url(topic_id, source_id))
 
 
 @router.get("/topics/{topic_id}/progress")
@@ -230,7 +230,7 @@ def making_progress(
             "lists_changed": lists_changed,
             "timeline": timeline_panel(app_settings(request), db, topic),
             "ai_panel": ai_questions_panel(app_settings(request), db, topic),
-            "panel_is_oob": True,
+            "is_oob": True,
             **panel_context(db, topic, in_progress, ids_done),
         }
         headers = CARDS_CHANGED if lists_changed else None
@@ -264,7 +264,7 @@ def read_notes_for_timeline(request: Request, topic_id: int) -> Response:
         if starts:
             start_timeline(request, topic_id)
 
-    context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
+    context = {"topic": topic, "timeline": panel, "is_oob": False}
     return templates.TemplateResponse(request, "partials/timeline_update.html", context)
 
 
@@ -282,7 +282,7 @@ def timeline_progress(request: Request, topic_id: int, cards_before: int = 0) ->
             return htmx_redirect(f"/topics/{topic_id}")
         if panel.is_busy:
             return unchanged()
-        context = {"topic": topic, "timeline": panel, "panel_is_oob": False}
+        context = {"topic": topic, "timeline": panel, "is_oob": False}
         return templates.TemplateResponse(
             request, "partials/timeline_update.html", context, headers=CARDS_CHANGED
         )
@@ -300,14 +300,14 @@ def ask_for_ai_questions(request: Request, topic_id: int) -> Response:
         topic = get_or_404(db, Topic, topic_id)
         panel = ai_questions_panel(settings, db, topic)
         # Again, because the page the button is on can be old.
-        if not panel.is_searching and not panel.why_grey:
+        if panel.can_start:
             source_id = mark_ai_questions_started(db, topic).id
             # Read before the search runs, so the page waits for it, also when it is over at once.
             panel = ai_questions_panel(settings, db, topic)
 
     if source_id is not None:
         start_ai_questions(request, source_id)
-    context = {"topic": topic, "ai_panel": panel, "panel_is_oob": False}
+    context = {"topic": topic, "ai_panel": panel, "is_oob": False}
     return templates.TemplateResponse(request, "partials/ai_questions.html", context)
 
 
@@ -321,9 +321,9 @@ def ai_questions_progress(request: Request, topic_id: int, cards_before: int = 0
         if topic is None:
             return htmx_redirect("/topics")
         panel = ai_questions_panel(app_settings(request), db, topic, cards_before)
-        if panel.is_searching:
+        if panel.is_busy:
             return unchanged()
-        context = {"topic": topic, "ai_panel": panel, "panel_is_oob": False}
+        context = {"topic": topic, "ai_panel": panel, "is_oob": False}
         return templates.TemplateResponse(
             request, "partials/ai_questions.html", context, headers=CARDS_CHANGED
         )
@@ -381,14 +381,6 @@ def notes_from_form(pasted_text: str, filename: str, file_data: bytes) -> tuple[
     if pasted_text.strip():
         return PASTED_NOTES_NAME, pasted_text.strip()
     raise NoteImportError("Paste some notes or choose a file to upload.")
-
-
-def render_notes_error(request: Request, db: Session, topic: Topic, error: str, pasted_text: str) -> Response:
-    """HTMX only swaps in a successful response, so it gets the form alone, with status 200."""
-    if is_htmx_request(request):
-        context = {"topic": topic, "notes_error": error, "pasted_text": pasted_text}
-        return templates.TemplateResponse(request, "partials/add_notes_form.html", context)
-    return render_topic_page(request, db, topic, notes_error=error, pasted_text=pasted_text, status_code=400)
 
 
 def added_notes_url(topic_id: int, source_id: int) -> str:
@@ -471,15 +463,7 @@ def render_topic_edit_form(
     return templates.TemplateResponse(request, "partials/topic_edit_form.html", context)
 
 
-def render_topic_page(
-    request: Request,
-    db: Session,
-    topic: Topic,
-    notes_error: str = "",
-    pasted_text: str = "",
-    status_code: int = 200,
-    added: str = "",
-) -> Response:
+def render_topic_page(request: Request, db: Session, topic: Topic, added: str = "") -> Response:
     in_progress = notes_in_progress(db, topic)
     ids_now = {notes.source_id for notes in in_progress}
     # Compared as text, so anything that is not the id of notes of this topic matches nothing.
@@ -488,14 +472,14 @@ def render_topic_page(
     }
     context = {
         "topic": topic,
-        "notes_error": notes_error,
-        "pasted_text": pasted_text,
-        "is_update": False,
+        # The form "Add notes" is empty on a page. Only its own answer has something to say in it.
+        "notes_error": "",
+        "pasted_text": "",
+        "is_oob": False,
         "timeline": timeline_panel(app_settings(request), db, topic),
         "ai_panel": ai_questions_panel(app_settings(request), db, topic),
-        "panel_is_oob": False,
         "card_sections": show_page_sections(db, topic),
         **panel_context(db, topic, in_progress, added_and_done),
         **note_lists_context(db, topic),
     }
-    return templates.TemplateResponse(request, "topic.html", context, status_code=status_code)
+    return templates.TemplateResponse(request, "topic.html", context)

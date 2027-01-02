@@ -3,7 +3,7 @@
    update every 2 seconds. An update about notes puts it in its place with hx-swap-oob. #}
 <div id="timeline"
      {%- if timeline.is_busy %} hx-get="/topics/{{ topic.id }}/timeline/progress?cards_before={{ timeline.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
-     {%- if panel_is_oob %} hx-swap-oob="true"{% endif %}>
+     {%- if is_oob %} hx-swap-oob="true"{% endif %}>
   {% if timeline.is_busy %}
     <p class="making-line">
       <span class="spinner" aria-hidden="true"></span>

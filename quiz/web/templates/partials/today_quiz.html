@@ -1,5 +1,5 @@
 {# The quiz button on Today, or why there is none. #}
-<div id="today-quiz"{% if is_update %} hx-swap-oob="true"{% endif %}>
+<div id="today-quiz"{% if is_oob %} hx-swap-oob="true"{% endif %}>
   {% if quiz and quiz.is_finished %}
     <p class="lead">Today's quiz is done.</p>
     {% include "partials/after_quiz.html" %}

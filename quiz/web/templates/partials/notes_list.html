@@ -1,5 +1,5 @@
 {# The wrapper is there without notes too, so an update has a place to go. #}
-<div id="notes"{% if is_update %} hx-swap-oob="true"{% endif %}>
+<div id="notes"{% if is_oob %} hx-swap-oob="true"{% endif %}>
   {% if sources %}
     <section class="panel">
       <h2>Notes</h2>

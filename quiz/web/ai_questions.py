@@ -29,11 +29,16 @@ NOTHING_LEFT_MESSAGE = (
 
 @dataclass(frozen=True)
 class AiQuestionsPanel:
-    is_searching: bool
+    is_busy: bool  # The internet is being searched.
     why_grey: str  # "" when the button works.
     error: str
     new_count: int | None  # Only right after a search.
     card_count: int  # Goes along with an update, to know later how many are new.
+
+    @property
+    def can_start(self) -> bool:
+        """Whether a tap starts a search now."""
+        return not self.is_busy and not self.why_grey
 
 
 def ai_questions_panel(
@@ -48,7 +53,7 @@ def ai_questions_panel(
         db.refresh(source)
         if source.status in UNFINISHED_STATUSES:
             return AiQuestionsPanel(
-                is_searching=True, why_grey="", error="", new_count=None, card_count=card_count
+                is_busy=True, why_grey="", error="", new_count=None, card_count=card_count
             )
 
     reason = why_grey(settings, db, topic)
@@ -59,7 +64,7 @@ def ai_questions_panel(
         # Counted again: the search can have ended just after the count above.
         new_count = count_ai_chosen_cards(db, topic.id) - cards_before
     return AiQuestionsPanel(
-        is_searching=False, why_grey=reason, error=error, new_count=new_count, card_count=card_count
+        is_busy=False, why_grey=reason, error=error, new_count=new_count, card_count=card_count
     )
 
 

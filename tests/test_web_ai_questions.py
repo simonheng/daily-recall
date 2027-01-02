@@ -28,6 +28,7 @@ from tests.progress_page import (
     is_grey,
     part_of,
     says_cards_changed,
+    send_notes,
     topic_page,
     update_urls,
     visible_text,
@@ -544,7 +545,7 @@ def test_two_new_ones_do_not_make_it_grey(client, topic, fake_provider):
 def test_new_cards_from_added_notes_make_it_work_again(client, topic, fake_provider, nothing_left):
     queue_cards_from_notes(fake_provider)
 
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
+    send_notes(client, topic.id, NOTES)
 
     assert not is_grey(topic_page(client, topic.id), "ai-questions")
 
@@ -567,7 +568,7 @@ def test_new_cards_from_notes_that_then_crashed_make_it_work_again(
     # The two answers to the card requests stay, and the request after them breaks the job.
     fake_provider.responses[2:] = [RuntimeError("boom")]
 
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
+    send_notes(client, topic.id, NOTES)
 
     page = topic_page(client, topic.id)
     assert "Something went wrong: boom" in page
@@ -575,7 +576,7 @@ def test_new_cards_from_notes_that_then_crashed_make_it_work_again(
 
 
 def test_notes_that_give_no_cards_leave_it_grey(client, topic, fake_provider, nothing_left):
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
+    send_notes(client, topic.id, NOTES)
 
     page = topic_page(client, topic.id)
 

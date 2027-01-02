@@ -33,6 +33,7 @@ from tests.progress_page import (
     is_grey,
     part_of,
     says_cards_changed,
+    send_notes,
     topic_page,
     update_urls,
     visible_text,
@@ -167,10 +168,10 @@ def test_new_notes_make_no_extra_request(client, web_db, fake_provider):
     plain = make_topic(web_db, title="Plain")
     marked = make_history_topic(web_db)
 
-    client.post(f"/topics/{plain.id}/notes", data={"pasted_text": FIRST_NOTES})
+    send_notes(client, plain.id, FIRST_NOTES)
     requests_of_plain = [call.system for call in fake_provider.calls]
     fake_provider.calls.clear()
-    client.post(f"/topics/{marked.id}/notes", data={"pasted_text": SECOND_NOTES})
+    send_notes(client, marked.id, SECOND_NOTES)
 
     assert len(fake_provider.calls) == len(requests_of_plain)
     assert TIMELINE_SYSTEM_PROMPT not in [call.system for call in fake_provider.calls]

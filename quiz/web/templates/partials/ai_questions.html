@@ -2,9 +2,9 @@
    Then it asks for its own update every 2 seconds. An update about notes puts it in its place with
    hx-swap-oob; in its own update HTMX would throw a part marked like that away. #}
 <div id="ai-questions"
-     {%- if ai_panel.is_searching %} hx-get="/topics/{{ topic.id }}/ai-questions/progress?cards_before={{ ai_panel.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
-     {%- if panel_is_oob %} hx-swap-oob="true"{% endif %}>
-  {% if ai_panel.is_searching %}
+     {%- if ai_panel.is_busy %} hx-get="/topics/{{ topic.id }}/ai-questions/progress?cards_before={{ ai_panel.card_count }}" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}
+     {%- if is_oob %} hx-swap-oob="true"{% endif %}>
+  {% if ai_panel.is_busy %}
     <p class="making-line">
       <span class="spinner" aria-hidden="true"></span>
       Searching the internet for questions. This can take a few minutes, and you can leave this page.

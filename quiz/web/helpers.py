@@ -226,10 +226,6 @@ def htmx_redirect(url: str) -> Response:
     return Response(status_code=200, headers={"HX-Redirect": url})
 
 
-def is_htmx_request(request: Request) -> bool:
-    return request.headers.get("HX-Request") == "true"
-
-
 def fingerprint(*shown: object) -> str:
     """A short name for what a page shows. An update sends it back, to learn whether anything changed."""
     return hashlib.sha256(repr(shown).encode()).hexdigest()[:12]

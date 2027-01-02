@@ -61,7 +61,7 @@ def today_progress(request: Request, shown: str = "") -> Response:
         context = today_context(db)
         if context["topics_in_progress"] and context["fingerprint"] == shown:
             return unchanged()
-        context["is_update"] = True
+        context["is_oob"] = True
         return templates.TemplateResponse(request, "partials/today_progress_update.html", context)
 
 
@@ -157,5 +157,5 @@ def today_context(db: Session) -> dict:
         **button,
         "topics_in_progress": topics,
         "fingerprint": fingerprint(button["cards_for_today"], quiz_shown, topics_shown),
-        "is_update": False,
+        "is_oob": False,
     }

@@ -9,6 +9,7 @@ from quiz.llm.fake import FakeProvider
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.kinds import Kind
 from tests.factories import make_example_card, make_source, make_topic
+from tests.progress_page import send_notes
 from tests.quiz_page import start_quiz
 from tests.raw_cards import (
     GOOD_ANSWER,
@@ -54,7 +55,7 @@ def test_adding_notes_asks_only_the_card_maker_also_for_a_comparison(
     for _ in range(3):
         card_maker.queue(NOTHING_SUITABLE)
 
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": STOIC_NOTES})
+    send_notes(client, topic.id, STOIC_NOTES)
 
     assert len(card_maker.calls) == 3
     assert card_maker.calls[-1].system == COMPARISON_PROMPT.system
@@ -83,7 +84,7 @@ def test_the_answer_checker_only_grades_the_other_answer_to_a_new_card(
     if grades:
         answer_checker.queue({"verdict": "wrong", "feedback": ""})
 
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": STOIC_NOTES})
+    send_notes(client, topic.id, STOIC_NOTES)
 
     assert [call.system for call in answer_checker.calls] == [GRADING_SYSTEM_PROMPT] * grades
     assert card_maker.responses == []
@@ -145,7 +146,7 @@ def test_a_card_maker_that_fails_leaves_the_quiz_working(client, web_db, card_ma
         card_maker.queue(LLMError("It is down."))
     answer_checker.queue(CORRECT)
 
-    topic_page = client.post(f"/topics/{topic_id}/notes", data={"pasted_text": STOIC_NOTES}).text
+    topic_page = send_notes(client, topic_id, STOIC_NOTES)
 
     assert "No cards made" in topic_page
     assert "There is a problem with the model that makes the cards. It is down." in topic_page

@@ -1,6 +1,7 @@
 {# HTMX sends it, so the button can say that it is busy. After a mistake the server sends this form back, and
-   "show:top" scrolls to the message at its top. #}
-<form method="post" action="/topics/{{ topic.id }}/notes" enctype="multipart/form-data" class="stacked-form"
+   "show:top" scrolls to the message at its top. "method" and "action" are for a browser where HTMX did not
+   load: it would send the form as GET, and the notes would end up in the address. #}
+<form method="post" action="/topics/{{ topic.id }}/notes" class="stacked-form"
       hx-post="/topics/{{ topic.id }}/notes" hx-encoding="multipart/form-data" hx-swap="outerHTML show:top"
       hx-disabled-elt="find button">
   {% if notes_error %}<p class="error" role="alert">{{ notes_error }}</p>{% endif %}

@@ -17,6 +17,7 @@ from tests.progress_page import (
     ask_for_update,
     part_of,
     says_cards_changed,
+    send_notes,
     topic_page,
     update_urls,
     visible_text,
@@ -268,14 +269,13 @@ def test_pasted_notes_become_cards(client, web_db, fake_provider):
     web_db.commit()
     queue_kept_card(fake_provider, typed_card())
 
-    response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES})
+    page = send_notes(client, topic.id, NOTES)
 
-    assert response.status_code == 200
-    assert "Where does disturbance come from?" in response.text
+    assert "Where does disturbance come from?" in page
     source = web_db.scalars(select(NoteSource)).one()
     assert source.name == "Pasted notes"
     assert source.status == SourceStatus.DONE
-    assert "1 card" in response.text
+    assert "1 card" in page
 
 
 def test_uploaded_markdown_file_is_named_after_the_file(client, web_db, fake_provider):
@@ -284,33 +284,11 @@ def test_uploaded_markdown_file_is_named_after_the_file(client, web_db, fake_pro
     queue_kept_card(fake_provider, typed_card())
 
     files = {"notes_file": ("topic-one.md", NOTES.encode(), "text/markdown")}
-    client.post(f"/topics/{topic.id}/notes", data={"pasted_text": ""}, files=files)
+    send_notes(client, topic.id, files=files)
 
     source = web_db.scalars(select(NoteSource)).one()
     assert source.name == "topic-one.md"
     assert source.text == NOTES
-
-
-def test_unsupported_file_shows_the_importer_message(client, web_db):
-    topic = make_topic(web_db)
-    web_db.commit()
-
-    files = {"notes_file": ("notes.docx", b"binary", "application/octet-stream")}
-    response = client.post(f"/topics/{topic.id}/notes", files=files)
-
-    assert response.status_code == 400
-    assert "Can&#39;t read" in response.text
-    assert web_db.scalars(select(NoteSource)).all() == []
-
-
-def test_submitting_nothing_asks_for_notes(client, web_db):
-    topic = make_topic(web_db)
-    web_db.commit()
-
-    response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": "   "})
-
-    assert response.status_code == 400
-    assert "Paste some notes" in response.text
 
 
 def test_delete_note_source_removes_its_cards(client, web_db):
@@ -764,7 +742,7 @@ def test_cards_made_before_the_page_loads_are_announced_on_top(client, web_db, f
     web_db.commit()
     queue_kept_card(fake_provider, typed_card())
 
-    page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
+    page = send_notes(client, topic.id, NOTES)
 
     assert "<h2>1 card ready</h2>" in panel_of(page)
     assert "Start today's quiz" in visible_text(panel_of(page))
@@ -778,7 +756,7 @@ def test_a_failure_before_the_page_loads_is_told_on_top(client, web_db):
     topic = make_topic(web_db)
     web_db.commit()
 
-    page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
+    page = send_notes(client, topic.id, NOTES)
 
     panel = panel_of(page)
     assert "<h2>No cards made</h2>" in panel
@@ -1094,7 +1072,7 @@ def test_cards_left_out_before_the_page_loads_are_announced_on_top(client, web_d
     fake_provider.queue(importance_answer("1"))
     fake_provider.queue(NOTHING_SUITABLE)
 
-    page = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": NOTES}).text
+    page = send_notes(client, topic.id, NOTES)
 
     assert "<h2>No cards for the quiz</h2>" in panel_of(page)
     assert "1 card was left out." in visible_text(panel_of(page))
@@ -1145,6 +1123,8 @@ def test_the_button_says_adding_and_cannot_be_pressed_twice(client, web_db):
     page = topic_page(client, topic.id)
 
     assert f'hx-post="/topics/{topic.id}/notes"' in page
+    # Without HTMX the browser sends the form itself, and as GET the notes would be in the address.
+    assert f'<form method="post" action="/topics/{topic.id}/notes"' in page
     # After a mistake the new form takes the place of this one.
     assert 'hx-swap="outerHTML show:top"' in page
     assert 'hx-encoding="multipart/form-data"' in page
@@ -1182,25 +1162,10 @@ def test_htmx_gets_the_form_back_with_the_error(client, web_db, data, files, mes
     topic = make_topic(web_db)
     web_db.commit()
 
-    response = client.post(
-        f"/topics/{topic.id}/notes", data=data, files=files, headers={"HX-Request": "true"}
-    )
+    response = client.post(f"/topics/{topic.id}/notes", data=data, files=files)
 
     assert response.status_code == 200
     assert response.text.lstrip().startswith("<form")
     assert message in response.text
     assert data["pasted_text"] in response.text
     assert web_db.scalars(select(NoteSource)).all() == []
-
-
-@pytest.mark.parametrize("pasted_text", ["", "Kept text"])
-def test_the_folded_form_is_open_when_it_has_something_to_show(client, web_db, pasted_text):
-    topic = make_topic(web_db)
-    make_notes(web_db, topic)
-
-    files = {"notes_file": ("notes.docx", b"binary", "application/octet-stream")}
-    response = client.post(f"/topics/{topic.id}/notes", data={"pasted_text": pasted_text}, files=files)
-
-    assert response.status_code == 400
-    assert re.search(r"<details[^>]* open", response.text)
-    assert "Can&#39;t read" in response.text
