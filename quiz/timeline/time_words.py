@@ -1,6 +1,6 @@
 """What the words of a time mean, such as "the 14th century BC": the numbers in them, the era, and the years
-that a number covers. Only words and numbers, without database or model. quiz/timeline.py uses it to check
-what a model says about a time against the words of the notes.
+that a number covers. Only words and numbers, without database or model. checks.py uses it to check what
+a model says about a time against the words of the notes.
 """
 
 import re

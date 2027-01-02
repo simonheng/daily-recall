@@ -10,10 +10,11 @@ from sqlalchemy.orm import Session
 from quiz.generation import timeline_job
 from quiz.generation.background import a_job_is_running, mark_interrupted_sources_failed, start_thread
 from quiz.generation.timeline_job import is_running, run_timeline, thread_key
-from quiz.library import delete_note_source, delete_topic, mark_timeline_reading_started
+from quiz.library import delete_note_source, delete_topic
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeCall, FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
+from quiz.timeline.database import mark_timeline_reading_started
 from tests.factories import make_source, make_topic
 from tests.held_job import HeldJob
 from tests.raw_cards import (

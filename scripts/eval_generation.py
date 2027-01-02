@@ -32,7 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from quiz.cards.checks import GeneratedCard
 from quiz.config import get_settings
 from quiz.generation.comparisons import most_related_sections
-from quiz.generation.timeline import questions_about
+from quiz.generation.timeline_questions import questions_about
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.card_requests import logger as card_request_logger
@@ -46,8 +46,7 @@ from quiz.models import TimelineEntry
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND
-from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era
-from quiz.timeline import logger as timeline_logger
+from quiz.timeline.entries import copy_lookups, things_to_look_up, uses_common_era
 
 SAMPLES_DIR = Path(__file__).resolve().parent.parent / "samples"
 
@@ -303,6 +302,8 @@ def main() -> int:
 
     settings = get_settings()
     drop_counter = DropCounter()
+    # By name: every module of quiz/timeline/ has a logger of its own, which passes its messages on to this.
+    timeline_logger = logging.getLogger("quiz.timeline")
     for logger in [card_request_logger, fairness_logger, timeline_reading_logger, timeline_logger]:
         logger.setLevel(logging.INFO)
         logger.addHandler(drop_counter)

@@ -12,8 +12,9 @@ from dataclasses import replace
 from fastapi import APIRouter, Request
 from fastapi.responses import Response
 
-from quiz.library import mark_ai_questions_started, mark_timeline_reading_started
+from quiz.library import mark_ai_questions_started
 from quiz.models import Topic
+from quiz.timeline.database import mark_timeline_reading_started
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.helpers import (
     CARDS_CHANGED,

@@ -226,11 +226,11 @@ loose facts. So a section often gives no puzzle, on purpose: most notes do not h
 Called "Place in time" on the pages. "Kings and queens of England: who ruled when?" with the times in order, such as
 "from 1485 to 1509", and the names shuffled. It plays like match pairs, with its own words on the page. The edit form has "Name 1", "When 1" and so on.
 
-No model writes these cards. The button "Make timeline questions" of a topic marked as History or Philosophy reads its
-unread notes for the [timeline](ARCHITECTURE.md#the-timeline), looks up the [years that are
+No model writes these cards. The button "Make timeline questions" of a topic marked as History or Philosophy reads its unread
+notes for the [timeline](ARCHITECTURE.md#the-timeline), looks up the [years that are
 missing](#years-that-the-notes-dont-have), and the app then makes the questions from what is on it
-([generation/timeline.py](../quiz/generation/timeline.py)), also when not all notes could be read. With "Place in time"
-switched off in Settings, the button is grey and says to switch it on, and nothing is read or searched.
+([timeline_questions.py](../quiz/generation/timeline_questions.py)), also when not all notes could be read. With "Place in
+time" switched off in Settings, the button is grey and says to switch it on, and nothing is read or searched.
 
 - **One kind per question**, and for people one group: a king and a battle never share one, as most battles fall inside a
   reign. The app writes the question: "<group>: who ruled when?", "who lived when?" or "who worked when?" for people, and
@@ -531,7 +531,8 @@ What a type holds and can do is in its file in `quiz/question_types/`, and what 
    - Its fields are what is stored in `Card.content`. Where its checks go is in [Rules the code keeps](#rules-the-code-keeps).
    - It may use `quiz/notes/`, `quiz/models.py`, and of `quiz/llm/` only `base.py`, `schemas.py`, `card_prompts.py`,
      `answer_prompts.py`, `puzzle_checks.py` and `grading.py`. The requests in the other files there use `quiz/cards/`, and
-     that uses the types, so importing them would be a circle.
+     that uses the types, so importing them would be a circle. Nor may it use `quiz/timeline/`, whose `database.py` uses the
+     registry of the types.
 3. Add the class to the list in `quiz/question_types/registry.py`. The app and the tests now stop with a message when the
    class has no name, no label, or not all methods of `PlacementQuestion`. They can't name what the next steps add: until
    those are done, some tests fail with a less clear message.
@@ -544,7 +545,7 @@ What a type holds and can do is in its file in `quiz/question_types/`, and what 
      `SPECIAL_CARDS` in `tests/raw_cards.py`. Should the LLM also judge its cards? Then give the class a `puzzle_check` and a
      `puzzle_text`.
    - From the timeline, without a model: give the class `from_timeline`, and make the cards in
-     `quiz/generation/timeline.py`.
+     `quiz/generation/timeline_questions.py`.
 6. Does it store something? Then add an example to `CONTENT_EXAMPLES` in `tests/factories.py`.
 7. How is it answered? A route names the classes it takes in `must_be`, and refuses all others. Where a class has to be
    added and is not, the answer is refused, and no test notices.

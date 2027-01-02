@@ -116,24 +116,24 @@ England", so that one group does not get two names. Notes are saved as a whole o
 reading stops, what was read stays, and the button tries again. The panel tells what went wrong. Like a search for
 AI-chosen questions, a reading is started under a lock, so a double tap starts one, and a restore is refused while it runs.
 
-**Every thing is checked** ([timeline.py](../quiz/timeline.py)), so that no year comes from the model's own knowledge.
-The quote must be in the notes. It must hold the words that say the time, and for a person or an empire also the name.
-The model's years must be numbers that those words can mean: "1914-18" means 1914 and 1918, and "the fifth century BC"
-means the fifth century. "BC" or "AD" in the words counts before what the model says, except that in "from 27 BC to 14"
-the one "BC" may be for the first year alone. A number such as "5th" that is no century is not a year, a century above
-21 is none, and a millennium or a stretch of time such as "200 years later" has no place on the timeline. The end can't
-be before the start, and the name of an event can't hold its year. A thing that fails is dropped and logged. People and
-empires without a year are kept, events without one are not.
+**Every thing is checked** ([timeline/checks.py](../quiz/timeline/checks.py)), so that no year comes from the model's
+own knowledge. The quote must be in the notes. It must hold the words that say the time, and for a person or an empire
+also the name. The model's years must be numbers that those words can mean: "1914-18" means 1914 and 1918, and "the
+fifth century BC" means the fifth century. "BC" or "AD" in the words counts before what the model says, except that in
+"from 27 BC to 14" the one "BC" may be for the first year alone. A number such as "5th" that is no century is not a
+year, a century above 21 is none, and a millennium or a stretch of time such as "200 years later" has no place on the
+timeline. The end can't be before the start, and the name of an event can't hold its year. A thing that fails is dropped
+and logged. People and empires without a year are kept, events without one are not.
 
 The words for the time are saved without a leading "in", so "In 879" is "879", and the times of a question look alike.
 "In or around 879" stays as it is.
 
-**The list** is made when the page is shown: each name and kind once, in order of time, with the time in the words of
-the notes, and the things without a year after them. When the notes give one thing different years, it is left out.
-Exact years and a century do not differ, so the exact ones stay. Nor does an event of one year differ from the same one
-over several years that starts in it. A person with years, such as when they lived, is not listed a second time without
-years, such as when they ruled. The list is folded away, and an update replaces only its number and its rows, so it
-stays as you left it.
+**The list** ([entries.py](../quiz/timeline/entries.py)) is made when the page is shown: each name and kind once, in
+order of time, with the time in the words of the notes, and the things without a year after them. When the notes give
+one thing different years, it is left out. Exact years and a century do not differ, so the exact ones stay. Nor does an
+event of one year differ from the same one over several years that starts in it. A person with years, such as when they
+lived, is not listed a second time without years, such as when they ruled. The list is folded away, and an update
+replaces only its number and its rows, so it stays as you left it.
 
 **Missing years.** People and empires that the notes give no year are looked up on the internet after the reading, when
 the card maker can search and AI-chosen questions are on. It is one request per tap, for at most 12 names, with at most
@@ -147,13 +147,13 @@ one. After a restart the button is there again. A failure is shown above the but
 rules are in [QUESTION-TYPES.md](QUESTION-TYPES.md#years-that-the-notes-dont-have).
 
 **The questions** are made when the reading and the search are over, also after a failure, by the app and without a
-model ([generation/timeline.py](../quiz/generation/timeline.py)): it compares the years. Which things go in one
+model ([timeline_questions.py](../quiz/generation/timeline_questions.py)): it compares the years. Which things go in one
 question, and when nothing is asked twice, is in [QUESTION-TYPES.md](QUESTION-TYPES.md#timeline). While AI-chosen
 questions are off, they are made from the years of the notes alone. Each question holds its own names, times and quotes,
 so nothing that happens to the list changes it. When another topic has a timeline too, a few [questions about both of
-them](QUESTION-TYPES.md#questions-about-two-topics) are made as well. The panel says how many are new, and waits until they are saved. After
-that it says that they are in "Timeline questions". With all notes read, all years looked up and no question, it says
-that one takes at least three people, or three events, whose years give a clear order.
+them](QUESTION-TYPES.md#questions-about-two-topics) are made as well. The panel says how many are new, and waits until
+they are saved. After that it says that they are in "Timeline questions". With all notes read, all years looked up and
+no question, it says that one takes at least three people, or three events, whose years give a clear order.
 
 Questions can be missing although all notes are read, such as after deleting the notes that a question belonged to, when
 other notes have the same things. The page sees that by working out the new questions, and then has the button too. A
@@ -441,6 +441,7 @@ quiz/                 the app, without web pages
 quiz/notes/           from a file to clean pieces of text
 quiz/question_types/  one file per question type
 quiz/cards/           what holds for every card
+quiz/timeline/        the rules of the timeline, and what the database has of it
 quiz/generation/      from notes to saved cards
 quiz/llm/             the language models, and the requests to them that are not about one question type
 quiz/web/             pages, forms and what they do
@@ -460,15 +461,12 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 |---|---|
 | [models.py](../quiz/models.py) | The database tables |
 | [categories.py](../quiz/categories.py) | The categories a topic can be marked with |
-| [timeline.py](../quiz/timeline.py) | The rules of the timeline: which things a model read in notes are kept, how they are listed, whose years are looked up, and which of them a question puts in order |
-| [timeline_between_topics.py](../quiz/timeline_between_topics.py) | Which things of two timelines can be in one question, and which it asks |
-| [time_words.py](../quiz/time_words.py) | What the words of a time mean: numbers, ordinals, eras and the years they cover |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
 | [quiz_days.py](../quiz/quiz_days.py) | The time now, and the quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
 | [history.py](../quiz/history.py) | The answers of every quiz day, to look back at. Also which reviews belong to a quiz day |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
-| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and how far the cards of notes are |
+| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, how far the cards of notes are, and the source of the AI-chosen questions |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
 | [token_counts.py](../quiz/token_counts.py) | The tokens used by the card maker and the answer checker: adding to them without ever waiting, and loading them |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
@@ -510,6 +508,18 @@ What holds for every card, in `quiz/cards/`:
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
 | [search.py](../quiz/cards/search.py) | Finds, among the cards of a section, those with the words you type, also removed and left-out ones |
 
+The timeline, in `quiz/timeline/`. Only `database.py` knows the database, and no question type imports the package. Inside it,
+imports go one way: `time_words.py`, then `entries.py`, then `checks.py` and `ordering.py`, then `between_topics.py`.
+
+| File | What it does |
+|---|---|
+| [time_words.py](../quiz/timeline/time_words.py) | What the words of a time mean: numbers, ordinals, eras and the years they cover |
+| [checks.py](../quiz/timeline/checks.py) | What is kept of what a model wrote about a thing and its years |
+| [entries.py](../quiz/timeline/entries.py) | One list out of many entries: each thing once, whose years are looked up, and what a search found for them |
+| [ordering.py](../quiz/timeline/ordering.py) | Which things have a clear order, and which of them each question asks |
+| [between_topics.py](../quiz/timeline/between_topics.py) | Which things of two timelines can be in one question, and which it asks |
+| [database.py](../quiz/timeline/database.py) | What the database has of the timeline: its entries, the reading of the notes and the questions made from it |
+
 From notes to saved cards, in `quiz/generation/`:
 
 | File | What it does |
@@ -518,7 +528,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
 | [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) | Searches the internet for AI-chosen questions in the background, once for each tap, and saves the new ones |
 | [timeline_job.py](../quiz/generation/timeline_job.py) | Reads the unread notes of a topic for its timeline, looks up the missing years and makes its questions, in the background after a tap |
-| [timeline.py](../quiz/generation/timeline.py) | Makes the timeline questions from what was read, without a model |
+| [timeline_questions.py](../quiz/generation/timeline_questions.py) | Makes the timeline questions from what was read, without a model |
 | [comparisons.py](../quiz/generation/comparisons.py) | Finds sections of two topics that are worth comparing |
 
 **2. Language model: `quiz/llm/`**

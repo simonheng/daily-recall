@@ -1,5 +1,6 @@
 """Tests for scripts/check_llm.py and scripts/eval_generation.py, without a network."""
 
+import logging
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,7 +9,6 @@ import anthropic
 import httpx
 import pytest
 
-from quiz import timeline
 from quiz.config import Settings
 from quiz.llm import card_requests, fairness
 from quiz.llm import timeline as llm_timeline
@@ -323,7 +323,7 @@ def run_evaluation(
 @pytest.fixture
 def restore_loggers():
     """eval_generation.main() adds a handler to these loggers and lowers their level."""
-    loggers = [card_requests.logger, fairness.logger, llm_timeline.logger, timeline.logger]
+    loggers = [card_requests.logger, fairness.logger, llm_timeline.logger, logging.getLogger("quiz.timeline")]
     before = [(logger, list(logger.handlers), logger.level) for logger in loggers]
     yield
     for logger, handlers, level in before:

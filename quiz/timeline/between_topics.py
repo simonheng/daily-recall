@@ -2,20 +2,14 @@
 be in one, and which of them it asks.
 
 Two books may date things differently. So what a question tells apart must be clearly apart (see
-is_clearly_over_before in quiz/timeline.py).
+is_clearly_over_before in ordering.py).
 """
 
 from quiz.models import TimelineEntry, TimelineKind, YearPrecision
 from quiz.notes.texts import simplified_text
-from quiz.time_words import first_and_last_year, names_a_decade, numbers_meant, ordinals_in
-from quiz.timeline import (
-    PEOPLE_KINDS,
-    can_be_asked,
-    earliest_start,
-    is_clearly_over_before,
-    latest_end,
-    merged_entries,
-)
+from quiz.timeline.entries import PEOPLE_KINDS, merged_entries
+from quiz.timeline.ordering import can_be_asked, earliest_start, is_clearly_over_before, latest_end
+from quiz.timeline.time_words import first_and_last_year, names_a_decade, numbers_meant, ordinals_in
 
 # "What came first?" asks this many things of each of the two topics.
 THINGS_PER_TOPIC = 2

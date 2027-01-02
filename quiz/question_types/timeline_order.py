@@ -1,8 +1,8 @@
 """Timeline: three to five people, events or empires, each to tap to its time.
 
-No model writes these cards: the app makes them from the timeline of a topic (quiz/generation/timeline.py).
-The times are the places, in order, and the names are shuffled. In "What came first?", about two topics, the
-places are 1 to 4, and the times come after the answer.
+No model writes these cards: the app makes them from the timeline of a topic
+(quiz/generation/timeline_questions.py). The times are the places, in order, and the names are shuffled. In
+"What came first?", about two topics, the places are 1 to 4, and the times come after the answer.
 """
 
 from pydantic import BaseModel, Field, model_validator

@@ -15,12 +15,13 @@ from sqlalchemy import select
 from quiz.generation import timeline_job
 from quiz.generation.background import a_job_is_running, start_thread
 from quiz.generation.timeline_job import run_timeline
-from quiz.library import count_ai_chosen_cards, known_questions, mark_timeline_reading_started
+from quiz.library import count_ai_chosen_cards, known_questions
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeProvider
 from quiz.llm.timeline import TIMELINE_SYSTEM_PROMPT
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
 from quiz.question_types.kinds import Kind
+from quiz.timeline.database import mark_timeline_reading_started
 from quiz.web import helpers
 from quiz.web import timeline_panel as panel_module
 from quiz.web.ai_questions import ai_questions_panel

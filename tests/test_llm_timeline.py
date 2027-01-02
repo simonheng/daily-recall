@@ -19,7 +19,7 @@ from quiz.llm.timeline import (
     read_timeline,
 )
 from quiz.models import TimelineEntry
-from quiz.timeline import checked_entry, looked_up_years
+from quiz.timeline.checks import checked_entry, looked_up_years
 from tests.raw_cards import SEARCHED_PAGE, ruler, things
 
 NOTES = "Henry VII ruled from 1485 to 1509."

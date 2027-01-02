@@ -16,13 +16,13 @@ from quiz.library import (
     active_card_counts_by_source,
     create_topic,
     delete_topic,
-    has_active_timeline_cards,
     left_out_counts_by_source,
     list_topics,
     notes_in_progress,
     update_topic,
 )
 from quiz.models import Topic
+from quiz.timeline.database import has_active_timeline_cards
 from quiz.web.ai_questions import ai_questions_panel
 from quiz.web.card_sections import CARD_SECTIONS, show_page_sections, show_section
 from quiz.web.helpers import app_settings, get_or_404, htmx_redirect, open_db, templates

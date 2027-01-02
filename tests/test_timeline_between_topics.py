@@ -12,8 +12,8 @@ from quiz.cards.editing import CardEditError, card_edit_from, update_card
 from quiz.cards.states import remove_card
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation import timeline_job
-from quiz.generation.timeline import new_timeline_cards
 from quiz.generation.timeline_job import add_timeline_cards, run_timeline
+from quiz.generation.timeline_questions import new_timeline_cards
 from quiz.library import (
     delete_note_source,
     delete_topic,
@@ -25,7 +25,7 @@ from quiz.models import Card, NoteSource, TimelineEntry, Topic
 from quiz.preferences import save_preferences
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
-from quiz.timeline_between_topics import closest_four, same_time_choices, things_for_both
+from quiz.timeline.between_topics import closest_four, same_time_choices, things_for_both
 from tests.factories import make_card, make_source, make_topic, timeline_entry
 from tests.progress_page import ask_for_update, visible_text
 from tests.quiz_page import start_quiz

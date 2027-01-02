@@ -116,7 +116,7 @@ class YearPrecision(StrEnum):
 
 
 class TimelineEntry(Base):
-    """A person, event or period that notes are about, with its years; see quiz/timeline.py."""
+    """A person, event or period that notes are about, with its years; see quiz/timeline/."""
 
     __tablename__ = "timeline_entries"
 

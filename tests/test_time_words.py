@@ -2,7 +2,7 @@
 
 import pytest
 
-from quiz.time_words import (
+from quiz.timeline.time_words import (
     first_and_last_year,
     in_common_era_words,
     names_a_decade,

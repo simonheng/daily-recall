@@ -2,8 +2,8 @@
 topic.
 
 No model writes these cards: the app makes them from the timelines of two topics
-(quiz/generation/timeline.py). The names are all it asks with. The times come after the answer. The choices
-are in `Card.choices`, and the answer is tapped like multiple choice.
+(quiz/generation/timeline_questions.py). The names are all it asks with. The times come after the answer. The
+choices are in `Card.choices`, and the answer is tapped like multiple choice.
 """
 
 from pydantic import Field, model_validator

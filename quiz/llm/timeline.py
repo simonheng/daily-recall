@@ -1,9 +1,10 @@
 """Ask the card maker for the people, events and empires that notes are about, with their years, and for the
 years of those that the notes give none.
 
-From notes the model only copies: the app checks every thing against them (quiz/timeline.py). Missing years it
-looks up with a search of the internet, which gets their names and never the notes. Not next to a question
-type, because it belongs to none, and not part of card_requests.py, because it checks pages with quiz/cards/.
+From notes the model only copies: the app checks every thing against them (quiz/timeline/checks.py). Missing
+years it looks up with a search of the internet, which gets their names and never the notes. Not next to a
+question type, because it belongs to none, and not part of card_requests.py, because it checks pages with
+quiz/cards/.
 """
 
 import json
@@ -15,15 +16,9 @@ from quiz.llm.schemas import TEXT, list_of, object_with, one_of
 from quiz.models import TimelineEntry, TimelineKind, YearPrecision
 from quiz.notes.chunking import split_into_sections
 from quiz.notes.texts import one_line
-from quiz.time_words import ERA_SIGNS, in_common_era_words
-from quiz.timeline import (
-    PEOPLE_KINDS,
-    PRECISIONS_OF_A_SEARCH,
-    UnusableThingError,
-    checked_entry,
-    looked_up_years,
-    thing_key,
-)
+from quiz.timeline.checks import PRECISIONS_OF_A_SEARCH, UnusableThingError, checked_entry, looked_up_years
+from quiz.timeline.entries import PEOPLE_KINDS, thing_key
+from quiz.timeline.time_words import ERA_SIGNS, in_common_era_words
 
 logger = logging.getLogger(__name__)
 

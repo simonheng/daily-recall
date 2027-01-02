@@ -7,20 +7,9 @@ import logging
 import pytest
 
 from quiz.models import TimelineEntry
-from quiz.timeline import (
-    UnusableThingError,
-    Years,
-    checked_entry,
-    comes_before,
-    copy_lookups,
-    groups_of,
-    in_clear_order,
-    is_clearly_over_before,
-    looked_up_years,
-    merged_entries,
-    things_to_look_up,
-    uses_common_era,
-)
+from quiz.timeline.checks import UnusableThingError, Years, checked_entry, looked_up_years
+from quiz.timeline.entries import copy_lookups, merged_entries, things_to_look_up, uses_common_era
+from quiz.timeline.ordering import comes_before, groups_of, in_clear_order, is_clearly_over_before
 from tests.raw_cards import SEARCHED_PAGE
 
 

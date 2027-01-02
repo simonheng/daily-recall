@@ -10,18 +10,18 @@ from sqlalchemy.orm import Session
 from quiz.categories import has_timeline
 from quiz.config import Settings
 from quiz.generation import timeline_job
-from quiz.generation.timeline import new_timeline_cards
-from quiz.library import (
-    UNFINISHED_STATUSES,
+from quiz.generation.timeline_questions import new_timeline_cards
+from quiz.library import UNFINISHED_STATUSES
+from quiz.models import TimelineEntry, TimelineStatus, Topic
+from quiz.preferences import Preferences, load_preferences
+from quiz.question_types.kinds import Kind
+from quiz.timeline.database import (
     count_timeline_cards,
     has_active_timeline_cards,
     other_timeline_topics,
     timeline_entries_of_topic,
 )
-from quiz.models import TimelineEntry, TimelineStatus, Topic
-from quiz.preferences import Preferences, load_preferences
-from quiz.question_types.kinds import Kind
-from quiz.timeline import merged_entries
+from quiz.timeline.entries import merged_entries
 from quiz.web.making_panel import CARDS_BEING_MADE_MESSAGE
 
 PLACE_IN_TIME_OFF_MESSAGE = 'Switch on "Place in time" in Settings to make timeline questions.'

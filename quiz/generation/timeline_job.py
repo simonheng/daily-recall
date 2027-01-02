@@ -2,11 +2,11 @@
 timeline questions, in a background thread.
 
 Only a tap on the topic page starts this, never the making of cards. The tap has marked the notes as being
-read (quiz.library.mark_timeline_reading_started). They are read one after another and each is saved at once,
-so a later failure loses nothing. Then, when the card maker can search and AI-chosen questions are on, one
-search of the internet asks for the years of people and periods that have none. It costs money, so it is never
-repeated by itself. Then the questions are made from what is on the timeline, without a model. The thread is
-started like that of every job (see background.py), so that a restore is refused while it runs.
+read (quiz.timeline.database.mark_timeline_reading_started). They are read one after another and each is saved
+at once, so a later failure loses nothing. Then, when the card maker can search and AI-chosen questions are
+on, one search of the internet asks for the years of people and periods that have none. It costs money, so it
+is never repeated by itself. Then the questions are made from what is on the timeline, without a model. The
+thread is started like that of every job (see background.py), so that a restore is refused while it runs.
 """
 
 import logging
@@ -25,13 +25,14 @@ from quiz.generation.background import (
     get_source,
     thread_is_running,
 )
-from quiz.generation.timeline import new_timeline_cards
-from quiz.library import SourceKey, allow_ai_questions_again, timeline_entries_of_topic
+from quiz.generation.timeline_questions import new_timeline_cards
+from quiz.library import SourceKey, allow_ai_questions_again
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline
 from quiz.models import TimelineEntry, TimelineStatus, Topic
 from quiz.preferences import load_preferences
-from quiz.timeline import copy_lookups, things_to_look_up, uses_common_era
+from quiz.timeline.database import timeline_entries_of_topic
+from quiz.timeline.entries import copy_lookups, things_to_look_up, uses_common_era
 
 logger = logging.getLogger(__name__)
 

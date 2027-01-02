@@ -1,4 +1,6 @@
-"""Topics, their note sources and their cards: database operations for the web pages and card generation.
+"""Topics and their notes, how far their cards are, and the source of the AI-chosen questions: database
+operations for the web pages and card generation. The states of a card are in quiz/cards/states.py, and what
+the database has of the timeline is in quiz/timeline/database.py.
 
 Like quiz.sessions, these functions add and change rows but do not commit; the caller owns the transaction
 (see quiz.db.session_scope).
@@ -7,11 +9,11 @@ Like quiz.sessions, these functions add and change rows but do not commit; the c
 from dataclasses import dataclass
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import ColumnElement, and_, func, select
+from sqlalchemy.orm import Session
 
 from quiz.cards.states import all_cards_of_topic
-from quiz.categories import has_timeline, known_categories
+from quiz.categories import known_categories
 from quiz.models import (
     ACTIVE_CARDS,
     LEFT_OUT_CARDS,
@@ -19,8 +21,6 @@ from quiz.models import (
     Card,
     NoteSource,
     SourceStatus,
-    TimelineEntry,
-    TimelineStatus,
     Topic,
 )
 from quiz.notes.texts import one_line
@@ -150,36 +150,6 @@ def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSour
     return source
 
 
-def other_timeline_topics(db: Session, topic: Topic) -> list[Topic]:
-    """The other topics that have a timeline, newest first."""
-    query = (
-        select(Topic)
-        .where(Topic.id != topic.id)
-        .order_by(Topic.created_at.desc(), Topic.id.desc())
-        # The timelines of all of them at once.
-        .options(selectinload(Topic.sources).selectinload(NoteSource.timeline_entries))
-    )
-    return [other for other in db.scalars(query) if has_timeline(other)]
-
-
-def timeline_entries_of_topic(topic: Topic) -> list[TimelineEntry]:
-    """What all its notes hold for the timeline, in the order it was read, not merged yet."""
-    return [entry for notes in topic.notes for entry in notes.timeline_entries]
-
-
-def mark_timeline_reading_started(db: Session, topic: Topic) -> None:
-    """Note that the topic's unread notes are being read for its timeline. The reading itself is started
-    separately (see quiz.generation.timeline_job).
-    """
-    for notes in topic.notes:
-        if notes.timeline_status != TimelineStatus.READ:
-            notes.timeline_status = TimelineStatus.READING
-            notes.timeline_error = ""
-    # A new tap, so what went wrong with the last search for years is no longer news.
-    topic.years_error = ""
-    db.flush()
-
-
 def ai_chosen_source(topic: Topic) -> NoteSource | None:
     """The source that holds the topic's AI-chosen cards, or None before the first search for them."""
     return next((source for source in topic.sources if source.ai_chosen), None)
@@ -220,30 +190,6 @@ def known_questions(db: Session, topic_id: int) -> list[str]:
     line.
     """
     return [one_line(card.question) for card in all_cards_of_topic(db, topic_id)]
-
-
-def count_timeline_cards(db: Session, topic_id: int) -> int:
-    """Also removed ones, as for count_ai_chosen_cards."""
-    query = select(func.count(Card.id)).where(Card.topic_id == topic_id, Card.kind.in_(TIMELINE_KINDS))
-    return db.scalar(query) or 0
-
-
-def timeline_cards_between_topics(db: Session, topic_id: int) -> list[Card]:
-    """The timeline questions about this topic and another one, whichever of the two they belong to, also the
-    removed ones.
-    """
-    query = (
-        select(Card)
-        .join(NoteSource, NoteSource.id == Card.other_source_id)
-        .where(Card.kind.in_(TIMELINE_KINDS), or_(Card.topic_id == topic_id, NoteSource.topic_id == topic_id))
-    )
-    return list(db.scalars(query))
-
-
-def has_active_timeline_cards(db: Session, topic_id: int) -> bool:
-    """Whether the section "Timeline questions" of the topic lists any."""
-    query = select(Card.id).where(Card.topic_id == topic_id, Card.kind.in_(TIMELINE_KINDS), *ACTIVE_CARDS)
-    return db.scalar(query.limit(1)) is not None
 
 
 def count_ai_chosen_cards(db: Session, topic_id: int) -> int:

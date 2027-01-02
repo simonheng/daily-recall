@@ -3,8 +3,8 @@ Some are about one topic, and some about two of them.
 
 A question is a snapshot with its own names, times and quotes, which were checked when the notes were read. So
 nothing that happens to the timeline later changes it. A time that was found on the internet keeps its link,
-and marks the question as AI-chosen. Which things go in one question is in quiz/timeline.py, and for two
-topics in quiz/timeline_between_topics.py.
+and marks the question as AI-chosen. Which things go in one question is in quiz/timeline/ordering.py, and for
+two topics in quiz/timeline/between_topics.py.
 """
 
 from dataclasses import dataclass
@@ -13,11 +13,6 @@ from sqlalchemy.orm import Session
 
 from quiz.cards.checks import GeneratedCard
 from quiz.cards.states import all_cards_of_topic
-from quiz.library import (
-    other_timeline_topics,
-    timeline_cards_between_topics,
-    timeline_entries_of_topic,
-)
 from quiz.models import Card, NoteSource, TimelineEntry, TimelineKind, Topic
 from quiz.notes.texts import contains_words, simplified_text
 from quiz.preferences import Preferences, load_preferences
@@ -28,8 +23,14 @@ from quiz.question_types.order_events import OrderEvents
 from quiz.question_types.registry import load_content
 from quiz.question_types.same_time import SameTime
 from quiz.question_types.timeline_order import TimedThing, TimelineOrder
-from quiz.timeline import PEOPLE_KINDS, groups_of, merged_entries
-from quiz.timeline_between_topics import closest_four, same_time_choices, things_for_both
+from quiz.timeline.between_topics import closest_four, same_time_choices, things_for_both
+from quiz.timeline.database import (
+    other_timeline_topics,
+    timeline_cards_between_topics,
+    timeline_entries_of_topic,
+)
+from quiz.timeline.entries import PEOPLE_KINDS, merged_entries
+from quiz.timeline.ordering import groups_of
 
 # Of each sort of question about two topics, how many one tap makes at most.
 MOST_BETWEEN_TOPICS = 2
