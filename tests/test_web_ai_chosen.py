@@ -11,7 +11,7 @@ from quiz.question_types.kinds import Kind
 from quiz.quiz_days import quiz_day_of
 from quiz.web.helpers import utc_now
 from tests.factories import make_ai_chosen_card, make_card, make_example_card, make_source, make_topic
-from tests.progress_page import visible_text
+from tests.progress_page import part_of, topic_page, visible_text
 from tests.quiz_page import QuizPage, start_quiz
 
 MARK = "* AI-chosen"
@@ -37,10 +37,6 @@ def card_from_notes(web_db) -> Card:
     card = make_example_card(web_db, Kind.MULTIPLE_CHOICE)
     web_db.commit()
     return card
-
-
-def topic_page(client, card: Card) -> str:
-    return client.get(f"/topics/{card.topic_id}").text
 
 
 def todays_history(client) -> str:
@@ -72,7 +68,7 @@ def test_the_answer_has_the_mark_and_the_explanation_instead_of_a_quote(client, 
 
 
 def test_the_card_list_has_the_mark(client, ai_chosen_card):
-    assert f"Multiple choice · {MARK}" in visible_text(topic_page(client, ai_chosen_card))
+    assert f"Multiple choice · {MARK}" in visible_text(topic_page(client, ai_chosen_card.topic_id))
 
 
 def test_the_history_has_the_mark_and_the_explanation_instead_of_a_quote(client, ai_chosen_card):
@@ -110,9 +106,7 @@ def test_html_in_a_title_is_shown_as_text(client, web_db, ai_chosen_card):
 
 def test_a_card_from_the_notes_shows_nothing_of_it(client, card_from_notes):
     # Only its section: the topic page also has the button for AI-chosen questions and their own section.
-    page_of_topic = topic_page(client, card_from_notes)
-    start = page_of_topic.index('id="cards-notes"')
-    topics = page_of_topic[start : page_of_topic.index("</details>", start)]
+    topics = part_of(topic_page(client, card_from_notes.topic_id), "cards-notes")
     question = start_quiz(client)
     answer = question.tap("Our judgements")
     history = todays_history(client)

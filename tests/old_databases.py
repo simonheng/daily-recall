@@ -35,6 +35,46 @@ BACK_TO_VERSION_1 = [
     "PRAGMA user_version = 1",
 ]
 
+# What each of these steps added to a database: per table the new columns, with the value that a row from
+# before gets. A new table is empty after an update, so it has no values. Written by hand: never take them
+# from quiz/migrations.py, or the tests check nothing.
+ADDED_IN_VERSION_1 = {
+    "cards": {"set_aside": 0, "other_answer": ""},
+    "preferences": {"color_scheme": "violet"},
+    "reviews": {"feedback": ""},
+}
+ADDED_IN_VERSION_2 = {"cards": {"ai_chosen": 0, "explanation": ""}, "preferences": {"ai_chosen_on": 1}}
+ADDED_BY_THE_WEB_SEARCH = {
+    "cards": {"web_url": "", "web_title": ""},
+    "note_sources": {"ai_chosen": 0, "nothing_left": 0},
+}
+ADDED_IN_VERSION_3 = {"token_counts": {}}
+ADDED_IN_VERSION_4 = {"topics": {"categories": "[]"}}
+ADDED_IN_VERSION_5 = {
+    "topics": {"years_error": ""},
+    "note_sources": {"timeline_status": "", "timeline_error": ""},
+    "timeline_entries": {},
+}
+# In the order in which they came.
+ADDITIONS = [
+    ADDED_IN_VERSION_1,
+    ADDED_IN_VERSION_2,
+    ADDED_BY_THE_WEB_SEARCH,
+    ADDED_IN_VERSION_3,
+    ADDED_IN_VERSION_4,
+    ADDED_IN_VERSION_5,
+]
+
+
+def with_new_columns(old_rows: dict[str, list[dict]], since: dict) -> dict[str, list[dict]]:
+    """The rows of an older database as they are after an update. `since` is the first addition it lacks."""
+    updated = dict(old_rows)
+    for addition in ADDITIONS[ADDITIONS.index(since) :]:
+        for table, new_values in addition.items():
+            updated[table] = [row | new_values for row in updated.get(table, [])]
+    return updated
+
+
 # The tables exactly as the first published version created them, the oldest that the app updates.
 FIRST_VERSION_TABLES = [
     """

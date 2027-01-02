@@ -14,8 +14,6 @@ from quiz.library import delete_note_source, delete_topic, mark_timeline_reading
 from quiz.llm.base import LLMError
 from quiz.llm.fake import FakeCall, FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, TimelineStatus, Topic
-from quiz.preferences import save_preferences
-from quiz.question_types.kinds import Kind
 from tests.factories import make_source, make_topic
 from tests.held_job import HeldJob
 from tests.raw_cards import (
@@ -26,6 +24,7 @@ from tests.raw_cards import (
     undated_ruler,
     years_found,
 )
+from tests.timeline_setup import switch_ai_chosen_questions_off
 
 FIRST_NOTES = "Henry VII ruled from 1485 to 1509."
 SECOND_NOTES = "Henry VIII ruled from 1509 to 1547."
@@ -36,8 +35,7 @@ SECOND = things(ruler("Henry VIII", "1509", "1547", group="Tudors"))
 def add_topic(session_factory, *texts: str) -> int:
     """A history topic with these notes, all marked as being read, as a tap does."""
     with session_factory() as db:
-        topic = make_topic(db, title="England")
-        topic.categories = ["history"]
+        topic = make_topic(db, title="England", categories=["history"])
         for text in texts:
             make_source(db, topic, text=text)
         db.refresh(topic)
@@ -320,10 +318,6 @@ def search_error(session_factory, topic_id: int) -> str:
         return db.get(Topic, topic_id).years_error
 
 
-def switch_ai_chosen_questions(db, on: bool) -> None:
-    save_preferences(db, "10", list(Kind), list(Kind), "violet", on)
-
-
 def test_one_tap_reads_the_notes_and_then_searches_once_for_the_missing_years(session_factory):
     topic_id = add_topic(session_factory, KINGS_NOTES)
 
@@ -345,8 +339,7 @@ def test_when_there_is_no_search(session_factory, why):
     topic_id = add_topic(session_factory, KINGS_NOTES)
     if why == "switched off":
         with session_factory() as db:
-            switch_ai_chosen_questions(db, False)
-            db.commit()
+            switch_ai_chosen_questions_off(db)
     answer = THREE if why == "nothing missing" else KINGS
 
     provider = search(session_factory, topic_id, answer, can_search=why != "can't search")
@@ -361,7 +354,7 @@ def test_no_search_when_that_changed_while_the_notes_were_read(session_factory, 
 
     def apply(db) -> None:
         if change == "switched off":
-            switch_ai_chosen_questions(db, False)
+            switch_ai_chosen_questions_off(db)
         else:
             db.get(Topic, topic_id).categories = []
 

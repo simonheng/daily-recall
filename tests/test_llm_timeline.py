@@ -20,7 +20,7 @@ from quiz.llm.timeline import (
 )
 from quiz.models import TimelineEntry
 from quiz.timeline import checked_entry, looked_up_years
-from tests.raw_cards import ruler, things
+from tests.raw_cards import SEARCHED_PAGE, ruler, things
 
 NOTES = "Henry VII ruled from 1485 to 1509."
 # Two paragraphs that don't fit one piece together.
@@ -122,15 +122,20 @@ def test_the_prompt_leaves_out_what_the_notes_are_about_as_a_whole_without_a_yea
 
 # --- Years that the notes don't have ---------------------------------------------------------------
 
-PAGE = "https://example.com/kings"
-PAGES = {PAGE: " List of kings ", "ftp://example.com/kings": "A file", "javascript:alert(1)": "A script"}
+PAGES = {
+    SEARCHED_PAGE: " List of kings ",
+    "ftp://example.com/kings": "A file",
+    "javascript:alert(1)": "A script",
+}
 
 
 def undated(name: str, kind: str = "ruled", group: str = "Kings of Israel") -> TimelineEntry:
     return TimelineEntry(name=name, kind=kind, group_name=group, quote=f"{name} was a secret of the notes.")
 
 
-def answer(name: str, start: str = "885", end: str = "880", kind: str = "ruled", url: str = PAGE) -> dict:
+def answer(
+    name: str, start: str = "885", end: str = "880", kind: str = "ruled", url: str = SEARCHED_PAGE
+) -> dict:
     """One thing as the model writes it after its search."""
     return {
         "name": name,
@@ -173,7 +178,7 @@ def test_one_search_request_with_the_title_names_kinds_and_groups_and_never_the_
     zimri, kingdom = found
     assert (zimri.name, zimri.kind, zimri.looked_up) == ("Zimri", "ruled", True)
     assert (zimri.when_text, zimri.start_year, zimri.end_year) == ("885 - 880 BC", -885, -880)
-    assert (zimri.precision, zimri.web_url, zimri.web_title) == ("year", PAGE, "List of kings")
+    assert (zimri.precision, zimri.web_url, zimri.web_title) == ("year", SEARCHED_PAGE, "List of kings")
     assert (kingdom.name, kingdom.kind, kingdom.looked_up) == ("The Old Kingdom", "period", True)
     assert (kingdom.start_year, kingdom.web_url) == (None, None)
 

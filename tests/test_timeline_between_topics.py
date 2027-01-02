@@ -27,38 +27,12 @@ from quiz.preferences import save_preferences
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
 from quiz.timeline_between_topics import closest_four, same_time_choices, things_for_both
-from tests.factories import make_card, make_source, make_topic
+from tests.factories import make_card, make_source, make_topic, timeline_entry
 from tests.progress_page import ask_for_update, visible_text
 from tests.quiz_page import start_quiz
+from tests.timeline_setup import add_notes, switch_ai_chosen_questions_off
 
-PAGE = "https://example.com/kings"
 BETWEEN_TOPICS_COME_LATER = "Questions about two topics come when a second one has a timeline."
-
-
-def thing(
-    name: str,
-    start: int | None,
-    end: int | None = None,
-    kind: str = "ruled",
-    precision: str = "year",
-    web: bool = False,
-) -> TimelineEntry:
-    """A thing of the timeline, of notes that say "<name>: from <start> to <end>."."""
-    if kind == "event" and end is None:
-        end = start
-    when = "" if start is None else f"from {start} to {end}"
-    return TimelineEntry(
-        kind=kind,
-        group_name="Rulers" if kind in ("ruled", "lived", "worked") else "",
-        name=name,
-        when_text=when,
-        start_year=start,
-        end_year=end,
-        precision=precision,
-        quote=f"{name}: {when}.",
-        web_url=PAGE if web else "",
-        web_title="List of kings" if web else "",
-    )
 
 
 def names(things: list[TimelineEntry]) -> list[str]:
@@ -69,13 +43,13 @@ def names(things: list[TimelineEntry]) -> list[str]:
 
 
 def test_a_thing_without_an_end_a_year_or_words_for_it_is_not_used():
-    decade = thing("The printing boom", 1540, 1540, kind="event")
+    decade = timeline_entry("The printing boom", 1540, 1540, kind="event")
     decade.when_text = "the 1540s"
     entries = [
-        thing("Alfred", 871, 899),
-        thing("Cnut", 1016),
-        thing("Offa", None),
-        thing("The hall is built", 800, kind="event"),
+        timeline_entry("Alfred", 871, 899),
+        timeline_entry("Cnut", 1016),
+        timeline_entry("Offa", None),
+        timeline_entry("The hall is built", 800, kind="event"),
         decade,
     ]
 
@@ -87,22 +61,22 @@ def test_a_thing_without_an_end_a_year_or_words_for_it_is_not_used():
     [("Cyrus", "Cyrus"), ("Cyrus", "Cyrus the Great"), ("Cyrus the Great", "cyrus")],
 )
 def test_a_name_that_is_in_both_topics_whole_or_in_part_is_not_used(name, other_name):
-    entries = [thing(name, 559, 530), thing("Alfred", 871, 899)]
+    entries = [timeline_entry(name, 559, 530), timeline_entry("Alfred", 871, 899)]
     # Also when the other topic has no years for it.
-    others = [thing(other_name, None)]
+    others = [timeline_entry(other_name, None)]
 
     assert names(things_for_both(entries, others)) == ["Alfred"]
 
 
 def test_a_name_that_is_only_part_of_a_word_is_another_name():
-    assert names(things_for_both([thing("Ann", 1, 2)], [thing("Anne", 1, 2)])) == ["Ann"]
+    assert names(things_for_both([timeline_entry("Ann", 1, 2)], [timeline_entry("Anne", 1, 2)])) == ["Ann"]
 
 
 def test_a_name_that_says_its_own_time_is_not_used():
-    crisis = thing("The crisis of the 14th century", 1301, 1400, kind="period", precision="century")
+    crisis = timeline_entry("The crisis of the 14th century", 1301, 1400, kind="period", precision="century")
     crisis.when_text = "in the 14th century"
 
-    assert names(things_for_both([crisis, thing("Alfred", 871, 899)], [])) == ["Alfred"]
+    assert names(things_for_both([crisis, timeline_entry("Alfred", 871, 899)], [])) == ["Alfred"]
 
 
 @pytest.mark.parametrize(
@@ -122,23 +96,23 @@ def test_a_name_that_says_its_own_time_is_not_used():
     ],
 )
 def test_a_name_that_says_a_century_or_a_decade_is_not_used(name, start, end, used):
-    assert bool(things_for_both([thing(name, start, end, kind="period")], [])) == used
+    assert bool(things_for_both([timeline_entry(name, start, end, kind="period")], [])) == used
 
 
 def test_an_event_that_names_a_person_of_the_other_topic_goes_and_the_person_stays():
     greece = [
-        thing("Alexander the Great", -356, -323, kind="lived"),
-        thing("Pericles", -495, -429, kind="lived"),
-        thing("Xerxes burns Athens", -480, kind="event"),
-        thing("Darius sends a fleet to Marathon", -490, kind="event"),
-        thing("Battle of Salamis", -479, kind="event"),
+        timeline_entry("Alexander the Great", -356, -323, kind="lived"),
+        timeline_entry("Pericles", -495, -429, kind="lived"),
+        timeline_entry("Xerxes burns Athens", -480, kind="event"),
+        timeline_entry("Darius sends a fleet to Marathon", -490, kind="event"),
+        timeline_entry("Battle of Salamis", -479, kind="event"),
     ]
     persia = [
-        thing("Xerxes I", -486, -465),
-        thing("Darius I", -522, -487),
-        thing("Darius III", -336, -330),
-        thing("Alexander burns Persepolis", -331, kind="event"),
-        thing("Cyrus takes Babylon", -539, kind="event"),
+        timeline_entry("Xerxes I", -486, -465),
+        timeline_entry("Darius I", -522, -487),
+        timeline_entry("Darius III", -336, -330),
+        timeline_entry("Alexander burns Persepolis", -331, kind="event"),
+        timeline_entry("Cyrus takes Babylon", -539, kind="event"),
     ]
 
     assert sorted(names(things_for_both(greece, persia))) == [
@@ -166,7 +140,10 @@ def test_an_event_that_names_a_person_of_the_other_topic_goes_and_the_person_sta
     ],
 )
 def test_two_people_or_two_other_things_need_the_whole_name(name, kind, other_name, other_kind, used):
-    one, other = thing(name, 100, 110, kind=kind), thing(other_name, 200, 210, kind=other_kind)
+    one, other = (
+        timeline_entry(name, 100, 110, kind=kind),
+        timeline_entry(other_name, 200, 210, kind=other_kind),
+    )
 
     assert names(things_for_both([one], [other])) == ([name] if used else [])
     assert names(things_for_both([other], [one])) == ([other_name] if used else [])
@@ -175,8 +152,16 @@ def test_two_people_or_two_other_things_need_the_whole_name(name, kind, other_na
 # --- What came first? ------------------------------------------------------------------------------
 
 
-ENGLAND = [thing("Alfred", 871, 899), thing("Henry VII", 1485, 1509), thing("Victoria", 1837, 1901)]
-FRANCE = [thing("Charlemagne", 768, 814), thing("Louis XIV", 1643, 1715), thing("Napoleon", 1804, 1814)]
+ENGLAND = [
+    timeline_entry("Alfred", 871, 899),
+    timeline_entry("Henry VII", 1485, 1509),
+    timeline_entry("Victoria", 1837, 1901),
+]
+FRANCE = [
+    timeline_entry("Charlemagne", 768, 814),
+    timeline_entry("Louis XIV", 1643, 1715),
+    timeline_entry("Napoleon", 1804, 1814),
+]
 
 
 def test_two_of_each_in_order_of_time():
@@ -187,8 +172,8 @@ def test_two_of_each_in_order_of_time():
 
 @pytest.mark.parametrize("gap, found", [(10, True), (9, False)])
 def test_each_must_be_over_10_years_before_the_next_begins(gap, found):
-    first = [thing("A", 100, 110), thing("B", 200, 210)]
-    second = [thing("C", 110 + gap, 150), thing("D", 210 + gap, 250)]
+    first = [timeline_entry("A", 100, 110), timeline_entry("B", 200, 210)]
+    second = [timeline_entry("C", 110 + gap, 150), timeline_entry("D", 210 + gap, 250)]
 
     assert bool(closest_four(first, second)) == found
     assert bool(closest_four(second, first)) == found
@@ -196,19 +181,19 @@ def test_each_must_be_over_10_years_before_the_next_begins(gap, found):
 
 @pytest.mark.parametrize("gap, found", [(60, True), (59, False)])
 def test_about_counts_as_50_years_wider(gap, found):
-    first = [thing("A", 100, 110, precision="about"), thing("B", 400, 410)]
-    second = [thing("C", 110 + gap, 200), thing("D", 500, 510)]
+    first = [timeline_entry("A", 100, 110, precision="about"), timeline_entry("B", 400, 410)]
+    second = [timeline_entry("C", 110 + gap, 200), timeline_entry("D", 500, 510)]
 
     assert bool(closest_four(first, second)) == found
 
 
 def test_a_century_counts_whole():
     # The 9th century: from 801 to 900.
-    century = thing("A", 801, 900, precision="century")
-    second = [thing("C", 1000, 1010), thing("D", 1100, 1110)]
+    century = timeline_entry("A", 801, 900, precision="century")
+    second = [timeline_entry("C", 1000, 1010), timeline_entry("D", 1100, 1110)]
 
-    assert closest_four([century, thing("B", 905, 906)], second) == []
-    assert closest_four([century, thing("B", 910, 911)], second)
+    assert closest_four([century, timeline_entry("B", 905, 906)], second) == []
+    assert closest_four([century, timeline_entry("B", 910, 911)], second)
 
 
 def test_three_of_one_topic_and_one_of_the_other_are_not_enough():
@@ -216,40 +201,44 @@ def test_three_of_one_topic_and_one_of_the_other_are_not_enough():
 
 
 def test_of_the_fours_the_one_closest_together_is_taken():
-    first = [thing("A", 0, 1), thing("B", 1000, 1001), thing("C", 1100, 1101)]
-    second = [thing("D", 500, 501), thing("E", 1050, 1051), thing("F", 1150, 1151)]
+    first = [timeline_entry("A", 0, 1), timeline_entry("B", 1000, 1001), timeline_entry("C", 1100, 1101)]
+    second = [timeline_entry("D", 500, 501), timeline_entry("E", 1050, 1051), timeline_entry("F", 1150, 1151)]
 
     assert names(closest_four(first, second)) == ["B", "E", "C", "F"]
 
 
 def test_two_things_with_the_same_words_for_their_time_are_not_in_one_question():
-    first = [thing("A", -500, -401), thing("B", 401, 500)]
+    first = [timeline_entry("A", -500, -401), timeline_entry("B", 401, 500)]
     for each in first:
         each.when_text = "the 5th century"
-    second = [thing("C", 600, 610), thing("D", 700, 710)]
+    second = [timeline_entry("C", 600, 610), timeline_entry("D", 700, 710)]
 
     assert closest_four(first, second) == []
 
 
 @pytest.mark.parametrize("other_name", ["Churchill", "churchill", "The Churchill"])
 def test_a_name_is_in_a_question_once_however_it_is_written(other_name):
-    first = [thing("Churchill", 1900, 1920, kind="worked"), thing(other_name, 1940, 1945)]
-    second = [thing("C", 1000, 1010), thing("D", 1100, 1110)]
+    first = [timeline_entry("Churchill", 1900, 1920, kind="worked"), timeline_entry(other_name, 1940, 1945)]
+    second = [timeline_entry("C", 1000, 1010), timeline_entry("D", 1100, 1110)]
 
     assert closest_four(first, second) == []
 
 
 def test_two_times_that_differ_only_in_capitals_are_not_in_one_question():
-    first = [thing("A", -500, -401), thing("B", 401, 500)]
+    first = [timeline_entry("A", -500, -401), timeline_entry("B", 401, 500)]
     first[0].when_text, first[1].when_text = "The 5th century", "the 5th century"
-    second = [thing("C", 600, 610), thing("D", 700, 710)]
+    second = [timeline_entry("C", 600, 610), timeline_entry("D", 700, 710)]
 
     assert closest_four(first, second) == []
 
 
 def test_a_year_of_the_notes_does_not_leave_for_one_from_the_internet():
-    first = [thing("A", 1000, 1001), thing("B", 1100, 1101)]
-    second = [thing("C", 1050, 1051, web=True), thing("D", 1200, 1201), thing("E", 1300, 1301)]
+    first = [timeline_entry("A", 1000, 1001), timeline_entry("B", 1100, 1101)]
+    second = [
+        timeline_entry("C", 1050, 1051, web=True),
+        timeline_entry("D", 1200, 1201),
+        timeline_entry("E", 1300, 1301),
+    ]
 
     # With C the four would be closer together.
     assert names(closest_four(first, second)) == ["A", "B", "D", "E"]
@@ -259,12 +248,12 @@ def test_a_year_of_the_notes_does_not_leave_for_one_from_the_internet():
 # --- Around the same time --------------------------------------------------------------------------
 
 
-HENRY_VIII = thing("Henry VIII", 1509, 1547)
-FRANCIS = thing("Francis I", 1515, 1547)
+HENRY_VIII = timeline_entry("Henry VIII", 1509, 1547)
+FRANCIS = timeline_entry("Francis I", 1515, 1547)
 LONG_BEFORE_OR_AFTER = [
-    thing("Clovis", 481, 511),
-    thing("Charlemagne", 768, 814),
-    thing("Louis XIV", 1643, 1715),
+    timeline_entry("Clovis", 481, 511),
+    timeline_entry("Charlemagne", 768, 814),
+    timeline_entry("Louis XIV", 1643, 1715),
 ]
 
 
@@ -279,7 +268,7 @@ def test_the_right_one_and_three_that_were_long_before_or_after():
 
 
 def test_of_many_wrong_ones_the_closest_in_time_are_taken():
-    others = [FRANCIS, *LONG_BEFORE_OR_AFTER, thing("Louis XI", 1423, 1450)]
+    others = [FRANCIS, *LONG_BEFORE_OR_AFTER, timeline_entry("Louis XI", 1423, 1450)]
 
     assert choices(HENRY_VIII, others) == ["Francis I", "Louis XI", "Louis XIV", "Charlemagne"]
 
@@ -306,48 +295,52 @@ def test_of_many_wrong_ones_the_closest_in_time_are_taken():
     ],
 )
 def test_from_1500_on_the_right_one_shares_years_or_is_at_most_10_away(start, end, precision, found):
-    right = thing("Francis I", start, end, precision=precision)
+    right = timeline_entry("Francis I", start, end, precision=precision)
 
     assert bool(choices(HENRY_VIII, [right, *LONG_BEFORE_OR_AFTER])) == found
 
 
 @pytest.mark.parametrize("precision, found", [("about", True), ("century", False)])
 def test_what_is_asked_about_may_be_about_but_not_a_century(precision, found):
-    asked = thing("Henry VIII", 1509, 1547, precision=precision)
+    asked = timeline_entry("Henry VIII", 1509, 1547, precision=precision)
     # Further away than the others, as an "about" is taken 50 years wider.
-    others = [FRANCIS, *LONG_BEFORE_OR_AFTER[:2], thing("Louis XVI", 1774, 1792)]
+    others = [FRANCIS, *LONG_BEFORE_OR_AFTER[:2], timeline_entry("Louis XVI", 1774, 1792)]
 
     assert bool(choices(asked, others)) == found
 
 
 def long_before(start: int) -> list[TimelineEntry]:
     """Three that were far from `start`."""
-    return [thing(f"Wrong {years}", start - years, start - years + 10) for years in (600, 800, 1000)]
+    return [timeline_entry(f"Wrong {years}", start - years, start - years + 10) for years in (600, 800, 1000)]
 
 
 @pytest.mark.parametrize("start, years", [(1500, 10), (1000, 20), (-500, 50), (-1800, 76)])
 def test_the_further_back_the_further_the_right_one_may_be(start, years):
-    asked = thing("A", start, start + 20)
+    asked = timeline_entry("A", start, start + 20)
     wrong = long_before(start)
 
     for away, found in [(years, True), (years + 1, False)]:
-        right = thing("B", asked.end_year + away, asked.end_year + away + 10)
+        right = timeline_entry("B", asked.end_year + away, asked.end_year + away + 10)
         assert bool(choices(asked, [right, *wrong])) == found
 
 
 @pytest.mark.parametrize("start, found", [(-520, True), (1880, False)])
 def test_40_years_apart_is_around_the_same_time_in_500_bc_but_not_in_1900(start, found):
-    asked = thing("A", start, start + 20)
-    right = thing("B", start + 60, start + 70)
+    asked = timeline_entry("A", start, start + 20)
+    right = timeline_entry("B", start + 60, start + 70)
 
     assert bool(choices(asked, [right, *long_before(start)])) == found
 
 
 @pytest.mark.parametrize("away, found", [(90, True), (89, False)])
 def test_a_wrong_one_is_50_years_further_away_than_the_right_one(away, found):
-    asked = thing("A", -520, -500)
-    right = thing("B", -460, -450)  # 40 years away.
-    wrong = [thing("C", -500 + away, -500 + away + 5), thing("D", 100, 110), thing("E", 300, 310)]
+    asked = timeline_entry("A", -520, -500)
+    right = timeline_entry("B", -460, -450)  # 40 years away.
+    wrong = [
+        timeline_entry("C", -500 + away, -500 + away + 5),
+        timeline_entry("D", 100, 110),
+        timeline_entry("E", 300, 310),
+    ]
 
     assert bool(choices(asked, [right, *wrong])) == found
 
@@ -365,17 +358,17 @@ def test_a_wrong_one_is_50_years_further_away_than_the_right_one(away, found):
     ],
 )
 def test_a_wrong_one_is_never_around_the_same_time(start, away, found):
-    asked = thing("A", start, start + 20)
-    right = thing("B", start, start + 20)
+    asked = timeline_entry("A", start, start + 20)
+    right = timeline_entry("B", start, start + 20)
     end = asked.end_year + away
-    wrong = [thing("C", end, end + 5), *long_before(start)[:2]]
+    wrong = [timeline_entry("C", end, end + 5), *long_before(start)[:2]]
 
     assert bool(choices(asked, [right, *wrong])) == found
 
 
 def test_an_empire_of_one_book_and_the_dynasties_of_another():
     def period(name: str, start: int, end: int) -> TimelineEntry:
-        return thing(name, start, end, kind="period")
+        return timeline_entry(name, start, end, kind="period")
 
     assyria = period("Neo-Assyrian empire", -934, -609)
     china = [
@@ -391,7 +384,7 @@ def test_an_empire_of_one_book_and_the_dynasties_of_another():
 
 
 def test_pericles_and_the_persian_kings():
-    pericles = thing("Pericles", -461, -429, kind="lived")
+    pericles = timeline_entry("Pericles", -461, -429, kind="lived")
     reigns = [
         ("Cyrus the Great", -559, -530),
         ("Cambyses II", -530, -522),
@@ -404,7 +397,7 @@ def test_pericles_and_the_persian_kings():
         ("Darius III", -336, -330),
     ]
 
-    found = choices(pericles, [thing(*reign) for reign in reigns])
+    found = choices(pericles, [timeline_entry(*reign) for reign in reigns])
 
     assert found == ["Artaxerxes I", "Cambyses II", "Cyrus the Great", "Artaxerxes III"]
 
@@ -431,14 +424,14 @@ def test_pericles_and_the_persian_kings():
     ],
 )
 def test_a_wrong_one_is_at_least_50_years_away_and_more_when_in_doubt(start, end, precision, found):
-    wrong = thing("Louis", start, end, precision=precision)
+    wrong = timeline_entry("Louis", start, end, precision=precision)
     others = [FRANCIS, *LONG_BEFORE_OR_AFTER[:2], wrong]
 
     assert bool(choices(HENRY_VIII, others)) == found
 
 
 def test_what_is_between_10_and_50_years_away_is_never_a_choice():
-    between = thing("Louis XII", 1470, 1480)
+    between = timeline_entry("Louis XII", 1470, 1480)
 
     assert "Louis XII" not in choices(HENRY_VIII, [between, FRANCIS, *LONG_BEFORE_OR_AFTER])
     assert choices(HENRY_VIII, [between, *LONG_BEFORE_OR_AFTER]) == []
@@ -446,31 +439,37 @@ def test_what_is_between_10_and_50_years_away_is_never_a_choice():
 
 @pytest.mark.parametrize("start, found", [(-1574, True), (-1575, False)])
 def test_before_1000_bc_both_may_be_dated_differently(start, found):
-    asked = thing("Hammurabi", -1792, -1750)
-    right = thing("A", -1760, -1700)
+    asked = timeline_entry("Hammurabi", -1792, -1750)
+    right = timeline_entry("A", -1760, -1700)
     # Further than the 75 years that are still around, and 50 more on each side for the doubt.
-    wrong = [thing("B", start, start + 10), thing("C", -2500, -2450), thing("D", -600, -550)]
+    wrong = [
+        timeline_entry("B", start, start + 10),
+        timeline_entry("C", -2500, -2450),
+        timeline_entry("D", -600, -550),
+    ]
 
     assert bool(choices(asked, [right, *wrong])) == found
 
 
 def test_all_four_are_of_one_kind():
-    others = [FRANCIS, *LONG_BEFORE_OR_AFTER[:2], thing("Louis XIV", 1643, 1715, kind="lived")]
+    others = [FRANCIS, *LONG_BEFORE_OR_AFTER[:2], timeline_entry("Louis XIV", 1643, 1715, kind="lived")]
 
     assert choices(HENRY_VIII, others) == []
 
 
 def test_two_events_can_go_together():
-    war = thing("A war", 1500, 1550, kind="event")
-    others = [thing("A battle", 1520, kind="event")]
-    others += [thing(f"War {number}", number * 100, number * 100 + 1, kind="event") for number in (5, 7, 9)]
+    war = timeline_entry("A war", 1500, 1550, kind="event")
+    others = [timeline_entry("A battle", 1520, kind="event")]
+    others += [
+        timeline_entry(f"War {number}", number * 100, number * 100 + 1, kind="event") for number in (5, 7, 9)
+    ]
 
     assert choices(war, others)[0] == "A battle"
 
 
 def test_the_right_one_is_the_closest_and_years_of_the_notes_go_first():
-    searched = thing("Charles V", 1509, 1547, web=True)
-    after = thing("Henry II", 1552, 1559)
+    searched = timeline_entry("Charles V", 1509, 1547, web=True)
+    after = timeline_entry("Henry II", 1552, 1559)
 
     assert choices(HENRY_VIII, [after, FRANCIS, *LONG_BEFORE_OR_AFTER])[0] == "Francis I"
     assert choices(HENRY_VIII, [searched, after, *LONG_BEFORE_OR_AFTER])[0] == "Henry II"
@@ -478,8 +477,8 @@ def test_the_right_one_is_the_closest_and_years_of_the_notes_go_first():
 
 
 def test_of_those_that_share_years_the_one_that_shares_most_is_the_closest():
-    short = thing("Edward VI", 1525, 1535)
-    long = thing("Henry II", 1527, 1600)
+    short = timeline_entry("Edward VI", 1525, 1535)
+    long = timeline_entry("Henry II", 1527, 1600)
 
     assert choices(HENRY_VIII, [short, long, *LONG_BEFORE_OR_AFTER])[0] == "Henry II"
 
@@ -499,24 +498,15 @@ def test_the_reading_is_told_to_say_when_something_that_lasted_began():
 
 
 def add_topic(db, title: str, *entries: TimelineEntry) -> Topic:
-    topic = make_topic(db, title=title)
-    topic.categories = ["history"]
+    topic = make_topic(db, title=title, categories=["history"])
     add_notes(db, topic, *entries)
     return topic
-
-
-def add_notes(db, topic: Topic, *entries: TimelineEntry) -> NoteSource:
-    source = make_source(db, topic)
-    source.timeline_entries = list(entries)
-    db.commit()
-    db.refresh(topic)
-    return source
 
 
 def copies(entries: list[TimelineEntry]) -> list[TimelineEntry]:
     """The same things once more, as an entry can only be saved once."""
     return [
-        thing(
+        timeline_entry(
             each.name,
             each.start_year,
             each.end_year,
@@ -531,16 +521,16 @@ def copies(entries: list[TimelineEntry]) -> list[TimelineEntry]:
 # Two kings each, far apart: one "What came first?" and no other question, as with two of a group there is
 # none within a topic, and none of them ruled at the same time.
 def english() -> list[TimelineEntry]:
-    return [thing("Alfred", 871, 899), thing("Victoria", 1837, 1901)]
+    return [timeline_entry("Alfred", 871, 899), timeline_entry("Victoria", 1837, 1901)]
 
 
 def french() -> list[TimelineEntry]:
-    return [thing("Charlemagne", 768, 814), thing("Napoleon", 1804, 1814)]
+    return [timeline_entry("Charlemagne", 768, 814), timeline_entry("Napoleon", 1804, 1814)]
 
 
 # One king, and a ruler at his time with three long before or after: one "Around the same time".
 def one_king() -> list[TimelineEntry]:
-    return [thing("Henry VIII", 1509, 1547)]
+    return [timeline_entry("Henry VIII", 1509, 1547)]
 
 
 def french_at_his_time_and_not() -> list[TimelineEntry]:
@@ -643,9 +633,9 @@ def test_around_the_same_time_can_ask_about_a_thing_of_the_other_topic(db, sessi
 )
 def test_the_question_names_the_topic_of_the_choices(db, session_factory, asked_kind, choice_kind, question):
     end = 1509 if asked_kind == "event" else 1547
-    england = add_topic(db, "England", thing("Henry VIII", 1509, end, kind=asked_kind))
+    england = add_topic(db, "England", timeline_entry("Henry VIII", 1509, end, kind=asked_kind))
     years = [(1500, 1550), (100, 101), (200, 201), (300, 301)]
-    others = [thing(f"Other {number}", *each, kind=choice_kind) for number, each in enumerate(years)]
+    others = [timeline_entry(f"Other {number}", *each, kind=choice_kind) for number, each in enumerate(years)]
     add_topic(db, "France", *others)
 
     add_timeline_cards(session_factory, england.id)
@@ -654,7 +644,7 @@ def test_the_question_names_the_topic_of_the_choices(db, session_factory, asked_
 
 
 def test_a_name_is_asked_once_in_a_tap_also_with_two_kinds(db, session_factory):
-    lived = thing("Henry VIII", 1491, 1547, kind="lived")
+    lived = timeline_entry("Henry VIII", 1491, 1547, kind="lived")
     england = add_topic(db, "England", *one_king(), lived)
     add_topic(db, "France", *french_at_his_time_and_not())
 
@@ -677,7 +667,7 @@ def test_with_around_the_same_time_off_a_tap_makes_none_and_none_are_missing(db,
 def test_a_tap_makes_at_most_two_of_each_sort(db, session_factory):
     def kings(prefix: str, offset: int) -> list[TimelineEntry]:
         return [
-            thing(f"{prefix} {number}", 200 * number + offset, 200 * number + offset + 50)
+            timeline_entry(f"{prefix} {number}", 200 * number + offset, 200 * number + offset + 50)
             for number in range(8)
         ]
 
@@ -693,8 +683,8 @@ def test_a_tap_makes_at_most_two_of_each_sort(db, session_factory):
 
 def test_the_newest_topic_comes_first(db, session_factory):
     england = add_topic(db, "England", *english(), *one_king())
-    add_topic(db, "Scotland", thing("Kenneth", 1100, 1124), thing("David", 1200, 1214))
-    add_topic(db, "Spain", thing("Pedro", 1300, 1324), thing("Carlos", 1700, 1724))
+    add_topic(db, "Scotland", timeline_entry("Kenneth", 1100, 1124), timeline_entry("David", 1200, 1214))
+    add_topic(db, "Spain", timeline_entry("Pedro", 1300, 1324), timeline_entry("Carlos", 1700, 1724))
     add_topic(db, "France", *french())
 
     add_timeline_cards(session_factory, england.id)
@@ -706,7 +696,7 @@ def test_the_newest_topic_comes_first(db, session_factory):
 @pytest.mark.parametrize("remove", [False, True])
 def test_nothing_is_asked_twice_also_from_the_other_side(db, session_factory, remove):
     england = add_topic(db, "England", *english(), *one_king())
-    france = add_topic(db, "France", *french_at_his_time_and_not(), thing("Napoleon", 1804, 1814))
+    france = add_topic(db, "France", *french_at_his_time_and_not(), timeline_entry("Napoleon", 1804, 1814))
     assert add_timeline_cards(session_factory, england.id) >= 2
     if remove:
         for card in cards(db):
@@ -725,7 +715,7 @@ def test_nothing_is_asked_twice_also_from_the_other_side(db, session_factory, re
 def test_each_pair_of_topics_asks_a_thing_once(db, session_factory):
     england = add_topic(db, "England", *english())
     add_topic(db, "France", *french())
-    add_topic(db, "Spain", thing("Pedro", 1300, 1324), thing("Carlos", 1700, 1724))
+    add_topic(db, "Spain", timeline_entry("Pedro", 1300, 1324), timeline_entry("Carlos", 1700, 1724))
 
     assert add_timeline_cards(session_factory, england.id) == 2
     assert add_timeline_cards(session_factory, england.id) == 0
@@ -736,7 +726,7 @@ def test_questions_between_topics_do_not_count_for_those_within_one(db, session_
     add_topic(db, "France", *french())
     add_timeline_cards(session_factory, england.id)
 
-    add_notes(db, england, thing("Cnut", 1016, 1035))
+    add_notes(db, england, timeline_entry("Cnut", 1016, 1035))
 
     add_timeline_cards(session_factory, england.id)
     within = [card for card in cards(db) if not card.other_source_id]
@@ -774,7 +764,7 @@ def test_two_topics_at_once_do_not_make_the_same_question(tmp_path, monkeypatch)
 
 def two_topics_with_both_questions(db, session_factory) -> tuple[Topic, Topic]:
     england = add_topic(db, "England", *english(), *one_king())
-    france = add_topic(db, "France", *french_at_his_time_and_not(), thing("Napoleon", 1804, 1814))
+    france = add_topic(db, "France", *french_at_his_time_and_not(), timeline_entry("Napoleon", 1804, 1814))
     add_timeline_cards(session_factory, england.id)
     assert {card.kind for card in cards(db) if card.other_source_id} == {Kind.TIMELINE_ORDER, Kind.SAME_TIME}
     return england, france
@@ -841,12 +831,7 @@ def test_a_topic_that_is_unmarked_gives_no_new_questions_and_keeps_the_old(db, s
 
 
 def searched_french() -> list[TimelineEntry]:
-    return [french()[0], thing("Napoleon", 1804, 1814, web=True)]
-
-
-def switch_ai_chosen_questions_off(db) -> None:
-    save_preferences(db, "10", list(Kind), list(Kind), "violet", False)
-    db.commit()
+    return [french()[0], timeline_entry("Napoleon", 1804, 1814, web=True)]
 
 
 def test_a_year_from_the_internet_marks_the_card_and_keeps_its_link(db, session_factory):
@@ -888,7 +873,7 @@ def test_editing_keeps_what_the_question_is(db, session_factory):
 
 
 def same_time_card(db, session_factory) -> Card:
-    england = add_topic(db, "England", thing("Henry VIII", 1509, 1547, web=True))
+    england = add_topic(db, "England", timeline_entry("Henry VIII", 1509, 1547, web=True))
     add_topic(db, "France", *french_at_his_time_and_not())
     add_timeline_cards(session_factory, england.id)
     (card,) = cards(db)
@@ -1026,7 +1011,7 @@ def test_the_button_is_there_when_only_questions_between_topics_are_missing(
 
 def test_a_tap_that_leaves_questions_for_the_next_one_does_not_say_that_it_failed(client, web_db):
     def kings(prefix: str, offset: int) -> list[TimelineEntry]:
-        return [thing(f"{prefix} {n}", 200 * n + offset, 200 * n + offset + 50) for n in range(8)]
+        return [timeline_entry(f"{prefix} {n}", 200 * n + offset, 200 * n + offset + 50) for n in range(8)]
 
     england = add_topic(web_db, "England", *kings("Edward", 0))
     add_topic(web_db, "France", *kings("Louis", 20))
@@ -1051,8 +1036,7 @@ def test_the_demo_shows_both_sorts(db, session_factory):
         "Francis I (1515 - 1547)\nLouis XIV (1643 - 1715)\n",
     }
     for title, text in notes.items():
-        topic = make_topic(db, title=title)
-        topic.categories = ["history"]
+        topic = make_topic(db, title=title, categories=["history"])
         make_source(db, topic, text=text).timeline_status = "reading"
     db.commit()
 

@@ -9,7 +9,7 @@ import pytest
 
 from quiz.question_types.kinds import Kind
 from tests.factories import make_card, make_example_card, make_source, make_topic
-from tests.progress_page import ask_for_card_lists, visible_text
+from tests.progress_page import ask_for_card_lists, part_of, topic_page, visible_text
 from tests.quiz_page import Button, PageReader
 
 REMOVED_LINE = "Removed. It does not come up in a quiz."
@@ -24,15 +24,9 @@ def add_cards(web_db, *questions: str):
     return source.topic, cards
 
 
-def topic_page(client, topic_id: int) -> str:
-    response = client.get(f"/topics/{topic_id}")
-    assert response.status_code == 200
-    return response.text
-
-
 def list_on_page(page: str) -> str:
     """What is in the panel "Cards from your notes" below the search form."""
-    return page.split('<div class="card-list" id="card-list-notes">')[1].split("</details>")[0]
+    return part_of(page, "card-list-notes")
 
 
 def list_in_update(update: str) -> str:
@@ -41,8 +35,9 @@ def list_in_update(update: str) -> str:
 
 
 def left_out_rows_in_update(update: str) -> str:
-    start = update.index('id="left-out-list" hx-swap-oob="innerHTML">')
-    return update[start : update.index('id="found-count-notes"')]
+    left_out_list = part_of(update, "left-out-list")
+    assert 'hx-swap-oob="innerHTML"' in left_out_list
+    return left_out_list
 
 
 def number_line(update: str) -> str:
@@ -90,6 +85,7 @@ def test_the_labelled_field_stands_before_the_list_and_outside_its_rows(client, 
     assert '<input id="search-notes" type="search" name="search" autocomplete="off">' in form
     assert '<p class="hint found-count" id="found-count-notes" role="status"></p>' in form
     assert "card-row" not in form
+    assert '<div class="card-list" id="card-list-notes">' in page
     assert page.index('id="cards-notes"') < page.index(form) < page.index('id="card-list-notes"')
 
 

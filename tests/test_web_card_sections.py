@@ -18,7 +18,7 @@ from tests.factories import (
     make_source,
     make_topic,
 )
-from tests.progress_page import ask_for_card_lists, visible_text
+from tests.progress_page import ask_for_card_lists, part_of, topic_page, visible_text
 
 SECTIONS = ["notes", "ai-chosen"]
 NOT_SHOWN = "data-is-hidden"
@@ -46,13 +46,8 @@ def add_ai_chosen_cards(web_db, topic: Topic, *questions: str) -> list[Card]:
     return cards
 
 
-def topic_page(client, topic: Topic) -> str:
-    return client.get(f"/topics/{topic.id}").text
-
-
 def section_of(page: str, name: str) -> str:
-    start = page.index(f'id="cards-{name}"')
-    return page[start : page.index("</details>", start)]
+    return part_of(page, f"cards-{name}")
 
 
 def title_of(page_or_update: str, name: str) -> str:
@@ -87,7 +82,7 @@ def test_the_sections_are_in_order_folded_and_look_alike(client, web_db, topic):
     add_note_cards(web_db, topic, "Bread?")
     add_ai_chosen_cards(web_db, topic, "Garum?")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     panels = re.findall(r'<details class="([^"]*)" id="(cards-[^"]*|left-out)"', page)
     assert panels == [
@@ -102,7 +97,7 @@ def test_every_card_is_in_one_of_the_two_sections(client, web_db, topic):
     add_note_cards(web_db, topic, "Bread?", "Wine?")
     add_ai_chosen_cards(web_db, topic, "Garum?")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert title_of(page, "notes") == "Cards from your notes (2)"
     assert title_of(page, "ai-chosen") == "AI-chosen cards (1)"
@@ -123,7 +118,7 @@ def test_ai_chosen_cards_are_listed_newest_first_and_the_others_as_made(client, 
 
 
 def test_without_ai_chosen_cards_their_section_is_not_shown(client, topic):
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert not is_shown(page, "ai-chosen")
     assert is_shown(page, "notes")
@@ -133,7 +128,7 @@ def test_without_ai_chosen_cards_their_section_is_not_shown(client, topic):
 def test_a_topic_with_only_ai_chosen_cards_has_both_sections(client, web_db, topic):
     add_ai_chosen_cards(web_db, topic, "Garum?")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert is_shown(page, "notes")
     assert is_shown(page, "ai-chosen")
@@ -144,7 +139,7 @@ def test_when_all_ai_chosen_cards_are_removed_their_section_stays_to_find_them(c
     (card,) = add_ai_chosen_cards(web_db, topic, "Garum?")
     client.post(f"/cards/{card.id}/remove")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     update = ask_for_card_lists(client, topic.id, section="ai-chosen")
     found = ask_for_card_lists(client, topic.id, "garum", "ai-chosen")
 
@@ -161,7 +156,7 @@ def test_no_id_is_twice_and_each_label_has_its_own_field(client, web_db, topic):
     add_note_cards(web_db, topic, "Bread?")
     add_ai_chosen_cards(web_db, topic, "Garum?")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     ids = Counter(re.findall(r'\bid="([^"]+)"', page))
     assert [element_id for element_id, count in ids.items() if count > 1] == []
@@ -185,7 +180,7 @@ def test_an_empty_list_says_that_the_search_finds_the_removed_cards(client, web_
     setattr(ai_chosen_card, state, True)
     web_db.commit()
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     for name in SECTIONS:
         for shown in (section_of(page, name), ask_for_card_lists(client, topic.id, section=name)):
@@ -193,7 +188,7 @@ def test_an_empty_list_says_that_the_search_finds_the_removed_cards(client, web_
 
 
 def test_a_section_that_never_had_cards_does_not_speak_of_removed_ones(client, topic):
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "No cards for the quiz." in visible_text(section_of(page, "notes"))
     assert SEARCH_HINT not in page
@@ -206,7 +201,7 @@ def test_a_list_with_cards_or_a_search_without_results_has_no_hint(client, web_d
     removed.suspended = True
     web_db.commit()
 
-    assert SEARCH_HINT not in topic_page(client, topic)
+    assert SEARCH_HINT not in topic_page(client, topic.id)
     assert SEARCH_HINT not in ask_for_card_lists(client, topic.id, "garum")
 
 
@@ -232,7 +227,7 @@ def give_a_timeline(web_db, topic: Topic) -> None:
 def test_their_section_is_between_ai_chosen_and_left_out(client, web_db, topic):
     give_a_timeline(web_db, topic)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     panels = re.findall(r'<details class="[^"]*" id="(cards-[^"]*|left-out)"', page)
     assert panels == ["cards-notes", "cards-ai-chosen", "cards-timeline", "left-out"]
@@ -242,7 +237,7 @@ def test_timeline_questions_have_a_section_of_their_own_newest_first(client, web
     add_note_cards(web_db, topic, "Bread?")
     add_timeline_cards(web_db, topic, "Old times?", "New times?")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     update = ask_for_card_lists(client, topic.id, section="timeline")
 
     assert is_shown(page, "timeline")
@@ -256,7 +251,7 @@ def test_timeline_questions_have_a_section_of_their_own_newest_first(client, web
 def test_the_kind_decides_before_the_ai_chosen_mark(client, web_db, topic):
     add_timeline_cards(web_db, topic, "Looked up times?", ai_chosen=True)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert title_of(page, "timeline") == "Timeline questions (1)"
     assert not is_shown(page, "ai-chosen")
@@ -266,18 +261,18 @@ def test_without_timeline_questions_their_section_is_not_shown(client, web_db, t
     give_a_timeline(web_db, topic)
 
     # It is on the page, hidden, so that the first questions can appear without a reload.
-    assert not is_shown(topic_page(client, topic), "timeline")
+    assert not is_shown(topic_page(client, topic.id), "timeline")
 
 
 def test_a_topic_without_a_timeline_or_such_questions_has_no_section_for_them(client, topic):
-    assert 'id="cards-timeline"' not in topic_page(client, topic)
+    assert 'id="cards-timeline"' not in topic_page(client, topic.id)
 
 
 def test_removed_timeline_questions_are_found_in_their_section(client, web_db, topic):
     (card,) = add_timeline_cards(web_db, topic, "Old times?")
     client.post(f"/cards/{card.id}/remove")
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     found = ask_for_card_lists(client, topic.id, "henry", "timeline")
 
     assert is_shown(page, "timeline")
@@ -320,7 +315,7 @@ def test_the_answers_for_the_two_sections_go_to_different_places(client, web_db,
 
 
 def test_the_first_ai_chosen_cards_make_their_section_appear(client, web_db, topic):
-    assert not is_shown(topic_page(client, topic), "ai-chosen")
+    assert not is_shown(topic_page(client, topic.id), "ai-chosen")
     add_ai_chosen_cards(web_db, topic, "Garum?")
 
     update = ask_for_card_lists(client, topic.id, section="ai-chosen")

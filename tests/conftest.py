@@ -3,6 +3,7 @@
 import os
 import time
 from collections.abc import Callable, Iterator, MutableSequence
+from pathlib import Path
 from random import Random
 
 import pytest
@@ -54,6 +55,15 @@ def time_zone(request, monkeypatch) -> Iterator[str]:
     yield request.param
     monkeypatch.undo()
     time.tzset()
+
+
+@pytest.fixture
+def temporary_folder(tmp_path, monkeypatch) -> Path:
+    """Where temporary files and folders go during the test, also those of the app."""
+    folder = tmp_path / "temporary"
+    folder.mkdir()
+    monkeypatch.setattr("tempfile.tempdir", str(folder))
+    return folder
 
 
 @pytest.fixture

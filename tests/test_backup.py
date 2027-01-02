@@ -14,7 +14,6 @@ from sqlalchemy import JSON, select
 from quiz import backup, copies
 from quiz.backup import BackupError, DataSummary, check_backup, restore_backup, summarize
 from quiz.copies import CopyReason, saved_copies
-from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation.job import INTERRUPTED_MESSAGE
 from quiz.migrations import DATABASE_VERSION
 from quiz.models import (
@@ -32,14 +31,20 @@ from quiz.models import (
     Topic,
 )
 from quiz.token_counts import add_tokens
+from tests.database_files import open_database, rows_of, run_sql, start
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.old_databases import (
+    ADDED_BY_THE_WEB_SEARCH,
+    ADDED_IN_VERSION_2,
+    ADDED_IN_VERSION_4,
+    ADDED_IN_VERSION_5,
     BACK_TO_VERSION_1,
     BACK_TO_VERSION_3,
     BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
     FIRST_VERSION_ROWS,
     FIRST_VERSION_TABLES,
+    with_new_columns,
 )
 
 ANSWERED_AT = datetime(2026, 12, 3, 8, 0)
@@ -81,9 +86,8 @@ WRONG_CHANGES = {
 
 def fill(database_file: Path, title: str) -> None:
     """A database of the app with a topic of this title, and something in other tables."""
-    engine = make_engine(f"sqlite:///{database_file}")
-    init_db(engine)
-    with make_session_factory(engine)() as db:
+    start(database_file)
+    with open_database(database_file) as db:
         source = make_source(db, make_topic(db, title=title))
         card = make_card(db, source)
         make_card(db, source, suspended=True)
@@ -92,21 +96,6 @@ def fill(database_file: Path, title: str) -> None:
         db.add(StudyDay(day=date(2026, 12, 3), cards_reviewed=1))
         db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
         db.commit()
-    engine.dispose()
-
-
-def run_sql(database_file: Path, *statements: str) -> None:
-    with closing(sqlite3.connect(database_file)) as connection, connection:
-        for statement in statements:
-            connection.execute(statement)
-
-
-def read_rows(database_file: Path) -> dict[str, list[tuple]]:
-    with closing(sqlite3.connect(database_file)) as connection:
-        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        return {
-            name: connection.execute(f"SELECT * FROM {name} ORDER BY rowid").fetchall() for (name,) in tables
-        }
 
 
 def check(backup_file: Path) -> backup.CheckedBackup:
@@ -135,30 +124,18 @@ def backup_file(tmp_path) -> Path:
     return backup_file
 
 
-@pytest.fixture
-def temporary_folder(tmp_path, monkeypatch) -> Path:
-    """Where the temporary folders go during the test."""
-    folder = tmp_path / "temporary"
-    folder.mkdir()
-    monkeypatch.setattr("tempfile.tempdir", str(folder))
-    return folder
-
-
 def test_the_summary_counts_the_cards_that_are_in_the_quiz(database_file):
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         summary = summarize(db)
-    engine.dispose()
 
     assert summary == DataSummary(topics=1, cards=1, answers=1, last_answer_at=ANSWERED_AT)
 
 
 def test_the_summary_of_an_empty_app(tmp_path):
-    engine = make_engine(f"sqlite:///{tmp_path / 'new.db'}")
-    init_db(engine)
-    with make_session_factory(engine)() as db:
+    start(tmp_path / "new.db")
+
+    with open_database(tmp_path / "new.db") as db:
         assert summarize(db) == DataSummary(topics=0, cards=0, answers=0, last_answer_at=None)
-    engine.dispose()
 
 
 def test_checking_keeps_a_prepared_copy_and_leaves_the_file_alone(backup_file, temporary_folder):
@@ -175,25 +152,25 @@ def test_checking_keeps_a_prepared_copy_and_leaves_the_file_alone(backup_file, t
 
 
 def test_every_table_gets_the_rows_of_the_backup(database_file, backup_file):
-    expected = read_rows(backup_file)
+    expected = rows_of(backup_file)
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_rows(database_file) == expected
+    assert rows_of(database_file) == expected
 
 
 def test_what_was_there_is_copied_first_and_can_be_restored(database_file, backup_file):
-    before = read_rows(database_file)
+    before = rows_of(database_file)
 
     restore_backup(check(backup_file), database_file)
 
     [copy] = saved_copies(database_file)
     assert copy.reason == CopyReason.RESTORE
-    assert read_rows(copy.file) == before
+    assert rows_of(copy.file) == before
 
     restore_backup(check(copy.file), database_file)
 
-    assert read_rows(database_file) == before
+    assert rows_of(database_file) == before
     assert len(saved_copies(database_file)) == 2
 
 
@@ -213,99 +190,56 @@ def test_a_backup_of_the_first_version_is_brought_up_to_date(database_file, tmp_
     restore_backup(checked, database_file)
 
     assert (checked.summary.topics, checked.summary.cards, checked.summary.answers) == (1, 2, 3)
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         assert db.scalars(select(Topic.title)).all() == ["Assyria"]
         preferences = db.scalars(select(Preferences)).one()
         assert (preferences.questions_per_day, preferences.color_scheme) == (5, "violet")
         assert db.scalars(select(Review.feedback)).all() == ["", "", ""]
-    engine.dispose()
     assert first_version_file.read_bytes() == original
     assert files_in(first_version_file.parent).count("first version.db") == 1
     assert not list(first_version_file.parent.glob("*before-*"))
 
 
-def read_named_rows(database_file: Path) -> dict[str, list[dict]]:
-    """Like read_rows, by column name: an updated table has its new columns in another place."""
-    with closing(sqlite3.connect(database_file)) as connection:
-        connection.row_factory = sqlite3.Row
-        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        return {
-            name: [dict(row) for row in connection.execute(f"SELECT * FROM {name} ORDER BY rowid")]
-            for (name,) in tables
-        }
-
-
-NEW_SEARCH_VALUES = {"years_error": ""}
-NEW_TOPIC_VALUES = {"categories": "[]"} | NEW_SEARCH_VALUES
-NEW_TIMELINE_VALUES = {"timeline_status": "", "timeline_error": ""}
-NEW_SOURCE_VALUES = {"ai_chosen": 0, "nothing_left": 0} | NEW_TIMELINE_VALUES
-NEW_WEB_VALUES = {"web_url": "", "web_title": ""}
-
-
 def test_a_backup_of_version_1_can_be_restored_with_every_row(database_file, backup_file):
     run_sql(backup_file, *BACK_TO_VERSION_1)
-    old_rows = read_named_rows(backup_file)
+    old_rows = rows_of(backup_file)
 
     checked = check(backup_file)
     restore_backup(checked, database_file)
 
     assert checked.summary == DataSummary(topics=1, cards=1, answers=1, last_answer_at=ANSWERED_AT)
-    new_card_values = {"ai_chosen": 0, "explanation": ""} | NEW_WEB_VALUES
-    assert read_named_rows(database_file) == old_rows | {
-        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
-        "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
-        "cards": [card | new_card_values for card in old_rows["cards"]],
-        "preferences": [preferences | {"ai_chosen_on": 1} for preferences in old_rows["preferences"]],
-        "token_counts": [],
-        "timeline_entries": [],
-    }
+    assert rows_of(database_file) == with_new_columns(old_rows, since=ADDED_IN_VERSION_2)
 
 
 def test_a_backup_from_before_the_web_search_can_be_restored_with_every_row(database_file, backup_file):
     run_sql(backup_file, *BEFORE_THE_WEB_SEARCH)
-    old_rows = read_named_rows(backup_file)
+    old_rows = rows_of(backup_file)
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_named_rows(database_file) == old_rows | {
-        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
-        "note_sources": [source | NEW_SOURCE_VALUES for source in old_rows["note_sources"]],
-        "cards": [card | NEW_WEB_VALUES for card in old_rows["cards"]],
-        "token_counts": [],
-        "timeline_entries": [],
-    }
+    assert rows_of(database_file) == with_new_columns(old_rows, since=ADDED_BY_THE_WEB_SEARCH)
 
 
 def test_a_backup_of_version_3_gives_its_topics_no_categories(database_file, backup_file):
     run_sql(backup_file, *BACK_TO_VERSION_3)
-    old_rows = read_named_rows(backup_file)
+    old_rows = rows_of(backup_file)
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_named_rows(database_file) == old_rows | {
-        "topics": [topic | NEW_TOPIC_VALUES for topic in old_rows["topics"]],
-        "note_sources": [source | NEW_TIMELINE_VALUES for source in old_rows["note_sources"]],
-        "timeline_entries": [],
-    }
+    assert rows_of(database_file) == with_new_columns(old_rows, since=ADDED_IN_VERSION_4)
 
 
 def test_a_backup_of_version_4_leaves_all_notes_unread_for_the_timeline(database_file, backup_file):
     run_sql(backup_file, *BACK_TO_VERSION_4)
-    old_rows = read_named_rows(backup_file)
+    old_rows = rows_of(backup_file)
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_named_rows(database_file) == old_rows | {
-        "topics": [topic | NEW_SEARCH_VALUES for topic in old_rows["topics"]],
-        "note_sources": [source | NEW_TIMELINE_VALUES for source in old_rows["note_sources"]],
-        "timeline_entries": [],
-    }
+    assert rows_of(database_file) == with_new_columns(old_rows, since=ADDED_IN_VERSION_5)
 
 
 def test_a_backup_keeps_the_timeline(database_file, backup_file):
-    engine = make_engine(f"sqlite:///{backup_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(backup_file) as db:
         source = db.scalars(select(NoteSource)).one()
         source.timeline_status = TimelineStatus.READ
         source.timeline_entries = [
@@ -314,16 +248,13 @@ def test_a_backup_keeps_the_timeline(database_file, backup_file):
             TimelineEntry(kind="lived", name="Someone", quote="Someone was there."),
         ]  # fmt: skip
         db.commit()
-    engine.dispose()
 
     restore_backup(check(backup_file), database_file)
 
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         entries = db.scalars(select(TimelineEntry).order_by(TimelineEntry.id))
         assert [(one.name, one.start_year) for one in entries] == [("The fall", -612), ("Someone", None)]
         assert db.scalars(select(NoteSource.timeline_status)).all() == [TimelineStatus.READ]
-    engine.dispose()
 
 
 def test_a_backup_keeps_the_categories_of_a_topic(database_file, backup_file):
@@ -331,10 +262,8 @@ def test_a_backup_keeps_the_categories_of_a_topic(database_file, backup_file):
 
     restore_backup(check(backup_file), database_file)
 
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         assert db.scalars(select(Topic.categories)).all() == [["history", "philosophy"]]
-    engine.dispose()
 
 
 def test_a_restore_brings_the_token_counts_of_the_backup(database_file, backup_file):
@@ -343,34 +272,31 @@ def test_a_restore_brings_the_token_counts_of_the_backup(database_file, backup_f
 
     restore_backup(check(backup_file), database_file)
 
-    today = date.today().isoformat()
-    assert read_rows(database_file)["token_counts"] == [("answer_checker", 20, 2, today)]
+    counted = {"role": "answer_checker", "tokens_read": 20, "tokens_written": 2}
+    assert rows_of(database_file)["token_counts"] == [counted | {"since": date.today().isoformat()}]
 
 
 def test_a_backup_of_version_2_leaves_no_token_counts(database_file, backup_file):
     add_tokens(database_file, ModelRole.CARD_MAKER, 1000, 100)
     run_sql(backup_file, "DROP TABLE token_counts", "PRAGMA user_version = 2")
-    old_rows = read_rows(backup_file)
+    old_rows = rows_of(backup_file)
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_rows(database_file) == old_rows | {"token_counts": []}
+    assert rows_of(database_file) == old_rows | {"token_counts": []}
 
 
 def test_a_backup_keeps_all_that_belongs_to_an_ai_chosen_card(database_file, backup_file):
-    engine = make_engine(f"sqlite:///{backup_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(backup_file) as db:
         topic = db.scalars(select(Topic)).one()
         source = make_source(db, topic, text="", ai_chosen=True)
         source.nothing_left = True
         make_ai_chosen_card(db, source)
         db.commit()
-    engine.dispose()
 
     restore_backup(check(backup_file), database_file)
 
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         [card] = db.scalars(select(Card).where(Card.ai_chosen.is_(True)))
         assert (card.explanation, card.source_quote) == ("Tomatoes come from the Americas.", "")
         assert (card.web_url, card.web_title) == (
@@ -378,7 +304,6 @@ def test_a_backup_keeps_all_that_belongs_to_an_ai_chosen_card(database_file, bac
             "History of the tomato",
         )
         assert (card.source.ai_chosen, card.source.nothing_left) == (True, True)
-    engine.dispose()
 
 
 def test_notes_that_were_being_made_are_failed_with_regenerate(database_file, backup_file):
@@ -386,11 +311,9 @@ def test_notes_that_were_being_made_are_failed_with_regenerate(database_file, ba
 
     restore_backup(check(backup_file), database_file)
 
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         source = db.scalars(select(NoteSource)).one()
         assert (source.status, source.error) == (SourceStatus.FAILED, INTERRUPTED_MESSAGE)
-    engine.dispose()
     assert INTERRUPTED_MESSAGE == "Making cards was interrupted. Press Regenerate cards."
 
 
@@ -399,9 +322,9 @@ def test_an_extra_table_is_ignored(database_file, backup_file):
 
     restore_backup(check(backup_file), database_file)
 
-    rows = read_rows(database_file)
+    rows = rows_of(database_file)
     assert "extra" not in rows
-    assert rows["topics"][0][1] == "In the backup"
+    assert rows["topics"][0]["title"] == "In the backup"
 
 
 def test_dangling_references_are_not_refused(database_file, backup_file):
@@ -410,18 +333,16 @@ def test_dangling_references_are_not_refused(database_file, backup_file):
 
     restore_backup(check(backup_file), database_file)
 
-    assert read_rows(database_file)["topics"] == []
+    assert rows_of(database_file)["topics"] == []
 
 
 def test_a_session_that_was_open_reads_the_new_rows(database_file, backup_file):
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         assert db.scalars(select(Topic.title)).all() == ["In the app"]
 
         restore_backup(check(backup_file), database_file)
 
         assert db.scalars(select(Topic.title)).all() == ["In the backup"]
-    engine.dispose()
 
 
 @pytest.mark.parametrize("nothing", ["NULL", "'null'"], ids=["no value", "JSON null"])
@@ -469,12 +390,12 @@ def test_a_backup_with_books_instead_of_topics_is_refused_and_nothing_is_changed
         "ALTER TABLE note_sources RENAME COLUMN topic_id TO book_id",
         "ALTER TABLE cards RENAME COLUMN topic_id TO book_id",
     )
-    rows_of_the_app = read_rows(database_file)
+    rows_of_the_app = rows_of(database_file)
     data = backup_file.read_bytes()
 
     assert_refused(data, NOT_A_BACKUP, temporary_folder)
 
-    assert read_rows(database_file) == rows_of_the_app
+    assert rows_of(database_file) == rows_of_the_app
     assert backup_file.read_bytes() == data
 
 
@@ -570,7 +491,7 @@ def assert_restore_fails(
         restore_backup(checked, database_file)
 
     assert str(error.value) == message
-    assert read_rows(database_file) == rows_before
+    assert rows_of(database_file) == rows_before
     assert files_in(database_file.parent) == [database_file.name]
     with closing(sqlite3.connect(database_file)) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
@@ -585,19 +506,19 @@ def test_a_failure_while_replacing_keeps_all_old_rows(database_file, backup_file
         database_file,
         f"CREATE TRIGGER fail BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT, 'no more room'); END",
     )
-    before = read_rows(database_file)
+    before = rows_of(database_file)
 
     message = "The backup could not be restored: no more room. Nothing was changed."
     assert_restore_fails(database_file, checked, message, before)
 
     run_sql(database_file, "DROP TRIGGER fail")
     restore_backup(checked, database_file)
-    assert read_rows(database_file) == read_rows(checked.database_file)
+    assert rows_of(database_file) == rows_of(checked.database_file)
 
 
 def test_when_the_copy_fails_nothing_is_replaced(database_file, backup_file, monkeypatch):
     checked = check(backup_file)
-    before = read_rows(database_file)
+    before = rows_of(database_file)
 
     def copy_half(_database_file: Path, copy_file: Path) -> None:
         copy_file.write_bytes(b"half a copy")
@@ -611,7 +532,7 @@ def test_when_the_copy_fails_nothing_is_replaced(database_file, backup_file, mon
 
 def test_while_something_else_is_writing_nothing_is_replaced(database_file, backup_file, monkeypatch):
     checked = check(backup_file)
-    before = read_rows(database_file)
+    before = rows_of(database_file)
     monkeypatch.setattr(backup, "BUSY_TIMEOUT_SECONDS", 0.1)
 
     with closing(sqlite3.connect(database_file, isolation_level=None)) as other_connection:
@@ -620,7 +541,7 @@ def test_while_something_else_is_writing_nothing_is_replaced(database_file, back
         with pytest.raises(BackupError, match="locked. Nothing was changed"):
             restore_backup(checked, database_file)
 
-    assert read_rows(database_file) == before
+    assert rows_of(database_file) == before
     assert files_in(database_file.parent) == [database_file.name]
 
 
@@ -642,10 +563,8 @@ def test_a_failed_restore_deletes_no_earlier_copy(database_file, backup_file, mo
 
 def test_the_answers_of_yesterday_are_the_last_ones(database_file):
     yesterday = datetime.now() - timedelta(days=1)
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         db.add(Review(card_id=1, rating=Rating.GOOD, reviewed_at=yesterday))
         db.commit()
 
         assert summarize(db).last_answer_at == yesterday
-    engine.dispose()

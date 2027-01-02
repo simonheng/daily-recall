@@ -1,13 +1,12 @@
 """The copies of the database that the app makes itself: their names, and which of them it deletes."""
 
-import sqlite3
-from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
 import pytest
 
 from quiz.copies import CopyReason, SavedCopy, delete_old_copies, make_copy, saved_copies
+from tests.database_files import rows_of, run_sql
 
 TWO_IN_THE_AFTERNOON = datetime(2026, 12, 30, 14, 12, 5)
 
@@ -32,9 +31,7 @@ NAMES_OF_OTHER_FILES = [
 @pytest.fixture
 def database_file(tmp_path) -> Path:
     database_file = tmp_path / "daily_recall.db"
-    with closing(sqlite3.connect(database_file)) as connection, connection:
-        connection.execute("CREATE TABLE notes (text TEXT)")
-        connection.execute("INSERT INTO notes VALUES ('Nineveh fell.')")
+    run_sql(database_file, "CREATE TABLE notes (text TEXT)", "INSERT INTO notes VALUES ('Nineveh fell.')")
     return database_file
 
 
@@ -53,8 +50,7 @@ def test_a_copy_is_named_after_the_reason_and_the_local_time(database_file):
     copy_file = make_copy(database_file, CopyReason.UPDATE, TWO_IN_THE_AFTERNOON)
 
     assert copy_file == database_file.with_name("daily_recall.before-update-2026-12-30-141205.db")
-    with closing(sqlite3.connect(copy_file)) as connection:
-        assert connection.execute("SELECT text FROM notes").fetchall() == [("Nineveh fell.",)]
+    assert rows_of(copy_file) == {"notes": [{"text": "Nineveh fell."}]}
     assert names_in(database_file.parent) == [copy_file.name, "daily_recall.db"]
 
 

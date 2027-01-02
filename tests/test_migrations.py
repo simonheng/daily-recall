@@ -20,14 +20,21 @@ from quiz.migrations import DATABASE_VERSION, UpdateError
 from quiz.models import Base, Card, NoteSource, Preferences, Review, StudyDay, Topic
 from quiz.preferences import load_preferences
 from quiz.question_types.kinds import Kind
+from tests.database_files import open_database, rows_of, run_sql, start
 from tests.factories import make_card, make_source, make_topic
 from tests.old_databases import (
+    ADDED_BY_THE_WEB_SEARCH,
+    ADDED_IN_VERSION_1,
+    ADDED_IN_VERSION_2,
+    ADDED_IN_VERSION_4,
+    ADDED_IN_VERSION_5,
     BACK_TO_VERSION_1,
     BACK_TO_VERSION_3,
     BACK_TO_VERSION_4,
     BEFORE_THE_WEB_SEARCH,
     FIRST_VERSION_ROWS,
     FIRST_VERSION_TABLES,
+    with_new_columns,
 )
 
 
@@ -46,12 +53,8 @@ def first_version_engine(empty_engine):
     return empty_engine
 
 
-def all_rows(engine) -> dict[str, list]:
-    with engine.connect() as connection:
-        return {
-            table_name: connection.execute(text(f"SELECT * FROM {table_name}")).all()
-            for table_name in inspect(connection).get_table_names()
-        }
+def all_rows(engine) -> dict[str, list[dict]]:
+    return rows_of(Path(engine.url.database))
 
 
 def schema_of(engine) -> dict:
@@ -72,39 +75,13 @@ def schema_of(engine) -> dict:
     }
 
 
-def named_rows(engine) -> dict[str, list[dict]]:
-    """Every row of every table, by column name: an updated table has its new columns at the end."""
-    with engine.connect() as connection:
-        return {
-            table_name: [
-                dict(row)
-                for row in connection.execute(text(f"SELECT * FROM {table_name} ORDER BY rowid")).mappings()
-            ]
-            for table_name in inspect(connection).get_table_names()
-        }
-
-
 def test_an_update_keeps_every_row_and_only_adds_the_new_columns(first_version_engine):
-    before = named_rows(first_version_engine)
+    before = all_rows(first_version_engine)
     assert all(before.values()), "Every table should have rows."
 
     init_db(first_version_engine)
 
-    new_card_values = {"set_aside": 0, "other_answer": "", "ai_chosen": 0, "explanation": ""}
-    new_card_values |= {"web_url": "", "web_title": ""}
-    new_source_values = {"ai_chosen": 0, "nothing_left": 0, "timeline_status": "", "timeline_error": ""}
-    assert named_rows(first_version_engine) == before | {
-        "topics": [topic | {"categories": "[]", "years_error": ""} for topic in before["topics"]],
-        "note_sources": [source | new_source_values for source in before["note_sources"]],
-        "cards": [card | new_card_values for card in before["cards"]],
-        "preferences": [
-            preferences | {"color_scheme": "violet", "ai_chosen_on": 1}
-            for preferences in before["preferences"]
-        ],
-        "reviews": [review | {"feedback": ""} for review in before["reviews"]],
-        "token_counts": [],
-        "timeline_entries": [],
-    }
+    assert all_rows(first_version_engine) == with_new_columns(before, since=ADDED_IN_VERSION_1)
 
 
 def test_review_history_and_study_days_are_kept(first_version_engine):
@@ -114,7 +91,7 @@ def test_review_history_and_study_days_are_kept(first_version_engine):
 
     after = all_rows(first_version_engine)
     # Reviews from before the feedback was saved get an empty one.
-    assert after["reviews"] == [(*review, "") for review in before["reviews"]]
+    assert after["reviews"] == with_new_columns(before, since=ADDED_IN_VERSION_1)["reviews"]
     assert after["study_days"] == before["study_days"]
     with make_session_factory(first_version_engine)() as db:
         assert [review.rating for review in db.get(Card, 1).reviews] == [1, 3]
@@ -183,7 +160,8 @@ def test_reviews_from_before_the_feedback_are_kept_however_often_the_app_starts(
     init_db(empty_engine)
     init_db(empty_engine)
 
-    assert all_rows(empty_engine)["reviews"] == [(*review, "") for review in reviews]
+    saved_reviews = [tuple(review.values()) for review in all_rows(empty_engine)["reviews"]]
+    assert saved_reviews == [(*review, "") for review in reviews]
 
 
 def test_an_older_version_of_the_app_can_still_save_answers(first_version_engine):
@@ -340,28 +318,12 @@ def test_an_older_version_of_the_app_can_still_add_topics(empty_engine):
 VERSION_AND_TABLES = (6, "c1eb2eac425f")
 
 
-def run_sql(database_file: Path, *statements: str) -> None:
-    with closing(sqlite3.connect(database_file)) as connection, connection:
-        for statement in statements:
-            connection.execute(statement)
-
-
 def contents(database_file: Path) -> tuple[int, dict, dict]:
     """The version number, the SQL of every table and index, and every row."""
     with closing(sqlite3.connect(database_file)) as connection:
         number = connection.execute("PRAGMA user_version").fetchone()[0]
         definitions = dict(connection.execute("SELECT name, sql FROM sqlite_master"))
-        tables = connection.execute("SELECT name FROM sqlite_master WHERE type = 'table'").fetchall()
-        rows = {name: connection.execute(f"SELECT * FROM {name}").fetchall() for (name,) in tables}
-    return number, definitions, rows
-
-
-def start(database_file: Path) -> None:
-    engine = make_engine(f"sqlite:///{database_file}")
-    try:
-        init_db(engine)
-    finally:
-        engine.dispose()
+    return number, definitions, rows_of(database_file)
 
 
 def update_copies(database_file: Path) -> list[Path]:
@@ -396,14 +358,12 @@ def test_a_database_from_before_the_numbers_is_copied_and_gets_the_number(old_da
 def make_database_with_cards(database_file: Path) -> None:
     """A database of now with notes, two cards and saved settings."""
     start(database_file)
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
+    with open_database(database_file) as db:
         source = make_source(db, make_topic(db))
         make_card(db, source)
         make_card(db, source, suspended=True)
         db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
         db.commit()
-    engine.dispose()
 
 
 def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
@@ -417,22 +377,13 @@ def test_a_version_1_database_is_copied_and_keeps_every_row(tmp_path):
     number, _, rows = contents(database_file)
     old_rows = before[2]
     assert number == DATABASE_VERSION
-    # The new columns are at the end: not AI-chosen, no explanation, address or title, the switch on, and no
-    # categories.
-    assert rows == old_rows | {
-        "topics": [(*topic, "[]", "") for topic in old_rows["topics"]],
-        "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
-        "cards": [(*card, 0, "", "", "") for card in old_rows["cards"]],
-        "preferences": [(*preferences, 1) for preferences in old_rows["preferences"]],
-        "token_counts": [],
-        "timeline_entries": [],
-    }
+    assert rows == with_new_columns(old_rows, since=ADDED_IN_VERSION_2)
     assert len(rows["cards"]) == 2
     [copy_file] = update_copies(database_file)
     assert contents(copy_file) == before
 
 
-def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_path):
+def test_a_database_with_the_newest_number_gets_the_columns_it_lacks_without_a_copy(tmp_path):
     database_file = tmp_path / "daily_recall.db"
     make_database_with_cards(database_file)
     run_sql(database_file, *BEFORE_THE_WEB_SEARCH)
@@ -442,14 +393,8 @@ def test_a_version_2_database_from_before_the_web_search_gets_the_columns(tmp_pa
 
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
-    assert rows == old_rows | {
-        "topics": [(*topic, "[]", "") for topic in old_rows["topics"]],
-        "note_sources": [(*source, 0, 0, "", "") for source in old_rows["note_sources"]],
-        "cards": [(*card, "", "") for card in old_rows["cards"]],
-        "token_counts": [],
-        "timeline_entries": [],
-    }
-    # The number did not change, so there is no copy.
+    assert rows == with_new_columns(old_rows, since=ADDED_BY_THE_WEB_SEARCH)
+    # Only an older number asks for a copy before an update.
     assert update_copies(database_file) == []
 
 
@@ -478,11 +423,7 @@ def test_a_version_3_database_is_copied_and_its_topics_get_no_categories(tmp_pat
 
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
-    assert rows == before[2] | {
-        "topics": [(*topic, "[]", "") for topic in before[2]["topics"]],
-        "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
-        "timeline_entries": [],
-    }
+    assert rows == with_new_columns(before[2], since=ADDED_IN_VERSION_4)
     [copy_file] = update_copies(database_file)
     assert contents(copy_file) == before
 
@@ -497,11 +438,7 @@ def test_a_version_4_database_is_copied_and_its_notes_are_unread(tmp_path):
 
     number, _, rows = contents(database_file)
     assert number == DATABASE_VERSION
-    assert rows == before[2] | {
-        "topics": [(*topic, "") for topic in before[2]["topics"]],
-        "note_sources": [(*source, "", "") for source in before[2]["note_sources"]],
-        "timeline_entries": [],
-    }
+    assert rows == with_new_columns(before[2], since=ADDED_IN_VERSION_5)
     [copy_file] = update_copies(database_file)
     assert contents(copy_file) == before
 

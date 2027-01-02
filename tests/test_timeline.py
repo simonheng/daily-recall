@@ -21,8 +21,7 @@ from quiz.timeline import (
     things_to_look_up,
     uses_common_era,
 )
-
-PAGE = "https://example.com/kings"
+from tests.raw_cards import SEARCHED_PAGE
 
 
 def thing(
@@ -661,7 +660,7 @@ def test_neither_comes_before_the_other(one, other):
 def searched_span(start: int, end: int | None = None, precision: str = "year") -> TimelineEntry:
     """A time with years that are not from the notes."""
     one = span(start, end, precision)
-    one.web_url = PAGE
+    one.web_url = SEARCHED_PAGE
     return one
 
 
@@ -805,7 +804,7 @@ def test_two_with_the_same_words_for_their_time_can_not_be_told_apart():
 
 def searched_entry(name: str, start: int, end: int) -> TimelineEntry:
     one = entry(name, start, end)
-    one.web_url = PAGE
+    one.web_url = SEARCHED_PAGE
     return one
 
 
@@ -1021,7 +1020,7 @@ def kept(
 
 
 def test_a_year_of_the_notes_counts_before_one_of_the_internet():
-    from_the_internet = kept("Ashur", -900, -880, web_url=PAGE)
+    from_the_internet = kept("Ashur", -900, -880, web_url=SEARCHED_PAGE)
     from_the_notes = kept("Ashur", -911, -891)
 
     assert merged_entries([from_the_internet, from_the_notes]) == [from_the_notes]
@@ -1029,7 +1028,7 @@ def test_a_year_of_the_notes_counts_before_one_of_the_internet():
 
 def test_the_year_of_the_internet_counts_before_no_year():
     undated = kept("Ashur")
-    from_the_internet = kept("Ashur", -900, -880, web_url=PAGE)
+    from_the_internet = kept("Ashur", -900, -880, web_url=SEARCHED_PAGE)
 
     assert merged_entries([undated, from_the_internet]) == [from_the_internet]
 
@@ -1056,7 +1055,7 @@ def test_what_is_not_looked_up():
         kept("Bela"),
         kept("Bela", -700, -650, kind="lived"),
         # Looked up with a result.
-        kept("Elah", -886, -885, web_url=PAGE),
+        kept("Elah", -886, -885, web_url=SEARCHED_PAGE),
         kept("Elah"),
     ]
 
@@ -1083,11 +1082,11 @@ def test_looked_up_years_go_to_every_entry_of_a_thing_and_no_result_is_remembere
     dated_meanwhile = kept("Bela", -700, -650)
     entries = [zimri, zimri_again, bela, elah, dated_meanwhile]
 
-    copy_lookups(entries, [looked_up_row("zimri.", -885, PAGE), looked_up_row("Bela")])
+    copy_lookups(entries, [looked_up_row("zimri.", -885, SEARCHED_PAGE), looked_up_row("Bela")])
 
     for entry in (zimri, zimri_again):
         assert (entry.when_text, entry.start_year, entry.end_year) == ("885 BC", -885, -885)
-        assert (entry.precision, entry.web_url, entry.web_title) == ("year", PAGE, "Kings")
+        assert (entry.precision, entry.web_url, entry.web_title) == ("year", SEARCHED_PAGE, "Kings")
         assert entry.looked_up
         # The words of the notes stay.
         assert entry.quote == "Zimri was there."
@@ -1116,5 +1115,5 @@ def test_a_topic_writes_bce_when_a_time_of_its_notes_does():
     assert uses_common_era(notes)
 
     # The words that the app wrote itself say nothing about the notes.
-    notes[0].web_url = PAGE
+    notes[0].web_url = SEARCHED_PAGE
     assert not uses_common_era(notes)

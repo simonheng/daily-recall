@@ -1,13 +1,15 @@
 """Helpers that put topics, notes and cards into a test database."""
 
+from collections.abc import Sequence
 from datetime import datetime
 
 from sqlalchemy.orm import Session
 
-from quiz.models import Card, NoteSource, SourceStatus, Topic
+from quiz.models import Card, NoteSource, SourceStatus, TimelineEntry, Topic
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import TYPES_BY_KIND
 from quiz.scheduler import new_card_schedule
+from tests.raw_cards import SEARCHED_PAGE
 
 # One example per kind that has content.
 CONTENT_EXAMPLES = {
@@ -85,8 +87,13 @@ CONTENT_EXAMPLES = {
 MULTIPLE_CHOICE_EXAMPLE = ["Our judgements", "Other people", "Bad luck", "The gods"]
 
 
-def make_topic(db: Session, title: str = "Meditations", author: str = "Marcus Aurelius") -> Topic:
-    topic = Topic(title=title, author=author)
+def make_topic(
+    db: Session,
+    title: str = "Meditations",
+    author: str = "Marcus Aurelius",
+    categories: Sequence[str] = (),
+) -> Topic:
+    topic = Topic(title=title, author=author, categories=list(categories))
     db.add(topic)
     db.flush()
     return topic
@@ -167,6 +174,35 @@ def make_ai_chosen_card(
         explanation="Tomatoes come from the Americas.",
         web_url="https://www.example.com/tomatoes",
         web_title="History of the tomato",
+    )
+
+
+def timeline_entry(
+    name: str,
+    start: int | None,
+    end: int | None = None,
+    kind: str = "ruled",
+    group: str = "Kings of England",
+    precision: str = "year",
+    web: bool = False,
+) -> TimelineEntry:
+    """A thing of the timeline as it is saved, of notes that say "<name>: from <start> to <end>.". With `web`
+    its years are from the internet.
+    """
+    if kind == "event" and end is None:
+        end = start
+    when = "" if start is None else f"from {start} to {end}"
+    return TimelineEntry(
+        kind=kind,
+        group_name=group if kind in ("ruled", "lived", "worked") else "",
+        name=name,
+        when_text=when,
+        start_year=start,
+        end_year=end,
+        precision=precision,
+        quote=f"{name}: {when}.",
+        web_url=SEARCHED_PAGE if web else "",
+        web_title="List of kings" if web else "",
     )
 
 

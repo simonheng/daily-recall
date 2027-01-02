@@ -14,7 +14,7 @@ from quiz.quiz_days import noon_of_quiz_day
 from quiz.web.helpers import current_quiz_day, day_in_words, short_date
 from tests.factories import make_example_card
 from tests.progress_page import visible_text
-from tests.quiz_page import QuizPage, start_quiz
+from tests.quiz_page import QuizPage, single_spaced, start_quiz
 
 
 def add_card(web_db: Session, kind: str = Kind.FREE_TEXT) -> Card:
@@ -42,10 +42,6 @@ def todays_page(client) -> str:
     response = client.get(f"/history/{current_quiz_day()}")
     assert response.status_code == 200
     return response.text
-
-
-def single_spaced(text: str) -> str:
-    return " ".join(text.split())
 
 
 def has_empty_paragraph(page: str) -> bool:

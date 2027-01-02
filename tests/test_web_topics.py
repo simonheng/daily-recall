@@ -15,7 +15,9 @@ from tests.factories import make_card, make_example_card, make_source, make_topi
 from tests.progress_page import (
     ask_for_card_lists,
     ask_for_update,
+    part_of,
     says_cards_changed,
+    topic_page,
     update_urls,
     visible_text,
 )
@@ -443,16 +445,12 @@ def finish(web_db, source: NoteSource, cards: int = 0, error: str = "") -> None:
     web_db.commit()
 
 
-def topic_page(client, topic: Topic) -> str:
-    return client.get(f"/topics/{topic.id}").text
-
-
 def test_without_notes_in_the_making_the_form_is_on_top_as_before(client, web_db):
     topic = make_topic(web_db)
     make_source(web_db, topic)
     web_db.commit()
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "<h2>Add notes</h2>" in page
     assert "Add more notes" not in page
@@ -466,7 +464,7 @@ def test_a_panel_on_top_shows_that_cards_are_being_made(client, web_db, status):
     topic = make_topic(web_db)
     make_notes(web_db, topic, status=status)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "<h2>Making cards</h2>" in page
     assert '<span class="spinner" aria-hidden="true"></span>' in page
@@ -482,7 +480,7 @@ def test_notes_that_wait_say_so(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic, status=SourceStatus.PENDING)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "Book four.md Waiting to start" in visible_text(page)
     assert "<progress" not in page
@@ -496,7 +494,7 @@ def test_the_panel_names_the_section_and_counts_the_cards(client, web_db, cards,
     source = make_notes(web_db, topic, done=0, total=2)
     add_cards_to(web_db, source, cards)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert f"Book four.md Section 1 of 2 · {counted}" in visible_text(page)
     assert re.search(r'<progress max="2" value="0"', page)
@@ -506,7 +504,7 @@ def test_one_section_has_no_progress_bar(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic, total=1)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "Section 1 of 1" in page
     assert "<progress" not in page
@@ -517,7 +515,7 @@ def test_the_panel_says_when_topics_are_being_compared(client, web_db):
     source = make_notes(web_db, topic, done=7, total=7)
     add_cards_to(web_db, source, 12)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "Comparing with your other topics · 12 cards so far" in visible_text(page)
 
@@ -526,7 +524,7 @@ def test_the_notes_list_only_says_that_cards_are_being_made(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic, done=3, total=7)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     notes_list = page[page.index("<h2>Notes</h2>") :]
     assert "Making cards&hellip;" in notes_list
@@ -542,7 +540,7 @@ def test_an_update_that_changes_nothing_is_left_out(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic, done=1, total=3)
 
-    update = ask_for_update(client, topic_page(client, topic))
+    update = ask_for_update(client, topic_page(client, topic.id))
 
     assert update.status_code == 204
 
@@ -550,7 +548,7 @@ def test_an_update_that_changes_nothing_is_left_out(client, web_db):
 def test_an_update_shows_how_far_it_is_and_leaves_the_rest_alone(client, web_db):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic, done=0, total=3)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     add_cards_to(web_db, source, 4)
     source.sections_done = 1
     web_db.commit()
@@ -573,7 +571,7 @@ def test_when_done_the_panel_says_how_many_cards_are_ready(client, web_db):
     older = make_source(web_db, topic)
     make_card(web_db, older, question="An older question")
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     finish(web_db, source, cards=15)
 
     update = ask_for_update(client, page)
@@ -597,7 +595,7 @@ def test_when_done_the_panel_says_how_many_cards_are_ready(client, web_db):
 def test_one_card_ready(client, web_db):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     finish(web_db, source, cards=1)
 
     assert "<h2>1 card ready</h2>" in ask_for_update(client, page).text
@@ -609,7 +607,7 @@ def test_when_done_a_quiz_in_progress_is_continued(client, web_db):
     web_db.commit()
     client.post("/quiz/start")
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     finish(web_db, source, cards=2)
 
     update = ask_for_update(client, page)
@@ -622,7 +620,7 @@ def test_the_result_is_gone_at_the_next_visit(client, web_db):
     source = make_notes(web_db, topic)
     finish(web_db, source, cards=3)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "cards ready" not in page
     assert "3 cards" in page
@@ -659,7 +657,7 @@ def test_when_done_the_panel_and_the_list_say_what_went_wrong(
 ):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     add_cards_to(web_db, source, cards)
     source.status = status
     source.error = "One section got no answer."
@@ -670,14 +668,14 @@ def test_when_done_the_panel_and_the_list_say_what_went_wrong(
     assert f"<h2>{heading}</h2>" in update
     assert message in visible_text(update)
     assert update.count("No cards made") == (1 if cards == 0 else 0)
-    assert listed in topic_page(client, topic)
+    assert listed in topic_page(client, topic.id)
 
 
 def test_one_of_two_notes_is_done_while_the_other_is_still_working(client, web_db):
     topic = make_topic(web_db)
     first = make_notes(web_db, topic, name="Book four.md")
     second = make_notes(web_db, topic, name="Book five.md", status=SourceStatus.PENDING)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     assert visible_text(page).index("Book four.md") < visible_text(page).index("Book five.md")
     finish(web_db, first, cards=3)
 
@@ -703,7 +701,7 @@ def test_one_of_two_notes_is_done_while_the_other_is_still_working(client, web_d
 def test_notes_added_elsewhere_join_the_panel(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     make_notes(web_db, topic, name="Book five.md", status=SourceStatus.PENDING)
 
     update = ask_for_update(client, page).text
@@ -714,7 +712,7 @@ def test_notes_added_elsewhere_join_the_panel(client, web_db):
 def test_the_panel_goes_when_the_notes_are_deleted(client, web_db):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     web_db.delete(source)
     web_db.commit()
 
@@ -732,7 +730,7 @@ def test_the_panel_goes_when_the_notes_are_deleted(client, web_db):
 def test_updates_of_a_deleted_topic_leave_the_page(client, web_db):
     topic = make_topic(web_db)
     make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     client.post(f"/topics/{topic.id}/delete")
 
     update = ask_for_update(client, page)
@@ -750,7 +748,7 @@ def test_regenerating_brings_the_panel(client, web_db, web_app, monkeypatch):
 
     client.post(f"/sources/{source.id}/regenerate")
 
-    assert "Waiting to start" in topic_page(client, topic)
+    assert "Waiting to start" in topic_page(client, topic.id)
 
 
 # --- Notes that are done before the page has loaded ----------------------------------------------
@@ -888,7 +886,7 @@ def test_an_update_lists_no_notes_in_the_making_that_it_does_not_follow(client, 
     """
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     finish(web_db, source, cards=3)
     change_around_reading_the_notes_in_progress(
         monkeypatch, after=lambda: make_notes(web_db, topic, name="Book five.md")
@@ -915,12 +913,11 @@ def add_left_out_cards(
 
 def left_out_panel(page: str) -> str:
     """The text of the folded panel with the left-out cards."""
-    return visible_text(page[page.index('id="left-out"') :])
+    return visible_text(part_of(page, "left-out"))
 
 
 def cards_list(page: str) -> str:
-    start = page.index('id="cards-notes"')
-    return visible_text(page[start : page.index("</details>", start)])
+    return visible_text(part_of(page, "cards-notes"))
 
 
 def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web_db):
@@ -929,7 +926,7 @@ def test_left_out_cards_have_a_list_of_their_own_and_are_not_counted(client, web
     make_card(web_db, source, question="A big idea?")
     add_left_out_cards(web_db, source, 2)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "Cards from your notes (1)" in cards_list(page)
     assert "A big idea?" in cards_list(page)
@@ -959,9 +956,9 @@ def test_each_left_out_card_says_why_under_its_answer(client, web_db):
         web_db, source, 1, question="Why did it sell?", other_answer="The <new> oven made better bread."
     )
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
-    detail_row, unfair_row = page[page.index('id="left-out"') :].split('<div class="card-row">')[1:]
+    detail_row, unfair_row = part_of(page, "left-out").split('<div class="card-row">')[1:]
     assert '<p class="hint">Left out as a small detail.</p>' in detail_row
     assert "another answer" not in detail_row
     reason = "Left out because another answer may be right too: “The &lt;new&gt; oven made better bread.”"
@@ -978,7 +975,7 @@ def test_a_removed_card_is_in_neither_list(client, web_db):
     removed.suspended, removed.set_aside = True, True
     web_db.commit()
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert "A removed question?" not in page
     # The empty panel "Left out" is on the page, and the style sheet hides it.
@@ -997,7 +994,7 @@ def test_a_removed_card_is_in_neither_list(client, web_db):
 def test_when_done_the_panel_says_what_was_left_out(client, web_db, left_out, message, cards, heading):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     add_cards_to(web_db, source, cards)
     add_left_out_cards(web_db, source, left_out)
     finish(web_db, source)
@@ -1008,7 +1005,7 @@ def test_when_done_the_panel_says_what_was_left_out(client, web_db, left_out, me
     assert message in visible_text(update.text)
     assert "small detail" not in visible_text(update.text)
     assert "No cards made" not in update.text
-    assert f"Book four.md {cards} cards · {left_out} left out" in visible_text(topic_page(client, topic))
+    assert f"Book four.md {cards} cards · {left_out} left out" in visible_text(topic_page(client, topic.id))
     # After the last section the page asks for its lists.
     assert says_cards_changed(update)
     assert f"Left out ({left_out})" in ask_for_card_lists(client, topic.id)
@@ -1017,7 +1014,7 @@ def test_when_done_the_panel_says_what_was_left_out(client, web_db, left_out, me
 def test_without_left_out_cards_nothing_is_said_about_them(client, web_db):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     add_cards_to(web_db, source, 2)
     finish(web_db, source)
 
@@ -1040,7 +1037,7 @@ def test_what_went_wrong_is_told_together_with_what_was_left_out(
 ):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     add_cards_to(web_db, source, cards)
     add_left_out_cards(web_db, source, 4)
     source.status = status
@@ -1053,7 +1050,7 @@ def test_what_went_wrong_is_told_together_with_what_was_left_out(
     assert "4 cards were left out." in visible_text(update)
     assert problem in visible_text(update)
     assert "No cards made" not in update
-    assert problem in visible_text(topic_page(client, topic))
+    assert problem in visible_text(topic_page(client, topic.id))
 
 
 @pytest.mark.parametrize(
@@ -1070,7 +1067,7 @@ def test_the_progress_line_says_how_many_were_left_out(client, web_db, cards, le
     add_cards_to(web_db, source, cards)
     add_left_out_cards(web_db, source, left_out)
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert f"Book four.md Section 2 of 7 · {counted}" in visible_text(page)
 
@@ -1079,7 +1076,7 @@ def test_cards_that_are_left_out_update_the_panel(client, web_db):
     topic = make_topic(web_db)
     source = make_notes(web_db, topic, done=0, total=2)
     add_cards_to(web_db, source, 2)
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
     for card in web_db.scalars(select(Card)):
         card.set_aside = True
     add_cards_to(web_db, source, 2)
@@ -1127,7 +1124,7 @@ def test_the_topic_page_loads_again_when_it_comes_back_from_the_browsers_cache(c
     topic = make_topic(web_db)
     web_db.commit()
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     element = '<div hx-get="/reload-page" hx-trigger="pageshow[persisted] from:window"></div>'
     assert element in page
@@ -1145,7 +1142,7 @@ def test_the_button_says_adding_and_cannot_be_pressed_twice(client, web_db):
     topic = make_topic(web_db)
     web_db.commit()
 
-    page = topic_page(client, topic)
+    page = topic_page(client, topic.id)
 
     assert f'hx-post="/topics/{topic.id}/notes"' in page
     # After a mistake the new form takes the place of this one.

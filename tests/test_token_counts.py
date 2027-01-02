@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from quiz.db import init_db, make_engine, make_session_factory
 from quiz.llm.base import ignore_tokens
 from quiz.models import ModelRole
 from quiz.token_counts import add_tokens, load_token_counts, token_counter
+from tests.database_files import open_database, run_sql, start
 
 CARDS = ModelRole.CARD_MAKER
 ANSWERS = ModelRole.ANSWER_CHECKER
@@ -21,26 +21,16 @@ ANSWERS = ModelRole.ANSWER_CHECKER
 @pytest.fixture
 def database_file(tmp_path) -> Path:
     database_file = tmp_path / "daily_recall.db"
-    engine = make_engine(f"sqlite:///{database_file}")
-    init_db(engine)
-    engine.dispose()
+    start(database_file)
     return database_file
 
 
-def run_sql(database_file: Path, statement: str) -> None:
-    with closing(sqlite3.connect(database_file)) as connection, connection:
-        connection.execute(statement)
-
-
 def saved(database_file: Path) -> dict[str, tuple[int, int, date]]:
-    engine = make_engine(f"sqlite:///{database_file}")
-    with make_session_factory(engine)() as db:
-        counts = {
+    with open_database(database_file) as db:
+        return {
             role: (count.tokens_read, count.tokens_written, count.since)
             for role, count in load_token_counts(db).items()
         }
-    engine.dispose()
-    return counts
 
 
 def test_the_first_count_has_the_date_of_today(database_file):

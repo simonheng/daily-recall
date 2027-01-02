@@ -20,29 +20,12 @@ from quiz.library import (
     reset_source_for_regeneration,
 )
 from quiz.models import Card, NoteSource, TimelineEntry, Topic
-from quiz.preferences import save_preferences
 from quiz.question_types.base import WebPage
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content
-from tests.factories import make_card, make_source, make_topic
-
-
-def thing(
-    name: str, start: int, end: int | None = None, kind: str = "ruled", group: str = "Kings of England"
-) -> TimelineEntry:
-    """A thing of the timeline, of notes that say "<name>: from <start> to <end>."."""
-    end = start if end is None else end
-    when = f"from {start} to {end}"
-    return TimelineEntry(
-        kind=kind,
-        group_name=group if kind in ("ruled", "lived", "worked") else "",
-        name=name,
-        when_text=when,
-        start_year=start,
-        end_year=end,
-        quote=f"{name}: {when}.",
-    )
-
+from tests.factories import make_card, make_topic, timeline_entry
+from tests.raw_cards import SEARCHED_PAGE
+from tests.timeline_setup import add_notes, switch_ai_chosen_questions_off
 
 HENRY_VII = ("Henry VII", 1485, 1509)
 HENRY_VIII = ("Henry VIII", 1509, 1547)
@@ -51,22 +34,16 @@ TUDORS = [HENRY_VII, HENRY_VIII, EDWARD_VI]
 
 
 def kings(count: int) -> list[TimelineEntry]:
-    return [thing(f"King number {number}", 10 * number, 10 * number + 10) for number in range(1, count + 1)]
+    return [
+        timeline_entry(f"King number {number}", 10 * number, 10 * number + 10)
+        for number in range(1, count + 1)
+    ]
 
 
 def add_topic(db, *entries: TimelineEntry) -> Topic:
-    topic = make_topic(db, title="England")
-    topic.categories = ["history"]
+    topic = make_topic(db, title="England", categories=["history"])
     add_notes(db, topic, *entries)
     return topic
-
-
-def add_notes(db, topic: Topic, *entries: TimelineEntry) -> NoteSource:
-    source = make_source(db, topic)
-    source.timeline_entries = list(entries)
-    db.commit()
-    db.refresh(topic)
-    return source
 
 
 def cards(db) -> list[Card]:
@@ -83,7 +60,7 @@ def make_questions(session_factory, topic: Topic) -> int:
 
 
 def test_what_a_question_holds(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
 
     assert make_questions(session_factory, topic) == 1
 
@@ -122,7 +99,7 @@ def test_what_a_question_holds(db, session_factory):
     ],
 )
 def test_the_question_asks_in_words_that_fit_the_kind(db, session_factory, kind, group, question):
-    topic = add_topic(db, *[thing(*each, kind=kind, group=group) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each, kind=kind, group=group) for each in TUDORS])
 
     make_questions(session_factory, topic)
 
@@ -130,15 +107,15 @@ def test_the_question_asks_in_words_that_fit_the_kind(db, session_factory, kind,
 
 
 def test_two_things_are_not_enough(db, session_factory):
-    topic = add_topic(db, thing(*HENRY_VII), thing(*HENRY_VIII))
+    topic = add_topic(db, timeline_entry(*HENRY_VII), timeline_entry(*HENRY_VIII))
 
     assert make_questions(session_factory, topic) == 0
     assert cards(db) == []
 
 
 def test_a_thing_in_several_notes_is_in_one_question_once(db, session_factory):
-    topic = add_topic(db, thing(*HENRY_VII), thing(*HENRY_VIII))
-    add_notes(db, topic, thing(*HENRY_VII), thing(*EDWARD_VI))
+    topic = add_topic(db, timeline_entry(*HENRY_VII), timeline_entry(*HENRY_VIII))
+    add_notes(db, topic, timeline_entry(*HENRY_VII), timeline_entry(*EDWARD_VI))
 
     make_questions(session_factory, topic)
 
@@ -163,7 +140,7 @@ def test_a_new_king_adds_only_a_group_with_him(db, session_factory):
     make_questions(session_factory, topic)
     old = [(card.id, card.content) for card in cards(db)]
 
-    add_notes(db, topic, thing("King number 10", 100, 110))
+    add_notes(db, topic, timeline_entry("King number 10", 100, 110))
 
     assert make_questions(session_factory, topic) == 1
     after = cards(db)
@@ -172,8 +149,8 @@ def test_a_new_king_adds_only_a_group_with_him(db, session_factory):
 
 
 def test_the_same_people_are_not_asked_again_for_another_kind_of_time(db, session_factory):
-    reigns = [thing(*each) for each in TUDORS]
-    lives = [thing(name, start - 30, end, kind="lived") for name, start, end in TUDORS]
+    reigns = [timeline_entry(*each) for each in TUDORS]
+    lives = [timeline_entry(name, start - 30, end, kind="lived") for name, start, end in TUDORS]
     topic = add_topic(db, *reigns, *lives)
 
     assert make_questions(session_factory, topic) == 1
@@ -181,7 +158,7 @@ def test_the_same_people_are_not_asked_again_for_another_kind_of_time(db, sessio
 
 @pytest.mark.parametrize("label, text", [("Name 1", "King Henry VII"), ("When 1", "1485 to 1509")])
 def test_an_edited_question_is_not_made_again(db, session_factory, label, text):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     make_questions(session_factory, topic)
     (card,) = cards(db)
     edit = card_edit_from(card)
@@ -193,8 +170,8 @@ def test_an_edited_question_is_not_made_again(db, session_factory, label, text):
 
 
 def test_another_time_in_the_same_sentence_is_still_asked(db, session_factory):
-    things = [thing(*each) for each in TUDORS]
-    mary = thing("Mary I", 1553, 1558)
+    things = [timeline_entry(*each) for each in TUDORS]
+    mary = timeline_entry("Mary I", 1553, 1558)
     for each in [*things, mary]:
         each.quote = "One sentence about all of them."
     topic = add_topic(db, *things)
@@ -207,9 +184,9 @@ def test_another_time_in_the_same_sentence_is_still_asked(db, session_factory):
 
 def events() -> list[TimelineEntry]:
     return [
-        thing("The army is reformed", 745, kind="event"),
-        thing("Samaria falls", 722, 722, kind="event"),
-        thing("Nineveh is destroyed", 800, kind="event"),
+        timeline_entry("The army is reformed", 745, kind="event"),
+        timeline_entry("Samaria falls", 722, 722, kind="event"),
+        timeline_entry("Nineveh is destroyed", 800, kind="event"),
     ]
 
 
@@ -250,7 +227,7 @@ def match_card(db, topic: Topic, matches: list[str]) -> Card:
 
 
 def test_a_match_with_the_names_and_their_times_stops_the_question(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     match_card(db, topic, [f"ruled from {start} to {end}" for _, start, end in TUDORS])
     db.commit()
 
@@ -267,7 +244,7 @@ def test_a_match_with_the_names_and_their_times_stops_the_question(db, session_f
     ids=["what they built", "the wrong times"],
 )
 def test_a_match_that_does_not_ask_their_time_does_not(db, session_factory, matches):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     match_card(db, topic, matches)
     db.commit()
 
@@ -275,16 +252,16 @@ def test_a_match_that_does_not_ask_their_time_does_not(db, session_factory, matc
 
 
 def test_cards_of_another_topic_ask_nothing_of_this_one(db, session_factory):
-    first = add_topic(db, *[thing(*each) for each in TUDORS])
-    second = add_topic(db, *[thing(*each) for each in TUDORS])
+    first = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
+    second = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
 
     assert make_questions(session_factory, first) == 1
     assert make_questions(session_factory, second) == 1
 
 
 def topic_with_a_card_of_two_notes(db, session_factory) -> tuple[NoteSource, NoteSource]:
-    topic = add_topic(db, thing(*HENRY_VII), thing(*HENRY_VIII))
-    newer = add_notes(db, topic, thing(*EDWARD_VI))
+    topic = add_topic(db, timeline_entry(*HENRY_VII), timeline_entry(*HENRY_VIII))
+    newer = add_notes(db, topic, timeline_entry(*EDWARD_VI))
     make_questions(session_factory, topic)
     older = topic.notes[0]
     return older, newer
@@ -315,7 +292,7 @@ def test_deleting_only_older_notes_leaves_the_card(db, session_factory):
 
 
 def test_regenerating_leaves_the_timeline_questions_with_their_progress(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     make_questions(session_factory, topic)
     notes = topic.notes[0]
     make_card(db, notes)
@@ -332,7 +309,7 @@ def test_regenerating_leaves_the_timeline_questions_with_their_progress(db, sess
 
 
 def test_a_topic_without_a_timeline_gets_none(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     topic.categories = []
     db.commit()
 
@@ -341,7 +318,7 @@ def test_a_topic_without_a_timeline_gets_none(db, session_factory):
 
 
 def test_a_deleted_topic_gets_none(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     topic_id = topic.id
     delete_topic(db, topic)
     db.commit()
@@ -350,7 +327,7 @@ def test_a_deleted_topic_gets_none(db, session_factory):
 
 
 def test_after_new_questions_ai_chosen_ones_can_be_asked_again(db, session_factory):
-    topic = add_topic(db, *[thing(*each) for each in TUDORS])
+    topic = add_topic(db, *[timeline_entry(*each) for each in TUDORS])
     search = mark_ai_questions_started(db, topic)
     search.status, search.nothing_left = "done", True
     db.commit()
@@ -366,7 +343,7 @@ def test_two_runs_at_once_do_not_make_the_same_question(tmp_path, monkeypatch):
     init_db(engine)
     session_factory = make_session_factory(engine)
     with session_factory() as db:
-        topic_id = add_topic(db, *[thing(*each) for each in TUDORS]).id
+        topic_id = add_topic(db, *[timeline_entry(*each) for each in TUDORS]).id
     new_cards = job.new_timeline_cards
 
     def slowly(db, topic):
@@ -389,18 +366,16 @@ def test_two_runs_at_once_do_not_make_the_same_question(tmp_path, monkeypatch):
 
 # --- Years from the internet -----------------------------------------------------------------------
 
-PAGE = "https://example.com/kings"
-
 
 def searched(name: str, start: int, end: int) -> TimelineEntry:
     """A thing whose years are from the internet: its quote has the name alone."""
-    entry = thing(name, start, end)
-    entry.quote, entry.web_url, entry.web_title = f"{name} was a king.", PAGE, "List of kings"
+    entry = timeline_entry(name, start, end, web=True)
+    entry.quote = f"{name} was a king."
     return entry
 
 
 def test_a_year_from_the_internet_marks_the_question_and_keeps_its_link(db, session_factory):
-    topic = add_topic(db, thing(*HENRY_VII), searched(*HENRY_VIII), thing(*EDWARD_VI))
+    topic = add_topic(db, timeline_entry(*HENRY_VII), searched(*HENRY_VIII), timeline_entry(*EDWARD_VI))
 
     make_questions(session_factory, topic)
 
@@ -408,10 +383,10 @@ def test_a_year_from_the_internet_marks_the_question_and_keeps_its_link(db, sess
     assert card.ai_chosen
     assert [(each["web_url"], each["web_title"]) for each in card.content["things"]] == [
         ("", ""),
-        (PAGE, "List of kings"),
+        (SEARCHED_PAGE, "List of kings"),
         ("", ""),
     ]
-    assert load_content(card).web_sources() == {"from 1509 to 1547": WebPage(PAGE, "List of kings")}
+    assert load_content(card).web_sources() == {"from 1509 to 1547": WebPage(SEARCHED_PAGE, "List of kings")}
 
 
 def searched_question(db, session_factory) -> Card:
@@ -440,7 +415,7 @@ def test_a_changed_name_keeps_the_links(db, session_factory):
     card = edit_texts(db, card, {"Name 2": "Harry VIII", "When 1": " from 1485  to 1509 "})
 
     assert card.ai_chosen
-    assert [url for url, _ in links_of(card)] == [PAGE] * 3
+    assert [url for url, _ in links_of(card)] == [SEARCHED_PAGE] * 3
 
 
 def test_a_time_that_is_changed_by_hand_loses_its_link(db, session_factory):
@@ -449,7 +424,7 @@ def test_a_time_that_is_changed_by_hand_loses_its_link(db, session_factory):
     card = edit_texts(db, card, {"When 2": "from 1509 to 1546"})
 
     assert card.ai_chosen
-    assert links_of(card) == [(PAGE, "List of kings"), ("", ""), (PAGE, "List of kings")]
+    assert links_of(card) == [(SEARCHED_PAGE, "List of kings"), ("", ""), (SEARCHED_PAGE, "List of kings")]
 
 
 def test_a_question_without_a_link_left_is_no_longer_ai_chosen(db, session_factory):
@@ -469,13 +444,8 @@ def test_an_order_card_with_the_sentences_of_searched_things_does_not_stop_the_q
     assert make_questions(session_factory, topic) == 1
 
 
-def switch_ai_chosen_questions_off(db) -> None:
-    save_preferences(db, "10", list(Kind), list(Kind), "violet", False)
-    db.commit()
-
-
 def test_with_ai_chosen_questions_off_only_years_of_the_notes_are_asked(db, session_factory):
-    noted = [thing(*HENRY_VII), thing(*HENRY_VIII), thing(*EDWARD_VI)]
+    noted = [timeline_entry(*HENRY_VII), timeline_entry(*HENRY_VIII), timeline_entry(*EDWARD_VI)]
     topic = add_topic(db, *noted, searched("Mary I", 1553, 1558))
     switch_ai_chosen_questions_off(db)
 
@@ -487,7 +457,7 @@ def test_with_ai_chosen_questions_off_only_years_of_the_notes_are_asked(db, sess
 
 
 def test_with_ai_chosen_questions_off_an_ai_chosen_card_asks_nothing(db, session_factory):
-    noted = [thing(*HENRY_VII), thing(*HENRY_VIII), thing(*EDWARD_VI)]
+    noted = [timeline_entry(*HENRY_VII), timeline_entry(*HENRY_VIII), timeline_entry(*EDWARD_VI)]
     topic = add_topic(db, *noted, searched("Mary I", 1553, 1558))
     make_questions(session_factory, topic)
     (with_searched,) = cards(db)

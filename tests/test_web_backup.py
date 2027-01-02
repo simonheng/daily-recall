@@ -2,7 +2,6 @@
 
 import re
 import sqlite3
-import tempfile
 import time
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
@@ -12,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import Column, select
 
 from quiz import backup, copies
 from quiz.config import Settings
@@ -32,13 +31,15 @@ from quiz.models import (
     Review,
     StudyDay,
     TimelineEntry,
+    TimelineStatus,
     TokenCount,
     Topic,
     utc_now,
 )
 from quiz.web.helpers import TEMPLATES_DIR
 from quiz.web.routes import backup as backup_routes
-from tests.factories import make_example_card, make_topic
+from tests.database_files import rows_of
+from tests.factories import make_card, make_example_card, make_source, make_topic
 from tests.held_job import HeldJob
 from tests.quiz_page import start_quiz
 
@@ -48,34 +49,88 @@ def database_file(web_app) -> Path:
     return web_app.state.database_file
 
 
-@pytest.fixture
-def temporary_folder(tmp_path, monkeypatch) -> Path:
-    """Where the app's temporary files go during the test."""
-    folder = tmp_path / "temporary"
-    folder.mkdir()
-    monkeypatch.setattr(tempfile, "tempdir", str(folder))
-    return folder
-
-
 def fill_every_table(web_db) -> None:
+    """Rows in every table, and in every column a value that is not its default: a restore that leaves a
+    column out puts the default there.
+    """
     card = make_example_card(web_db, "multiple_choice")
-    web_db.add(Review(card=card, rating=Rating.GOOD, answer_text="Nineveh"))
+    notes = card.source
+    notes.topic.categories = ["history"]
+    notes.topic.years_error = "The search for years broke off."
+    notes.sections_total, notes.sections_done = 3, 2
+    notes.error = "One section was skipped."
+    notes.timeline_status = TimelineStatus.READ
+    notes.timeline_error = "The reading for the timeline broke off."
+    notes.timeline_entries = [
+        TimelineEntry(
+            kind="ruled",
+            group_name="Kings",
+            name="Ashur",
+            when_text="about 612 BC",
+            start_year=-612,
+            end_year=-609,
+            precision="about",
+            quote="Ashur was king.",
+            web_url="https://example.com/kings",
+            web_title="List of kings",
+            looked_up=True,
+        )
+    ]
+    ai_chosen_notes = make_source(web_db, notes.topic, ai_chosen=True)
+    ai_chosen_notes.nothing_left = True
+    # Removed, so it does not count as a card of the quiz.
+    removed = make_card(
+        web_db,
+        ai_chosen_notes,
+        content={"other_quote": "It fell."},
+        other_source=notes,
+        ai_chosen=True,
+        explanation="Why it matters.",
+        web_url="https://example.com/fall",
+        web_title="The fall",
+        review_count=2,
+        suspended=True,
+    )
+    removed.set_aside, removed.other_answer = True, "Another answer."
+    web_db.add(Review(card=card, rating=Rating.GOOD, answer_text="Nineveh", feedback="Well done."))
     web_db.add(StudyDay(day=date(2026, 12, 29), cards_reviewed=1))
     web_db.add(DailyQuiz(day=date(2026, 12, 29), card_ids=[card.id], cards_done=1))
-    web_db.add(Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean"))
+    web_db.add(
+        Preferences(questions_per_day=7, switched_off_kinds=[], color_scheme="ocean", ai_chosen_on=False)
+    )
     web_db.add(
         TokenCount(role=ModelRole.CARD_MAKER, tokens_read=100, tokens_written=20, since=date(2026, 12, 29))
     )
-    card.source.timeline_entries = [TimelineEntry(kind="event", name="The fall", quote="It fell.")]
     web_db.commit()
 
 
-def read_rows(database_file: Path) -> dict[str, list[tuple]]:
+def values_of_an_unfilled_column(database_file: Path, column: Column) -> list[object]:
+    """What a row has in this column when nothing filled it: the default of the database, or of the app."""
     with closing(sqlite3.connect(database_file)) as connection:
-        return {
-            table.name: connection.execute(f"SELECT * FROM {table.name} ORDER BY rowid").fetchall()
-            for table in Base.metadata.sorted_tables
-        }
+        query = "SELECT dflt_value FROM pragma_table_info(?) WHERE name = ?"
+        (in_database,) = connection.execute(query, (column.table.name, column.name)).fetchone()
+        values = [connection.execute(f"SELECT {in_database or 'NULL'}").fetchone()[0]]
+    if column.default is not None and column.default.is_scalar:
+        values.append(column.default.arg)
+    return values
+
+
+def test_every_column_gets_a_value_that_is_not_its_default(web_db, database_file):
+    """So the tests that compare rows notice a restore that leaves a column out, also one added later."""
+    fill_every_table(web_db)
+
+    rows = rows_of(database_file)
+
+    only_defaults = []
+    for table in Base.metadata.sorted_tables:
+        for column in table.columns:
+            # A key has no default to differ from: it is what tells the rows apart.
+            if column.primary_key:
+                continue
+            unfilled = values_of_an_unfilled_column(database_file, column)
+            if all(row[column.name] in unfilled for row in rows[table.name]):
+                only_defaults.append(f"{table.name}.{column.name}")
+    assert only_defaults == []
 
 
 def download(client, folder: Path) -> Path:
@@ -91,9 +146,9 @@ def test_the_downloaded_file_has_every_row(client, web_db, database_file, tmp_pa
 
     downloaded_file = download(client, tmp_path)
 
-    rows = read_rows(downloaded_file)
+    rows = rows_of(downloaded_file)
     assert all(rows.values()), "Every table should have rows."
-    assert rows == read_rows(database_file)
+    assert rows == rows_of(database_file)
     with closing(sqlite3.connect(downloaded_file)) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
         assert connection.execute("PRAGMA user_version").fetchone() == (DATABASE_VERSION,)
@@ -108,7 +163,7 @@ def test_the_name_of_the_download_has_the_date_of_today(client):
 
 def test_a_download_during_a_save_has_what_was_there_before_it(client, web_db, database_file, tmp_path):
     fill_every_table(web_db)
-    before = read_rows(database_file)
+    before = rows_of(database_file)
 
     with closing(sqlite3.connect(database_file, isolation_level=None)) as saving:
         saving.execute("BEGIN IMMEDIATE")
@@ -119,7 +174,7 @@ def test_a_download_during_a_save_has_what_was_there_before_it(client, web_db, d
 
         saving.execute("ROLLBACK")
 
-    assert read_rows(downloaded_file) == before
+    assert rows_of(downloaded_file) == before
 
 
 def test_nothing_of_the_download_is_left_behind(client, temporary_folder, database_file, tmp_path):
@@ -244,13 +299,13 @@ def test_the_restore_button_is_as_wide_as_its_text(client):
 def test_download_change_everything_and_restore(client, web_db, database_file):
     fill_every_table(web_db)
     data = backup_of(client)
-    rows = read_rows(database_file)
+    rows = rows_of(database_file)
     change_everything(web_db)
-    assert read_rows(database_file) != rows
+    assert rows_of(database_file) != rows
 
     restore(client, data)
 
-    assert read_rows(database_file) == rows
+    assert rows_of(database_file) == rows
     assert RESTORED in shown_text(client.get("/settings?restored=true").text)
     assert 'data-scheme="ocean"' in client.get("/settings").text
 
@@ -269,7 +324,7 @@ def test_a_backup_of_one_app_goes_into_a_new_one(client, web_db, database_file, 
     other_client = TestClient(create_app(settings, fake_provider, run_jobs_in_background=False))
     restore(other_client, data)
 
-    assert read_rows(other_file) == read_rows(database_file)
+    assert rows_of(other_file) == rows_of(database_file)
 
 
 def test_the_confirmation_shows_both_sides_and_changes_nothing(client, web_db, database_file):
@@ -280,7 +335,7 @@ def test_the_confirmation_shows_both_sides_and_changes_nothing(client, web_db, d
     for _ in range(2):
         web_db.add(Review(card=card, rating=Rating.GOOD, reviewed_at=utc_now() - timedelta(days=1)))
     web_db.commit()
-    rows = read_rows(database_file)
+    rows = rows_of(database_file)
     files = sorted(database_file.parent.iterdir())
 
     page = upload(client, data).text
@@ -295,7 +350,7 @@ def test_the_confirmation_shows_both_sides_and_changes_nothing(client, web_db, d
         r'<button class="button button-danger button-big"[^>]*>Replace everything</button>', page
     )
     assert '<a class="button button-big" href="/settings">Cancel</a>' in page
-    assert read_rows(database_file) == rows
+    assert rows_of(database_file) == rows
     assert sorted(database_file.parent.iterdir()) == files
 
 
@@ -325,7 +380,7 @@ def test_no_file_chosen(client, request_parts):
 
 def app_state(web_db, database_file) -> tuple:
     web_db.rollback()
-    return read_rows(database_file), sorted(path.name for path in database_file.parent.iterdir())
+    return rows_of(database_file), sorted(path.name for path in database_file.parent.iterdir())
 
 
 @pytest.mark.parametrize(
@@ -399,12 +454,12 @@ def test_a_second_tap_restores_nothing_and_says_so(client, web_db, database_file
 
     first = confirm(client, token)
     change_everything(web_db)
-    rows = read_rows(database_file)
+    rows = rows_of(database_file)
     second = confirm(client, token)
 
     assert (first.status_code, second.status_code) == (303, 303)
     assert second.headers["location"] == "/settings?restored=again"
-    assert read_rows(database_file) == rows
+    assert rows_of(database_file) == rows
     assert len(copy_files(database_file)) == 1
     page = shown_text(client.get(second.headers["location"]).text)
     assert ALREADY_RESTORED in page
@@ -513,7 +568,7 @@ def test_earlier_copies_are_listed_and_can_be_gone_back_to(client, web_db, datab
     fill_every_table(web_db)
     data = backup_of(client)
     change_everything(web_db)
-    rows_before_restore = read_rows(database_file)
+    rows_before_restore = rows_of(database_file)
     restore(client, data)
 
     page = client.get("/settings").text
@@ -534,7 +589,7 @@ def test_earlier_copies_are_listed_and_can_be_gone_back_to(client, web_db, datab
     assert "Everything in the app is replaced by the copy, including your settings." in text
     assert "In the backup" not in text
     assert confirm(client, token_of(response)).status_code == 303
-    assert read_rows(database_file) == rows_before_restore
+    assert rows_of(database_file) == rows_before_restore
     assert "<summary>Earlier copies (2)</summary>" in client.get("/settings").text
 
 
