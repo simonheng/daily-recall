@@ -211,6 +211,8 @@ class Card(Base):
 # The same rules as Card.is_active and Card.is_web_fact, for queries: .where(*ACTIVE_CARDS)
 ACTIVE_CARDS = (Card.suspended.is_(False), Card.set_aside.is_(False))
 WEB_FACT_CARDS = (Card.web_url != "",)
+# Set aside while cards were made, and not removed by the user since.
+LEFT_OUT_CARDS = (Card.set_aside.is_(True), Card.suspended.is_(False))
 
 
 class Rating(IntEnum):

@@ -2,8 +2,9 @@
 
 from datetime import UTC, date, datetime, timedelta
 
+from quiz.cards.states import remove_card
 from quiz.history import HistoryDay, HistoryPage, answers_on, history_page, newest_answered_day
-from quiz.library import delete_topic, remove_card
+from quiz.library import delete_topic
 from quiz.models import Card, Rating, Review
 from quiz.quiz_days import noon_of_quiz_day
 from tests.factories import make_card, make_source, make_topic

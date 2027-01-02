@@ -3,7 +3,7 @@
 The user can change the question, the texts in the card's content and, depending on the kind, the answer and
 the choices. Which texts those are, and what a type refuses, is in its file in quiz/question_types/. An edit
 that does not make sense is refused with a message for the user, and the card stays as it was. Removing a card
-is in quiz.library.
+is in quiz.cards.states.
 
 Like quiz.library, `update_card` does not commit; the caller owns the transaction (see quiz.db.session_scope).
 """

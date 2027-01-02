@@ -468,7 +468,7 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
 | [history.py](../quiz/history.py) | The answers of every quiz day, to look back at. Also which reviews belong to a quiz day |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
-| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards and setting them aside, and putting them back |
+| [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, and how far the cards of notes are |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
 | [token_counts.py](../quiz/token_counts.py) | The tokens used by the card maker and the answer checker: adding to them without ever waiting, and loading them |
 | [config.py](../quiz/config.py) | What `.env` sets: the database, and the card maker and answer checker |
@@ -506,6 +506,7 @@ What holds for every card, in `quiz/cards/`:
 |---|---|
 | [checks.py](../quiz/cards/checks.py) | Is a new card complete, and are its quotes in the notes, or for an AI-chosen card: did the search find its page? |
 | [new_card.py](../quiz/cards/new_card.py) | The row of a new card, with its first schedule, for every card that is saved |
+| [states.py](../quiz/cards/states.py) | Removing a card, setting it aside and putting it back, and the lists of a topic's cards: all, or those left out |
 | [editing.py](../quiz/cards/editing.py) | The edit form: what you can change in a card, and what is refused |
 | [search.py](../quiz/cards/search.py) | Finds, among the cards of a section, those with the words you type, also removed and left-out ones |
 

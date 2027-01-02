@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from quiz.cards.checks import GeneratedCard
+from quiz.cards.states import all_cards_of_topic
 from quiz.library import (
-    all_cards_of_topic,
     other_timeline_topics,
     timeline_cards_between_topics,
     timeline_entries_of_topic,

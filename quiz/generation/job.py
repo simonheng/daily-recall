@@ -26,6 +26,7 @@ from dataclasses import dataclass
 
 from quiz.cards.checks import GeneratedCard
 from quiz.cards.new_card import make_card
+from quiz.cards.states import is_untouched, set_card_aside
 from quiz.daily_quiz import is_being_asked
 from quiz.db import session_scope
 from quiz.generation.background import (
@@ -42,8 +43,6 @@ from quiz.library import (
     SourceKey,
     allow_ai_questions_again,
     find_source,
-    is_untouched,
-    set_card_aside,
 )
 from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card

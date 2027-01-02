@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import select
 
 from quiz.cards.editing import card_edit_from, update_card
+from quiz.cards.states import remove_card
 from quiz.db import init_db, make_engine, make_session_factory
 from quiz.generation import timeline_job
 from quiz.generation.timeline_job import add_timeline_cards
@@ -16,7 +17,6 @@ from quiz.library import (
     delete_note_source,
     delete_topic,
     mark_ai_questions_started,
-    remove_card,
     reset_source_for_regeneration,
 )
 from quiz.models import Card, NoteSource, TimelineEntry, Topic

@@ -17,7 +17,7 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import Response
 
 from quiz.cards.editing import CardEdit, CardEditError, card_edit_from, update_card
-from quiz.library import put_card_back, remove_card
+from quiz.cards.states import put_card_back, remove_card
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import load_content

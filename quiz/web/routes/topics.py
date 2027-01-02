@@ -11,12 +11,12 @@ from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.orm import Session
 
+from quiz.cards.states import left_out_cards_of_topic
 from quiz.library import (
     active_card_counts_by_source,
     create_topic,
     delete_topic,
     has_active_timeline_cards,
-    left_out_cards_of_topic,
     left_out_counts_by_source,
     list_topics,
     notes_in_progress,

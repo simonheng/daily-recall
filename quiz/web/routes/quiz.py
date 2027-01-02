@@ -22,8 +22,9 @@ from fastapi.responses import RedirectResponse, Response
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from quiz.cards.states import remove_card
 from quiz.daily_quiz import start_quiz, todays_quiz
-from quiz.library import remove_card, topics_in_progress
+from quiz.library import topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.multiple_choice import MultipleChoice

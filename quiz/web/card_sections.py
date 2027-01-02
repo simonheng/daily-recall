@@ -9,8 +9,8 @@ from dataclasses import dataclass
 from sqlalchemy.orm import Session
 
 from quiz.cards.search import search_cards
+from quiz.cards.states import all_cards_of_topic
 from quiz.categories import has_timeline
-from quiz.library import all_cards_of_topic
 from quiz.models import Card, Topic
 from quiz.question_types.registry import TIMELINE_KINDS
 

@@ -4,7 +4,7 @@ from random import Random
 
 import pytest
 
-from quiz.library import put_card_back
+from quiz.cards.states import put_card_back
 from quiz.models import Card, Rating, Review, StudyDay
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import LONG_KINDS

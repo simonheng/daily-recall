@@ -1,7 +1,7 @@
 import pytest
 
 from quiz.cards.search import search_cards
-from quiz.library import all_cards_of_topic
+from quiz.cards.states import all_cards_of_topic
 from quiz.question_types.kinds import Kind
 from tests.factories import make_ai_chosen_card, make_card, make_example_card, make_source, make_topic
 
