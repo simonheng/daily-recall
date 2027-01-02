@@ -10,6 +10,10 @@ from datetime import UTC, date, datetime, time, timedelta
 DAY_STARTS_AT = time(hour=4)
 
 
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
 def quiz_day_of(moment: datetime) -> date:
     """The quiz day at the given moment. Before 4 in the morning that is still the day before."""
     local_moment = as_utc(moment).astimezone()

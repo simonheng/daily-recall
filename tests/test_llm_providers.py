@@ -14,8 +14,6 @@ from quiz.llm.anthropic import AnthropicProvider
 from quiz.llm.base import (
     LLMError,
     SearchedAnswer,
-    get_answer_checker,
-    get_card_maker,
     ignore_tokens,
     token_number,
 )
@@ -23,6 +21,7 @@ from quiz.llm.card_prompts import GENERATION_PROMPT
 from quiz.llm.fake import FakeProvider
 from quiz.llm.ollama import OllamaProvider
 from quiz.llm.openai import OpenAIProvider
+from quiz.llm.providers import get_answer_checker, get_card_maker
 from quiz.llm.timeline import TIMELINE_SCHEMA, YEARS_SCHEMA
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.defend_view import OBJECTION_SCHEMA

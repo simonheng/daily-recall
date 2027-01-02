@@ -8,8 +8,7 @@ from sqlalchemy import select
 from quiz.library import reset_source_for_regeneration
 from quiz.models import Card
 from quiz.question_types.kinds import Kind
-from quiz.quiz_days import quiz_day_of
-from quiz.web.helpers import utc_now
+from quiz.quiz_days import quiz_day_of, utc_now
 from tests.factories import make_ai_chosen_card, make_card, make_example_card, make_source, make_topic
 from tests.progress_page import part_of, topic_page, visible_text
 from tests.quiz_page import QuizPage, start_quiz

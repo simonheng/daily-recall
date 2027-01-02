@@ -34,8 +34,8 @@ from quiz.models import (
     TimelineStatus,
     TokenCount,
     Topic,
-    utc_now,
 )
+from quiz.quiz_days import utc_now
 from quiz.web.helpers import TEMPLATES_DIR
 from quiz.web.routes import backup as backup_routes
 from tests.database_files import rows_of

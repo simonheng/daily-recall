@@ -49,11 +49,11 @@ from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.importance import find_minor_cards
-from quiz.models import Card, SourceStatus, utc_now
+from quiz.models import Card, SourceStatus
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS
-from quiz.quiz_days import quiz_day_of
+from quiz.quiz_days import quiz_day_of, utc_now
 
 logger = logging.getLogger(__name__)
 

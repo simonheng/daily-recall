@@ -4,13 +4,14 @@ from pathlib import Path
 import pytest
 
 from quiz.llm.ai_chosen import SUGGEST_SYSTEM_PROMPT, suggest_cards
-from quiz.llm.base import LLMError, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMError
 from quiz.llm.card_requests import generate_comparison, generate_special_card
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.grading import grade_answer
 from quiz.llm.importance import find_minor_cards
 from quiz.llm.mock import MockProvider
 from quiz.llm.mock_cards import make_mock_cards
+from quiz.llm.providers import get_answer_checker, get_card_maker
 from quiz.llm.timeline import look_up_years, read_timeline
 from quiz.notes.chunking import split_into_sections
 from quiz.question_types.defend_view import judge_debate, raise_objection

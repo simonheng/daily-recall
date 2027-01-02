@@ -94,7 +94,8 @@ def timeline_panel(
     is_busy = any(
         notes.timeline_status == TimelineStatus.READING for notes in unread
     ) or timeline_job.is_running(topic.id)
-    # Counted right away: what the job saves between the question and the count is never told as new.
+    # Counted right after that, because a card saved in between is in this count, so the page would never
+    # call it new.
     card_count = count_timeline_cards(db, topic.id)
     entries = merged_entries(timeline_entries_of_topic(topic))
     if is_busy:

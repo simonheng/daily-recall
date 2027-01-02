@@ -14,7 +14,7 @@ from itertools import combinations
 from math import ceil
 
 from quiz.models import TimelineEntry, TimelineKind, YearPrecision
-from quiz.notes.texts import contains_words, passage_quoted, simplified_text
+from quiz.notes.texts import contains_words, one_line, passage_quoted, simplified_text
 from quiz.time_words import (
     ERA_SIGNS,
     first_and_last_year,
@@ -78,10 +78,10 @@ def checked_entry(thing: object, notes: str) -> TimelineEntry:
     kind = thing.get("kind")
     if kind not in list(TimelineKind):
         raise UnusableThingError("unknown kind")
-    name = _one_line(thing.get("name"))
+    name = _text_on_one_line(thing.get("name"))
     if not name:
         raise UnusableThingError("no name")
-    quote = passage_quoted(_one_line(thing.get("quote")), notes)
+    quote = passage_quoted(_text_on_one_line(thing.get("quote")), notes)
     if quote is None:
         raise UnusableThingError("its quote is not in the notes")
     # A model may name an event in its own words, but a person or a period is called what the notes call it.
@@ -97,7 +97,7 @@ def checked_entry(thing: object, notes: str) -> TimelineEntry:
         raise UnusableThingError("its name has its year")
     return TimelineEntry(
         kind=kind,
-        group_name=_one_line(thing.get("group")) if kind in PEOPLE_KINDS else "",
+        group_name=_text_on_one_line(thing.get("group")) if kind in PEOPLE_KINDS else "",
         name=name,
         when_text=years.when_text,
         start_year=years.start_year,
@@ -114,7 +114,7 @@ def _checked_years(thing: dict, kind: str, quote: str) -> Years:
         _refuse_missing_start(kind, end)
         return Years()
 
-    when_text, precision = _one_line(thing.get("when")), thing.get("precision")
+    when_text, precision = _text_on_one_line(thing.get("when")), thing.get("precision")
     _check_words_of_time(when_text, quote, {start, end} - {None}, precision)
     signs = _era_signs(when_text, thing.get("era"))
     start_year, end_year = _signed_years(start, end, signs, kind, precision)
@@ -207,7 +207,7 @@ def looked_up_years(thing: dict, kind: str) -> Years:
         raise UnusableThingError("unknown precision")
     if era not in list(ERA_SIGNS):
         raise UnusableThingError("unknown era")
-    _check_words_of_page(_one_line(thing.get("page_quote")), {start, end} - {None})
+    _check_words_of_page(_text_on_one_line(thing.get("page_quote")), {start, end} - {None})
     start_year, end_year = _signed_years(start, end, ERA_SIGNS[era], kind, precision)
     return Years(words_for_years(start, end, era, precision), start_year, end_year, precision)
 
@@ -233,8 +233,8 @@ def _number(value: object) -> int | None:
     return int(text)
 
 
-def _one_line(value: object) -> str:
-    return " ".join(value.split()) if isinstance(value, str) else ""
+def _text_on_one_line(value: object) -> str:
+    return one_line(value) if isinstance(value, str) else ""
 
 
 def merged_entries(entries: list[TimelineEntry]) -> list[TimelineEntry]:

@@ -21,6 +21,7 @@ from quiz.models import (
     TimelineStatus,
     Topic,
 )
+from quiz.notes.texts import one_line
 from quiz.question_types.registry import TIMELINE_KINDS
 
 PASTED_NOTES_NAME = "Pasted notes"
@@ -234,7 +235,7 @@ def known_questions(db: Session, topic_id: int) -> list[str]:
     """The questions of all the topic's cards, also removed and left-out ones, oldest first, each on one
     line.
     """
-    return [" ".join(card.question.split()) for card in all_cards_of_topic(db, topic_id)]
+    return [one_line(card.question) for card in all_cards_of_topic(db, topic_id)]
 
 
 def count_timeline_cards(db: Session, topic_id: int) -> int:

@@ -7,7 +7,7 @@ from quizzes, so theirs are.
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, and_, func, select
 from sqlalchemy.orm import Session, joinedload
 
 from quiz.models import Card, Review, Topic
@@ -72,12 +72,17 @@ def newest_answered_day(db: Session, until: date) -> date | None:
     return quiz_day_of(newest_answer) if newest_answer is not None else None
 
 
+def answered_on(quiz_day: date) -> ColumnElement[bool]:
+    """The condition for the reviews given on a quiz day."""
+    day_start, day_end = quiz_day_bounds_in_utc(quiz_day)
+    return and_(Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
+
+
 def answers_on(db: Session, quiz_day: date) -> list[Review]:
     """The answers of a quiz day, in the order they were given."""
-    day_start, day_end = quiz_day_bounds_in_utc(quiz_day)
     query = (
         select(Review)
-        .where(Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
+        .where(answered_on(quiz_day))
         .order_by(Review.reviewed_at, Review.id)
         # The page shows each card with its topic, which would else be asked for one answer at a time.
         .options(joinedload(Review.card).joinedload(Card.topic))

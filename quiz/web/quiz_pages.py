@@ -11,6 +11,7 @@ from quiz.daily_quiz import current_card, todays_quiz
 from quiz.library import topic_titles_of_card, topics_in_progress
 from quiz.models import Card, Rating
 from quiz.question_types.registry import load_content
+from quiz.quiz_days import utc_now
 from quiz.sessions import quiz_days_until, streak_summary
 from quiz.web.current_question import CurrentQuestion, NotTheCurrentCardError
 from quiz.web.helpers import (
@@ -19,7 +20,6 @@ from quiz.web.helpers import (
     open_db,
     quiz_button_context,
     templates,
-    utc_now,
 )
 
 # The names of the ratings on the pages. They answer "How well did you know it?".

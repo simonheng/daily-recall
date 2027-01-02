@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 from quiz.llm.base import LLMProvider
 from quiz.llm.schemas import TEXT, YES_OR_NO, object_with
+from quiz.notes.texts import one_line
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.kinds import Kind
 
@@ -115,7 +116,7 @@ def shorten_answer(provider: LLMProvider, question: str, answer: str, not_asked:
     shorter = response.get("answer")
     if not isinstance(shorter, str) or not _is_clean_cut(answer, shorter):
         return None
-    return " ".join(shorter.split())
+    return one_line(shorter)
 
 
 def _is_clean_cut(answer: str, shorter: str) -> bool:

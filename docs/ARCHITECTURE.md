@@ -464,9 +464,9 @@ with Docker. With Docker your notes are not in `data/` but in a volume.
 | [timeline_between_topics.py](../quiz/timeline_between_topics.py) | Which things of two timelines can be in one question, and which it asks |
 | [time_words.py](../quiz/time_words.py) | What the words of a time mean: numbers, ordinals, eras and the years they cover |
 | [scheduler.py](../quiz/scheduler.py) | When a card comes back. A thin layer around the `fsrs` package, in whole quiz days |
-| [quiz_days.py](../quiz/quiz_days.py) | The quiz day, which runs from 4 in the morning to 4 in the morning |
+| [quiz_days.py](../quiz/quiz_days.py) | The time now, and the quiz day, which runs from 4 in the morning to 4 in the morning |
 | [sessions.py](../quiz/sessions.py) | Chooses today's cards and draws their order, saves reviews, counts the streak |
-| [history.py](../quiz/history.py) | The answers of every quiz day, to look back at |
+| [history.py](../quiz/history.py) | The answers of every quiz day, to look back at. Also which reviews belong to a quiz day |
 | [daily_quiz.py](../quiz/daily_quiz.py) | Today's quiz, shared by all devices: starting it, its current card, moving on |
 | [library.py](../quiz/library.py) | Adding, editing and deleting topics and notes, removing cards and setting them aside, and putting them back |
 | [preferences.py](../quiz/preferences.py) | What the settings page saves |
@@ -482,7 +482,7 @@ From a file to clean pieces of text, in `quiz/notes/`:
 |---|---|
 | [importers.py](../quiz/notes/importers.py), [pages_document.py](../quiz/notes/pages_document.py) | Get plain text out of `.md`, `.txt`, `.pdf` and `.pages` files |
 | [chunking.py](../quiz/notes/chunking.py) | Splits notes into sections of about 1,500 characters |
-| [texts.py](../quiz/notes/texts.py) | Compares texts: do two say the same, is a quote really in the notes, and what may a card quote? |
+| [texts.py](../quiz/notes/texts.py) | Compares texts: do two say the same, is a quote really in the notes, and what may a card quote? Also puts a text on one line |
 
 The question types, in `quiz/question_types/`:
 
@@ -524,7 +524,8 @@ From notes to saved cards, in `quiz/generation/`:
 
 | File | What it does |
 |---|---|
-| [base.py](../quiz/llm/base.py) | The one method every model has, the one that only some have to search the internet, and the making of the card maker and the answer checker |
+| [base.py](../quiz/llm/base.py) | The one method every model has, and the one that only some have to search the internet |
+| [providers.py](../quiz/llm/providers.py) | Makes the card maker and the answer checker that `.env` asks for |
 | [ollama.py](../quiz/llm/ollama.py), [anthropic.py](../quiz/llm/anthropic.py), [openai.py](../quiz/llm/openai.py) | The three real ones |
 | [ollama_stream.py](../quiz/llm/ollama_stream.py) | Reads Ollama's answer while it is written, and ends one that only goes on with blanks |
 | [mock.py](../quiz/llm/mock.py), [mock_cards.py](../quiz/llm/mock_cards.py) | No model, only rules. For the demo |

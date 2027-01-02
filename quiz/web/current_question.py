@@ -19,7 +19,8 @@ from quiz.daily_quiz import answer_current_card, current_card, todays_quiz
 from quiz.models import Card, DailyQuiz
 from quiz.question_types.base import QuestionType
 from quiz.question_types.registry import load_content
-from quiz.web.helpers import current_quiz_day, open_db, utc_now
+from quiz.quiz_days import utc_now
+from quiz.web.helpers import current_quiz_day, open_db
 
 
 def refuse(reason: str) -> HTTPException:

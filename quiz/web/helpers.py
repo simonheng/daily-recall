@@ -3,9 +3,9 @@ HTMX requests.
 """
 
 import hashlib
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from datetime import UTC, date, datetime
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from datetime import date, datetime
 from functools import partial
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,12 +22,13 @@ from quiz.db import session_scope
 from quiz.generation import ai_chosen_job, job, timeline_job
 from quiz.generation.background import start_thread
 from quiz.library import UNFINISHED_STATUSES
-from quiz.llm.base import LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMProvider
+from quiz.llm.providers import get_answer_checker, get_card_maker
 from quiz.models import ModelRole, SourceStatus
 from quiz.preferences import COLOR_SCHEMES, load_color_scheme
 from quiz.question_types.placement import NOT_PLACED
 from quiz.question_types.registry import KIND_LABELS, load_content
-from quiz.quiz_days import quiz_day_of
+from quiz.quiz_days import quiz_day_of, utc_now
 from quiz.token_counts import token_counter
 
 TEMPLATES_DIR = Path(__file__).parent / "templates"
@@ -109,11 +110,9 @@ templates.env.globals.update(
 )
 
 
-@contextmanager
-def open_db(request: Request) -> Iterator[Session]:
+def open_db(request: Request) -> AbstractContextManager[Session]:
     """A database session that commits when the block ends without an error."""
-    with session_scope(request.app.state.session_factory) as db:
-        yield db
+    return session_scope(request.app.state.session_factory)
 
 
 def app_settings(request: Request) -> Settings:
@@ -183,10 +182,6 @@ def _run_job(app: FastAPI, run: Callable[..., None], *args: object, key: object)
         start_thread(run, job_args, key)
     else:
         run(*job_args)
-
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
 
 
 def current_quiz_day() -> date:

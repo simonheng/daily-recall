@@ -1,6 +1,6 @@
 import pytest
 
-from quiz.notes.texts import passage_quoted, quote_is_in_section, simplified_text
+from quiz.notes.texts import one_line, passage_quoted, quote_is_in_section, simplified_text
 
 SECTION = """Things themselves do not touch the soul; our disturbance comes only
 from our own judgements about them. Remove the judgement "I have been harmed" and the harm is gone."""
@@ -26,6 +26,17 @@ OTHER_SECTION = "Rome gave conquered peoples citizenship, and that made its empi
 )
 def test_simplified_text(text, simplified):
     assert simplified_text(text) == simplified
+
+
+@pytest.mark.parametrize(
+    ("text", "on_one_line"),
+    [
+        ("  The Medes\n\ndestroyed\tNineveh  in 612 BC.\r\n", "The Medes destroyed Nineveh in 612 BC."),
+        (" \n\t ", ""),
+    ],
+)
+def test_one_line(text, on_one_line):
+    assert one_line(text) == on_one_line
 
 
 def test_quote_match_ignores_case_and_whitespace():

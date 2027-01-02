@@ -1,7 +1,6 @@
 """Database engine and session helpers."""
 
-from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 from sqlalchemy import Engine, create_engine
@@ -35,15 +34,6 @@ def make_session_factory(engine: Engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-@contextmanager
-def session_scope(session_factory: sessionmaker[Session]) -> Iterator[Session]:
+def session_scope(session_factory: sessionmaker[Session]) -> AbstractContextManager[Session]:
     """A session that commits on success and rolls back on error."""
-    session = session_factory()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+    return session_factory.begin()

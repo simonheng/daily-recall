@@ -20,6 +20,7 @@ from random import Random
 from sqlalchemy import Row, func, select
 from sqlalchemy.orm import Session
 
+from quiz.history import answered_on
 from quiz.models import ACTIVE_CARDS, Card, Review, StudyDay
 from quiz.question_types.registry import LONG_KINDS
 from quiz.quiz_days import as_utc, quiz_day_bounds_in_utc, quiz_day_of
@@ -75,10 +76,9 @@ def find_due_cards(db: Session, now: datetime, randomness: Random) -> list[Row]:
     A card already answered on this quiz day is left out, whatever its due time says: cards rated under the
     old schedule are due after minutes.
     """
-    day_start, day_end = quiz_day_bounds_in_utc(quiz_day_of(now))
-    answered_today = select(Review.card_id).where(
-        Review.reviewed_at >= day_start, Review.reviewed_at < day_end
-    )
+    today = quiz_day_of(now)
+    _, day_end = quiz_day_bounds_in_utc(today)
+    answered_today = select(Review.card_id).where(answered_on(today))
     query = (
         select(Card.id, Card.kind, Card.ai_chosen, Card.due)
         .where(
@@ -109,12 +109,8 @@ def find_new_cards(db: Session, randomness: Random) -> list[Row]:
 
 
 def long_card_answered_on(db: Session, quiz_day: date) -> bool:
-    day_start, day_end = quiz_day_bounds_in_utc(quiz_day)
     query = (
-        select(Review.id)
-        .join(Review.card)
-        .where(Card.kind.in_(LONG_KINDS), Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
-        .limit(1)
+        select(Review.id).join(Review.card).where(Card.kind.in_(LONG_KINDS), answered_on(quiz_day)).limit(1)
     )
     return db.scalar(query) is not None
 
@@ -198,6 +194,5 @@ def best_streak(study_days: set[date]) -> tuple[int, date | None]:
 
 
 def count_reviews_on(db: Session, quiz_day: date) -> int:
-    day_start, day_end = quiz_day_bounds_in_utc(quiz_day)
-    query = select(func.count(Review.id)).where(Review.reviewed_at >= day_start, Review.reviewed_at < day_end)
+    query = select(func.count(Review.id)).where(answered_on(quiz_day))
     return db.scalar(query) or 0

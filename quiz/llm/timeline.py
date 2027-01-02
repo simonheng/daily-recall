@@ -14,6 +14,7 @@ from quiz.llm.base import MAX_SEARCHES, LLMError, LLMProvider, WebSearcher
 from quiz.llm.schemas import TEXT, list_of, object_with, one_of
 from quiz.models import TimelineEntry, TimelineKind, YearPrecision
 from quiz.notes.chunking import split_into_sections
+from quiz.notes.texts import one_line
 from quiz.time_words import ERA_SIGNS, in_common_era_words
 from quiz.timeline import (
     PEOPLE_KINDS,
@@ -257,4 +258,4 @@ def _add_years(
         return
     row.when_text, row.precision = years.when_text, years.precision
     row.start_year, row.end_year = years.start_year, years.end_year
-    row.web_url, row.web_title = web_url, " ".join(page_titles[web_url].split())
+    row.web_url, row.web_title = web_url, one_line(page_titles[web_url])

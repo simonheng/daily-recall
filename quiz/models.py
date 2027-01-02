@@ -4,15 +4,13 @@ A change to a table that is already in use also needs a step in quiz/migrations.
 tables needs a higher DATABASE_VERSION there.
 """
 
-from datetime import UTC, date, datetime
+from datetime import date, datetime
 from enum import IntEnum, StrEnum
 
 from sqlalchemy import JSON, Boolean, Date, DateTime, ForeignKey, Integer, String, Text, false, true
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
-
-def utc_now() -> datetime:
-    return datetime.now(UTC)
+from quiz.quiz_days import utc_now
 
 
 class Base(DeclarativeBase):

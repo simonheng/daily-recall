@@ -28,6 +28,7 @@ from quiz.models import Card, Rating
 from quiz.question_types.base import TypedQuestion
 from quiz.question_types.multiple_choice import MultipleChoice
 from quiz.question_types.same_time import SameTime
+from quiz.quiz_days import utc_now
 from quiz.sessions import StreakSummary, streak_summary
 from quiz.web.current_question import OpenedQuestion, refuse
 from quiz.web.helpers import (
@@ -38,7 +39,6 @@ from quiz.web.helpers import (
     short_date,
     templates,
     unchanged,
-    utc_now,
 )
 from quiz.web.quiz_pages import ask_for_rating, render_current_card, render_saved_answer
 

@@ -27,7 +27,7 @@ from pydantic import AfterValidator, BaseModel, ValidationError
 from quiz.llm.card_prompts import CardPrompt
 from quiz.llm.puzzle_checks import PuzzleCheckPrompt
 from quiz.models import Card
-from quiz.notes.texts import simplified_text
+from quiz.notes.texts import one_line, simplified_text
 from quiz.question_types.kinds import Kind
 
 
@@ -166,7 +166,7 @@ def items_with_quotes[Item: BaseModel](items: list[Item], quotes: list[str]) -> 
 
 def clean_text(text: str) -> str:
     """Put the text on one line without extra spaces. Quotes can then be joined by line breaks."""
-    cleaned = " ".join(text.split())
+    cleaned = one_line(text)
     if not cleaned:
         raise ValueError("A text can't be empty.")
     return cleaned

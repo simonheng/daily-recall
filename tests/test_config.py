@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from quiz.config import PROVIDERS, ModelChoice, Settings, SettingsError, get_settings
-from quiz.llm.base import get_card_maker
+from quiz.llm.providers import get_card_maker
 from tests.llm_settings import (
     CLAUDE_CHECKS_ANSWERS,
     CLAUDE_FOR_BOTH,

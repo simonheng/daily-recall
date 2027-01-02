@@ -15,10 +15,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from quiz.cards.checks import GeneratedCard
 from quiz.config import Settings, get_settings
-from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards
 from quiz.llm.grading import Grade, grade_answer
 from quiz.llm.ollama import OllamaProvider
+from quiz.llm.providers import get_answer_checker, get_card_maker
 
 EXAMPLE_TOPIC = "Meditations"
 EXAMPLE_NOTES = (

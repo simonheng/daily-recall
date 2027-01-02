@@ -33,12 +33,13 @@ from quiz.cards.checks import GeneratedCard
 from quiz.config import get_settings
 from quiz.generation.comparisons import most_related_sections
 from quiz.generation.timeline import questions_about
-from quiz.llm.base import LLMError, LLMProvider, get_answer_checker, get_card_maker
+from quiz.llm.base import LLMError, LLMProvider
 from quiz.llm.card_requests import generate_cards, generate_comparison, generate_special_card
 from quiz.llm.card_requests import logger as card_request_logger
 from quiz.llm.fairness import QuestionCheck, check_question, find_other_answers
 from quiz.llm.fairness import logger as fairness_logger
 from quiz.llm.importance import find_minor_cards
+from quiz.llm.providers import get_answer_checker, get_card_maker
 from quiz.llm.timeline import MOST_THINGS_IN_A_SEARCH, look_up_years, read_timeline
 from quiz.llm.timeline import logger as timeline_reading_logger
 from quiz.models import TimelineEntry

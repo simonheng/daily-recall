@@ -6,7 +6,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
@@ -512,16 +512,17 @@ def test_an_error_after_saving_also_undoes_the_progress_of_the_quiz(
     assert "Continue the quiz (1 of 2)" in client.get("/").text
 
 
-def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db, saved_reviews, monkeypatch):
+def test_when_saving_fails_the_user_gets_an_error_and_not_saved(web_app, web_db, saved_reviews):
     (card_id,) = add_cards(web_db, Kind.MULTIPLE_CHOICE)
     # The error is answered like a real server does, instead of being raised in the test.
     client = TestClient(web_app, raise_server_exceptions=False)
     start_quiz(client)
 
-    def fail_to_save(session):
+    def fail_to_save(connection):
         raise OperationalError("COMMIT", {}, Exception("database is locked"))
 
-    monkeypatch.setattr(Session, "commit", fail_to_save)
+    # The database refuses, so the test does not depend on how the app calls its session.
+    event.listen(web_app.state.session_factory.kw["bind"], "commit", fail_to_save)
     response = client.post("/quiz/choose", data={"card_id": card_id, "choice": "Our judgements"})
 
     assert response.status_code == 500

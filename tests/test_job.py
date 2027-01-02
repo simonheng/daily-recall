@@ -16,12 +16,12 @@ from quiz.llm.fairness import REWRITE_SYSTEM_PROMPT, SUSPECT_SYSTEM_PROMPT
 from quiz.llm.fake import FakeCall, FakeProvider
 from quiz.llm.importance import IMPORTANCE_SYSTEM_PROMPT
 from quiz.llm.mock import MockProvider
-from quiz.models import Card, DailyQuiz, NoteSource, SourceStatus, utc_now
+from quiz.models import Card, DailyQuiz, NoteSource, SourceStatus
 from quiz.question_types.compare_topics import COMPARISON_PROMPT
 from quiz.question_types.free_text import ANSWER_CHECK_SYSTEM_PROMPT
 from quiz.question_types.kinds import Kind
 from quiz.question_types.registry import SPECIAL_KINDS, TYPES_BY_KIND, load_content
-from quiz.quiz_days import quiz_day_of
+from quiz.quiz_days import quiz_day_of, utc_now
 from tests.factories import make_source, make_topic
 from tests.raw_cards import (
     GOOD_ANSWER,

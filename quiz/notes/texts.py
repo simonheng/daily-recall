@@ -79,13 +79,13 @@ def _share_of_words_in(quote: str, section: str) -> float:
     return len(quote_words & section_words) / len(quote_words)
 
 
-def _one_line(text: str) -> str:
+def one_line(text: str) -> str:
     """The text with every run of whitespace, line breaks too, as a single space."""
-    return re.sub(r"\s+", " ", text).strip()
+    return " ".join(text.split())
 
 
 def _normalize(text: str) -> str:
-    return _one_line(text).lower()
+    return one_line(text).lower()
 
 
 def _best_stretch(quote: str, section: str) -> tuple[float, int]:
@@ -110,7 +110,7 @@ def _best_stretch(quote: str, section: str) -> tuple[float, int]:
 def _sentences(text: str) -> list[str]:
     """The sentences of the text, each on one line. Joined by spaces they are the whole text on one line."""
     blocks = BLOCK_BREAK.split(SENTENCE_END.sub("\\1\n\n", text))
-    return [_one_line(block) for block in blocks if block.strip()]
+    return [one_line(block) for block in blocks if block.strip()]
 
 
 def _sentences_of_stretch(quote: str, sentences: list[str], start: int) -> list[str]:
