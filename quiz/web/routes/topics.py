@@ -23,7 +23,7 @@ from quiz.library import (
 )
 from quiz.models import Topic
 from quiz.timeline.database import has_active_timeline_cards
-from quiz.web.ai_questions import ai_questions_panel
+from quiz.web.ai_questions_panel import ai_questions_panel
 from quiz.web.card_sections import CARD_SECTIONS, show_page_sections, show_section
 from quiz.web.helpers import app_settings, get_or_404, htmx_redirect, open_db, templates
 from quiz.web.making_panel import making_context

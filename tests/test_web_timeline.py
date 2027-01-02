@@ -24,7 +24,7 @@ from quiz.question_types.kinds import Kind
 from quiz.timeline.database import mark_timeline_reading_started
 from quiz.web import helpers
 from quiz.web import timeline_panel as panel_module
-from quiz.web.ai_questions import ai_questions_panel
+from quiz.web.ai_questions_panel import ai_questions_panel
 from quiz.web.routes import topic_panels
 from tests.factories import make_card, make_source, make_topic, timeline_entry
 from tests.held_job import HeldJob, job_threads
@@ -1015,6 +1015,19 @@ def test_a_failed_search_keeps_the_button_and_says_why(client, web_db, kings, fa
     # Also after a reload, and nothing is searched again by itself.
     assert panel_text(topic_page(client, kings.id)) == alone(expected)
     assert searches(fake_provider) == 1
+
+
+def test_a_tap_that_searches_nothing_drops_why_the_last_search_failed(client, web_db, kings, fake_provider):
+    fail_the_search(client, kings, fake_provider)
+    make_source(web_db, kings, text=SECOND_NOTES)
+    web_db.commit()
+    fake_provider.queue(LLMError("No answer."))
+
+    update = read_notes(client, kings)
+
+    assert searches(fake_provider) == 1
+    assert "Not all your notes were read." in panel_text(update)
+    assert "No years were added" not in panel_text(update)
 
 
 @pytest.fixture

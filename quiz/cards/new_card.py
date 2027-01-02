@@ -6,7 +6,7 @@ from quiz.scheduler import new_card_schedule
 
 
 def make_card(source: NoteSource, generated_card: GeneratedCard, other_source_id: int | None = None) -> Card:
-    """A new card from the LLM's output, due right away so it can appear in the next quiz.
+    """A new card, with its first schedule.
 
     `other_source_id` is only for a card about two topics: the notes of the second one.
     """

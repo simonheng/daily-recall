@@ -17,7 +17,7 @@ from quiz.library import delete_note_source
 from quiz.llm.base import LLMError, SearchedAnswer
 from quiz.llm.fake import FakeProvider
 from quiz.models import Card, NoteSource, SourceStatus, Topic
-from quiz.web import ai_questions
+from quiz.web import ai_questions_panel
 from quiz.web.routes import topic_panels
 from tests.factories import make_ai_chosen_card, make_card, make_source, make_topic
 from tests.held_job import HeldJob
@@ -248,7 +248,7 @@ def test_a_search_that_ends_while_the_panel_is_read_is_counted_right(
 ):
     page = topic_page(client, topic.id)
     tapped = tap(client, topic).text
-    count = ai_questions.count_ai_chosen_cards
+    count = ai_questions_panel.count_ai_chosen_cards
     searches_to_finish = list(waiting_searches)
 
     def count_and_finish(db, topic_id: int) -> int:
@@ -260,7 +260,7 @@ def test_a_search_that_ends_while_the_panel_is_read_is_counted_right(
             finish_search(web_app, search_to_finish, found(ai_chosen_card()))
         return card_count
 
-    monkeypatch.setattr(ai_questions, "count_ai_chosen_cards", count_and_finish)
+    monkeypatch.setattr(ai_questions_panel, "count_ai_chosen_cards", count_and_finish)
 
     shown = ask_for_update(client, page, tapped).text if is_update else topic_page(client, topic.id)
     # A page that still says it searches asks once more.

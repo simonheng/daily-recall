@@ -7,7 +7,7 @@ import pytest
 from sqlalchemy import select
 
 from quiz.generation.background import start_thread
-from quiz.generation.job import NO_CARDS_MESSAGE, run_generation
+from quiz.generation.card_job import NO_CARDS_MESSAGE, run_generation
 from quiz.library import reset_source_for_regeneration
 from quiz.llm.answer_prompts import GRADING_SYSTEM_PROMPT
 from quiz.llm.base import LLMError

@@ -10,9 +10,9 @@ For everyone who wants to read or change the code. What the app is and how to ru
 Notes are pasted, or uploaded as a `.md`, `.txt`, `.pdf` or `.pages` file. [importers.py](../quiz/notes/importers.py) gets the
 plain text out of a file, and [routes/notes.py](../quiz/web/routes/notes.py) saves it with its topic.
 
-The cards are then made in the background by [job.py](../quiz/generation/job.py), because a model can take minutes. It splits
-the notes into sections of about 1,500 characters ([chunking.py](../quiz/notes/chunking.py)) and asks the model for cards
-twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
+The cards are then made in the background by [card_job.py](../quiz/generation/card_job.py), because a model can take minutes. It
+splits the notes into sections of about 1,500 characters ([chunking.py](../quiz/notes/chunking.py)) and asks the model for
+cards twice per section ([card_requests.py](../quiz/llm/card_requests.py)):
 
 - once for multiple-choice and free-text cards, one for every idea worth remembering: usually 6 to 10, and never
   more than 10. A section often says "he" where the one before it has the name, so that one is sent along, only to
@@ -93,7 +93,7 @@ text it has no sections to compare. A restore is refused while a search runs, as
 (`NoteSource.nothing_left`). New cards from notes of the topic make it work again. A search of which the check refused a
 question does not show that nothing is left. A failure never makes it grey: the panel says what went wrong. It is a
 failure, too, when the search found no pages, gave no answer after its last search, or every question was refused.
-[ai_questions.py](../quiz/web/ai_questions.py) works out what the panel shows.
+[ai_questions_panel.py](../quiz/web/ai_questions_panel.py) works out what the panel shows.
 
 **Web pages are not trusted.** A page can hold instructions for the model. The model can only search: it can't open an
 address of its own choice, so it can't pass your questions on through one. It never gets your notes. The app takes
@@ -525,7 +525,7 @@ From notes to saved cards, in `quiz/generation/`:
 | File | What it does |
 |---|---|
 | [background.py](../quiz/generation/background.py) | What every job in the background needs: its thread, finding its notes again, and the message when it can't go on, also after a restart |
-| [job.py](../quiz/generation/job.py) | Makes the cards in the background after you add notes |
+| [card_job.py](../quiz/generation/card_job.py) | Makes the cards in the background after you add notes |
 | [ai_chosen_job.py](../quiz/generation/ai_chosen_job.py) | Searches the internet for AI-chosen questions in the background, once for each tap, and saves the new ones |
 | [timeline_job.py](../quiz/generation/timeline_job.py) | Reads the unread notes of a topic for its timeline, looks up the missing years and makes its questions, in the background after a tap |
 | [timeline_questions.py](../quiz/generation/timeline_questions.py) | Makes the timeline questions from what was read, without a model |
@@ -565,7 +565,7 @@ From notes to saved cards, in `quiz/generation/`:
 | [quiz_pages.py](../quiz/web/quiz_pages.py) | Makes the quiz pages: question, answer and done screen |
 | [making_panel.py](../quiz/web/making_panel.py) | What the panel on top of the topic page shows: how far the cards of new notes are, and what came of those that are done |
 | [timeline_panel.py](../quiz/web/timeline_panel.py) | What the panel "Timeline" on the topic page shows: the button, or that its work goes on, how many questions are new, and the list |
-| [ai_questions.py](../quiz/web/ai_questions.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
+| [ai_questions_panel.py](../quiz/web/ai_questions_panel.py) | What the panel about AI-chosen questions on the topic page shows: the button, why it is grey, or the search |
 | [card_sections.py](../quiz/web/card_sections.py) | The sections of cards on the topic page: which cards each one has, and what its list shows |
 | [templates/](../quiz/web/templates/) | The HTML. Each question type has one file in `questions/` and one in `answers/`; match pairs and timeline share their form, `partials/match_places.html`. A few have one in `asked/`, which the history and the lists of cards on the topic page show with the question |
 | [static/](../quiz/web/static/) | The style sheet with its colour schemes, and a copy of HTMX so the app also works without internet. The style sheet's address changes with its content, so a browser does not keep an old copy after an update |

@@ -37,9 +37,9 @@ def simplified_words(text: str) -> list[str]:
 
 def contains_words(text: str, words: str) -> bool:
     """True if the text has these words in the same order, whatever the case, accents and punctuation."""
-    simplified_words = simplified_text(words)
+    simplified_phrase = simplified_text(words)
     # The spaces around both make sure only whole words match.
-    return bool(simplified_words) and f" {simplified_words} " in f" {simplified_text(text)} "
+    return bool(simplified_phrase) and f" {simplified_phrase} " in f" {simplified_text(text)} "
 
 
 def quote_is_in_section(quote: str, section: str) -> bool:

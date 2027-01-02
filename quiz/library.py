@@ -143,7 +143,9 @@ def delete_topic(db: Session, topic: Topic) -> None:
 
 
 def add_note_source(db: Session, topic: Topic, name: str, text: str) -> NoteSource:
-    """Store notes for a topic. Generating cards from them is started separately (see quiz.generation.job)."""
+    """Store notes for a topic. Generating cards from them is started separately
+    (see quiz.generation.card_job).
+    """
     source = NoteSource(topic_id=topic.id, name=name, text=text, status=SourceStatus.PENDING)
     db.add(source)
     db.flush()

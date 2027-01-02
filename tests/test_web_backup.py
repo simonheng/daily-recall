@@ -17,7 +17,7 @@ from quiz import backup, copies
 from quiz.config import Settings
 from quiz.copies import saved_copies
 from quiz.generation.background import start_thread
-from quiz.generation.job import run_generation
+from quiz.generation.card_job import run_generation
 from quiz.library import delete_note_source
 from quiz.llm.fake import FakeProvider
 from quiz.migrations import DATABASE_VERSION

@@ -21,7 +21,7 @@ from quiz.library import (
 )
 from quiz.models import NoteSource, Topic
 from quiz.notes.importers import NoteImportError, extract_text
-from quiz.web.ai_questions import ai_questions_panel
+from quiz.web.ai_questions_panel import ai_questions_panel
 from quiz.web.helpers import (
     CARDS_CHANGED,
     app_settings,

@@ -5,7 +5,7 @@ Some cards that pass them are then judged by the model itself: a puzzle or a vie
 may also be shortened.
 
 The prompts of the single types are with the types in quiz/question_types/, the rest is in
-quiz/llm/card_prompts.py. quiz/generation/job.py decides what to ask for and saves the cards.
+quiz/llm/card_prompts.py. quiz/generation/card_job.py decides what to ask for and saves the cards.
 """
 
 import logging

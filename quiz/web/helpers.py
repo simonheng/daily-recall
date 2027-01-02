@@ -19,7 +19,7 @@ from quiz.categories import CATEGORIES, category_labels
 from quiz.config import Settings
 from quiz.daily_quiz import choose_card_ids, todays_quiz
 from quiz.db import session_scope
-from quiz.generation import ai_chosen_job, job, timeline_job
+from quiz.generation import ai_chosen_job, card_job, timeline_job
 from quiz.generation.background import start_thread
 from quiz.library import UNFINISHED_STATUSES
 from quiz.llm.base import LLMProvider
@@ -140,7 +140,7 @@ def start_card_generation(request: Request, source_id: int) -> None:
     app = request.app
     _run_job(
         app,
-        job.run_generation,
+        card_job.run_generation,
         partial(card_maker_for, app),
         partial(answer_checker_for, app),
         source_id,

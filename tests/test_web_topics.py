@@ -80,6 +80,16 @@ def test_add_a_topic_and_see_it_listed(client, web_db):
     assert "Meditations" in client.get("/topics").text
 
 
+def test_the_newest_topic_is_listed_first(client, web_db):
+    make_topic(web_db, title="Meditations")
+    make_topic(web_db, title="Enchiridion")
+    web_db.commit()
+
+    page = client.get("/topics").text
+
+    assert page.index("Enchiridion") < page.index("Meditations")
+
+
 def test_a_topic_needs_a_title(client, web_db):
     response = client.post("/topics", data={"title": "  ", "author": "Anon"})
 

@@ -6,7 +6,7 @@ from quiz.generation.background import (
     mark_interrupted_sources_failed,
     start_thread,
 )
-from quiz.generation.job import run_generation
+from quiz.generation.card_job import run_generation
 from quiz.llm.fake import FakeProvider
 from quiz.models import NoteSource, SourceStatus
 from tests.factories import make_source, make_topic
